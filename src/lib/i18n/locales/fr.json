@@ -501,7 +501,16 @@
     "defaultMessage": "Ouvre Scoretrackrr avec une adresse HTTPS pour connecter une GranBoard."
   },
   "granboard.unavailable": {
-    "defaultMessage": "La connexion GranBoard est indisponible ici. Pour utiliser le relais, rejoins le réseau Wi-Fi local. Sur Android, Chrome peut se connecter directement en Bluetooth."
+    "defaultMessage": "Le relais GranBoard ne répond pas. Vérifie qu’il fonctionne, puis réessaie."
+  },
+  "granboard.checkingRelay": {
+    "defaultMessage": "Vérification du relais…"
+  },
+  "granboard.relayBlocked": {
+    "defaultMessage": "Le serveur refuse l’accès au relais. Si tu es déjà sur le Wi-Fi local, vérifie la configuration du proxy HTTPS et du sous-réseau autorisé."
+  },
+  "granboard.relayIncompatible": {
+    "defaultMessage": "L’application et le relais utilisent des versions incompatibles. Mets à jour les deux images, puis réessaie."
   },
   "granboard.help": {
     "defaultMessage": "Avant de lancer, appuie sur le bouton de la cible ou active la saisie à l’écran. Appuie sur le bouton de la cible pour passer au joueur suivant. Les fléchettes restantes comptent comme des ratés."

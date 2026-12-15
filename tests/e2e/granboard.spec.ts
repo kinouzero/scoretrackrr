@@ -49,22 +49,27 @@ test('explains why GranBoard pairing is unavailable without hiding the section',
   ).toHaveCount(0);
 });
 
-test('explains unavailable Bluetooth or relay support on a secure page', async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'bluetooth', { value: undefined });
-    const fetch = window.fetch.bind(window);
-    window.fetch = (resource, options) =>
-      resource === '/api/granboard/status'
-        ? Promise.resolve(new Response(null, { status: 403 }))
-        : fetch(resource, options);
+for (const [status, message] of [
+  [403, 'Le serveur refuse l’accès au relais'],
+  [502, 'Le relais GranBoard ne répond pas'],
+  [200, 'L’application et le relais utilisent des versions incompatibles'],
+] as const) {
+  test(`keeps relay connect visible after an unsuccessful probe (${status})`, async ({ page }) => {
+    await mockRelay(page, status);
+    await createMatch(page, '301 · sortie double');
+    const connect = page.getByRole('button', { name: 'Connecter via le relais', exact: true });
+    await expect(connect).toBeEnabled();
+    await connect.click();
+    await expect(page.getByRole('alert')).toContainText(message);
+    await expect(connect).toBeEnabled();
+    await expect(page.locator('html')).not.toHaveAttribute('data-board-streams');
+    await connect.click();
+    await expect(arm(page)).toBeEnabled();
+    await expect(
+      page.getByRole('button', { name: 'Connecter en Bluetooth', exact: true }),
+    ).toHaveCount(0);
   });
-  await createMatch(page, '301 · sortie double');
-  await expect(page.getByText(/La connexion GranBoard est indisponible ici/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Connecter via le relais' })).toHaveCount(0);
-  await expect(
-    page.getByRole('button', { name: 'Connecter en Bluetooth', exact: true }),
-  ).toHaveCount(0);
-});
+}
 
 async function mockAudio(page: Page) {
   await page.addInitScript(() => {
@@ -346,13 +351,22 @@ for (const points of [true, false]) {
   });
 }
 
-async function mockRelay(page: Page) {
-  await page.addInitScript(() => {
+async function mockRelay(page: Page, initialStatus?: number) {
+  await page.addInitScript((initialStatus: number | undefined) => {
     Object.defineProperty(navigator, 'bluetooth', { value: undefined });
     const fetch = window.fetch.bind(window);
     let streams = 0;
     window.fetch = async (resource, options) => {
-      if (resource === '/api/granboard/status') return Response.json({ protocol: 'granboard-v2' });
+      if (resource === '/api/granboard/status') {
+        if (initialStatus !== undefined) {
+          const status = initialStatus;
+          initialStatus = undefined;
+          return status === 200
+            ? Response.json({ protocol: 'granboard-v1' })
+            : new Response(null, { status });
+        }
+        return Response.json({ protocol: 'granboard-v2' });
+      }
       if (resource === '/api/granboard/session') {
         return new Response(null, {
           status: options?.method === 'POST' && options.body === '{}' ? 204 : 403,
@@ -390,7 +404,7 @@ async function mockRelay(page: Page) {
       }
     }
     Object.defineProperty(window, 'EventSource', { value: BoardStream });
-  });
+  }, initialStatus);
 }
 
 for (const transport of ['Bluetooth', 'relay'] as const) {

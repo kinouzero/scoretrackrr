@@ -2,9 +2,11 @@ import type { BoardReceiver } from './connection';
 
 const relayPath = '/api/granboard/';
 
-export async function relayAvailable(signal: AbortSignal) {
+export async function relayStatus(signal: AbortSignal) {
   const response = await fetch(relayPath + 'status', { signal, cache: 'no-store' });
-  return response.ok && (await response.json()).protocol === 'granboard-v2';
+  if (response.status === 403) return 'blocked';
+  if (!response.ok) return 'unavailable';
+  return (await response.json()).protocol === 'granboard-v2' ? 'available' : 'incompatible';
 }
 
 export async function connectRelay(signal: AbortSignal, receiver: BoardReceiver) {

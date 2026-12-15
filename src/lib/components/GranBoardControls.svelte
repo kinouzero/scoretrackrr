@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { messages } from '#lib/i18n/index';
   import { bluetooth, bluetoothConnector } from '#lib/application/granboard/bluetooth';
-  import { connectRelay, relayAvailable } from '#lib/application/granboard/relay';
+  import { connectRelay, relayStatus } from '#lib/application/granboard/relay';
   import type { BoardHit } from '#lib/application/granboard/protocol';
   import { granBoard } from '../application/granboard/session.svelte';
   import Icon from './Icon.svelte';
@@ -28,7 +28,9 @@
   } = $props();
 
   let direct = $state(false);
-  let relay = $state<boolean>();
+  let relayProblem = $state<'blocked' | 'unavailable' | 'incompatible'>();
+  let checkingRelay = $state(false);
+  let relayProbe: AbortController | undefined;
   let secureContext = $state<boolean>();
   const connectionState = $derived(granBoard.matchId === matchId ? granBoard.status : undefined);
 
@@ -36,11 +38,22 @@
     granBoard.stop(matchId);
   }
 
-  function start(method: 'bluetooth' | 'relay') {
-    if (method === 'bluetooth') {
-      granBoard.start(matchId, bluetoothConnector(), 60000);
-    } else {
-      granBoard.start(matchId, connectRelay, 20000);
+  async function startRelay() {
+    if (checkingRelay) return;
+    const probe = new AbortController();
+    relayProbe = probe;
+    checkingRelay = true;
+    relayProblem = undefined;
+    try {
+      const status = await relayStatus(AbortSignal.any([probe.signal, AbortSignal.timeout(7000)]));
+      if (probe.signal.aborted) return;
+      if (status === 'available') granBoard.start(matchId, connectRelay, 20000);
+      else relayProblem = status;
+    } catch {
+      if (!probe.signal.aborted) relayProblem = 'unavailable';
+    } finally {
+      relayProbe = undefined;
+      checkingRelay = false;
     }
   }
 
@@ -50,21 +63,11 @@
   });
 
   onMount(() => {
-    const discovery = new AbortController();
     const detach = granBoard.listen(matchId, onhit, onnext);
     secureContext = window.isSecureContext;
     direct = secureContext && typeof bluetooth()?.requestDevice === 'function';
-    if (secureContext && !direct) {
-      void relayAvailable(discovery.signal)
-        .then((available) => {
-          relay = available;
-        })
-        .catch(() => {
-          if (!discovery.signal.aborted) relay = false;
-        });
-    }
     return () => {
-      discovery.abort();
+      relayProbe?.abort();
       detach();
       onconnection(false);
     };
@@ -105,21 +108,32 @@
       <button type="button" class="button secondary" onclick={disconnect}>
         <Icon name="close" />{messages.granboard.disconnect}
       </button>
-    {:else if direct || relay}
+    {:else if secureContext}
       {#if connectionState === 'failed'}<p class="error" role="alert">
           {messages.granboard.failed}
         </p>{/if}
       {#if direct}
-        <button type="button" class="button" onclick={() => start('bluetooth')}>
+        <button
+          type="button"
+          class="button"
+          onclick={() => granBoard.start(matchId, bluetoothConnector(), 60000)}
+        >
           <Icon name="bluetooth" />{messages.granboard.bluetooth}
         </button>
       {:else}
-        <button type="button" class="button" onclick={() => start('relay')}>
-          <Icon name="link" />{messages.granboard.relay}
+        <button type="button" class="button" disabled={checkingRelay} onclick={startRelay}>
+          <Icon name="link" />{checkingRelay
+            ? messages.granboard.checkingRelay
+            : messages.granboard.relay}
         </button>
+        {#if relayProblem}<p class="error" role="alert">
+            {relayProblem === 'blocked'
+              ? messages.granboard.relayBlocked
+              : relayProblem === 'incompatible'
+                ? messages.granboard.relayIncompatible
+                : messages.granboard.unavailable}
+          </p>{/if}
       {/if}
-    {:else if relay === false}
-      <p role="status">{messages.granboard.unavailable}</p>
     {/if}
   </div>
 </details>

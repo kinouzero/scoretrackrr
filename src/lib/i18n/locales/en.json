@@ -501,7 +501,16 @@
     "defaultMessage": "Open Scoretrackrr over HTTPS to connect a GranBoard."
   },
   "granboard.unavailable": {
-    "defaultMessage": "GranBoard connection is unavailable here. Join the local Wi-Fi network to use the relay. Chrome on Android can connect directly via Bluetooth."
+    "defaultMessage": "The GranBoard relay is unreachable. Check that it is running, then try again."
+  },
+  "granboard.checkingRelay": {
+    "defaultMessage": "Checking relay…"
+  },
+  "granboard.relayBlocked": {
+    "defaultMessage": "The server denied relay access. If you are already on local Wi-Fi, check the HTTPS proxy configuration and the allowed subnet."
+  },
+  "granboard.relayIncompatible": {
+    "defaultMessage": "The app and relay are running incompatible versions. Update both images, then try again."
   },
   "granboard.help": {
     "defaultMessage": "Press the board button or enable input on screen before throwing. Press the board button to move on. It records remaining darts as misses."

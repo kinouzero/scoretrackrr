@@ -1,25 +1,10 @@
 import { waitForOfflineReady } from '../fixtures/offline';
-import { resolve } from 'node:path';
+import { browserModule } from '../fixtures/browser-module';
 import { expect, test } from '../fixtures/browser';
-import { build } from 'vite';
 
-let fixtureCode: string;
+let entry: Awaited<ReturnType<typeof browserModule<'journal'>>>;
 test.beforeAll(async () => {
-  const built = await build({
-    configFile: false,
-    logLevel: 'silent',
-    build: {
-      write: false,
-      minify: true,
-      lib: { entry: resolve('tests/fixtures/journal.ts'), formats: ['es'] },
-    },
-  });
-  const outputs = Array.isArray(built) ? built : [built];
-  const entry = outputs
-    .flatMap((output) => ('output' in output ? output.output : []))
-    .find((chunk) => chunk.type === 'chunk' && chunk.isEntry);
-  if (!entry || entry.type !== 'chunk') throw new Error('Missing journal test fixture');
-  fixtureCode = entry.code;
+  entry = await browserModule('journal');
 });
 
 test('persists and displays an append-only corrected journal offline after reload', async ({
@@ -31,10 +16,9 @@ test('persists and displays an append-only corrected journal offline after reloa
   await page.goto('/');
   await waitForOfflineReady(page);
   await context.setOffline(true);
-  const result = await page.evaluate(async (code) => {
-    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-    try {
-      const { LocalDatabase, MatchJournal, seedJournal, timestamp } = await import(url);
+  const result = await page.evaluate(
+    async (load) => {
+      const { LocalDatabase, MatchJournal, seedJournal, timestamp } = load();
       const db = new LocalDatabase();
       await seedJournal(db);
       const journal = new MatchJournal(db);
@@ -100,10 +84,9 @@ test('persists and displays an append-only corrected journal offline after reloa
         rolledBack,
         quota,
       };
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }, fixtureCode);
+    },
+    await entry.factory(page),
+  );
   expect(result).toEqual({
     won: 'finished',
     totals: { blue: 12, red: 0 },

@@ -48,6 +48,79 @@ interface Backup {
   tables: Record<TableName, Row[]>;
 }
 export const MAX_BACKUP_SIZE = 20 * 1024 * 1024;
+// Keep compact files from expanding into unbounded IndexedDB writes.
+const MAX_EXPANDED_PHOTOS = 128 * 1024 * 1024;
+export class BackupLimitError extends Error {
+  constructor(readonly canOmitPhotos = false) {
+    super('backup_limit');
+  }
+}
+
+function forEachProfile(data: Backup, visit: (profile: Row) => void) {
+  for (const profile of data.tables.players) visit(profile);
+  for (const match of data.tables.matches) {
+    validateRecord(Array.isArray(match.playersSnapshot));
+    for (const profile of match.playersSnapshot) visit(profile);
+  }
+}
+
+// Export works on detached IndexedDB rows. Preserve the field position so a
+// restored snapshot compares identically with an existing local record.
+function encodeBackup(data: Backup, includePhotos: boolean) {
+  const images = new Map<string, number>();
+  let expanded = 0;
+  forEachProfile(data, (profile) => {
+    const image = profile.avatarImage;
+    if (image === undefined) return;
+    if (!includePhotos) {
+      delete profile.avatarImage;
+      return;
+    }
+    validateRecord(typeof image === 'string');
+    expanded += image.length;
+    if (expanded > MAX_EXPANDED_PHOTOS) throw new BackupLimitError(true);
+    if (!images.has(image)) images.set(image, images.size);
+    profile.avatarImage = images.get(image);
+  });
+  const result = images.size ? { ...data, formatVersion: 3, images: [...images.keys()] } : data;
+  inspectJson(result);
+  const text = JSON.stringify(result);
+  if (text.length > MAX_BACKUP_SIZE || new TextEncoder().encode(text).byteLength > MAX_BACKUP_SIZE)
+    throw new BackupLimitError(images.size > 0);
+  return text;
+}
+
+function decodePhotos(input: unknown): Backup {
+  const file = input as { formatVersion: number; images: unknown[] } & Omit<
+    Backup,
+    'formatVersion'
+  >;
+  validateRecord(!!file && typeof file === 'object');
+  if (file.formatVersion !== 3) return input as Backup;
+  const { images, ...rest } = file;
+  validateRecord(
+    file.schemaVersion === 7 &&
+      Array.isArray(images) &&
+      images.every((image) => typeof image === 'string' && image.length <= 180_000) &&
+      Array.isArray(file.tables?.players) &&
+      Array.isArray(file.tables?.matches),
+  );
+  const data = { ...rest, formatVersion: 2 as const };
+  let expanded = 0;
+  forEachProfile(data, (profile) => {
+    validateRecord(!!profile && typeof profile === 'object' && !Array.isArray(profile));
+    const index = profile.avatarImage;
+    if (index === undefined) return;
+    validateRecord(typeof index === 'number' && Number.isSafeInteger(index));
+    const image = images[index];
+    validateRecord(typeof image === 'string' && image.length > 0 && profile.avatar === 'gravatar');
+    expanded += image.length;
+    validateRecord(expanded <= MAX_EXPANDED_PHOTOS);
+    profile.avatarImage = image;
+  });
+  return data;
+}
+
 function id(input: unknown): input is string {
   return typeof input === 'string' && input.trim().length > 0 && input.length <= 128;
 }
@@ -311,7 +384,7 @@ function validateBackup(data: Backup) {
 }
 export class BackupRepository {
   constructor(private db: LocalDatabase) {}
-  async export(exportedAt: string) {
+  async export(exportedAt: string, { includePhotos = true } = {}) {
     validateRecord(journalTimestamp(exportedAt));
     const data = await storageOperation(() =>
       this.db.transaction(
@@ -321,7 +394,6 @@ export class BackupRepository {
           const tables = {} as Backup['tables'];
           for (const name of backupTables) {
             const records = await this.db.table(name).limit(50001).toArray();
-            validateRecord(records.length <= 50000);
             tables[name] =
               name === 'deviceSettings'
                 ? records.filter((row) => ['deviceName', 'theme'].includes(row.key))
@@ -337,13 +409,9 @@ export class BackupRepository {
         },
       ),
     );
+    if (backupTables.some((name) => data.tables[name].length > 50000)) throw new BackupLimitError();
     validateBackup(data);
-    const text = JSON.stringify(data);
-    validateRecord(
-      text.length <= MAX_BACKUP_SIZE &&
-        new TextEncoder().encode(text).byteLength <= MAX_BACKUP_SIZE,
-    );
-    return text;
+    return encodeBackup(data, includePhotos);
   }
   async restore(text: string) {
     validateRecord(
@@ -358,6 +426,7 @@ export class BackupRepository {
       throw new StorageError('invalid_record');
     }
     inspectJson(data);
+    data = decodePhotos(data);
     const legacy = data as unknown as {
       formatVersion: number;
       schemaVersion: number;
@@ -428,17 +497,20 @@ export class BackupRepository {
                 }
                 if (name === 'deviceSettings') continue;
                 const seededVersion =
-                  baseline &&
                   name === 'gameVersions' &&
                   gameCatalog.some((game) => game.id === row.gameId) &&
                   same({ ...existing, publishedAt: row.publishedAt }, row);
+                if (seededVersion) {
+                  duplicates++;
+                  continue;
+                }
                 const seededGame =
                   baseline &&
                   name === 'games' &&
                   existing.origin === 'builtin' &&
                   existing.favorite === undefined &&
                   same({ ...existing, favorite: row.favorite }, row);
-                if (!seededVersion && !seededGame) throw new StorageError('conflict');
+                if (!seededGame) throw new StorageError('conflict');
                 await table.put(row);
               } else {
                 await table.add(row);

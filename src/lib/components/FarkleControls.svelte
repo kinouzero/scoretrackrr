@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import EntrySituation from './EntrySituation.svelte';
   import { entryDraft } from '../application/entry-draft.svelte';
   import Icon from '#lib/components/Icon.svelte';
@@ -53,7 +54,7 @@
   const editable = $derived(
     !saving &&
       status === 'in_progress' &&
-      view.projection.lastEventSequence < 1000 &&
+      view.projection.lastEventSequence < MAX_SCORING_EVENTS &&
       (!selfOnly || allowedOwnerIds?.includes(current)),
   );
   const canBank = $derived(editable && position.running > 0 && entryNeeded === 0);

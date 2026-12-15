@@ -91,45 +91,11 @@
     <p class="hero-intro">{messages.home.intro}</p>
     <a class="button" href={resolve('/games')}>{messages.home.action}<Icon name="arrow-right" /></a>
   </div>
-  <div class="welcome-stamp" aria-hidden="true">
-    <span>{gameCatalog.length}</span>
-    <p>{messages.home.stamp}</p>
-  </div>
-</section>
-
-<section class="home-library" aria-labelledby="home-games-title">
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">{messages.home.libraryEyebrow}</p>
-      <h2 id="home-games-title">{messages.home.libraryTitle}</h2>
-    </div>
-    <span class="library-caption">{messages.home.libraryHint}</span>
-  </div>
-  <div class="quick-game-grid">
-    {#each gameCatalog as game (game.id)}
-      <a
-        class="quick-game"
-        data-game={game.id}
-        href={resolve(
-          `/games?game=${encodeURIComponent(game.id)}#game-${encodeURIComponent(game.id)}`,
-        )}
-      >
-        <span class="game-art"><GameIcon game={game.id} /></span>
-        <strong>{gameName(game.id, game.name)}</strong><span class="game-kind"
-          >{messages.games.kinds[game.id]}</span
-        >
-        <span class="tile-arrow"><Icon name="arrow-right" size={18} /></span>
-      </a>
-    {/each}
-  </div>
 </section>
 
 <section class="home-recent" aria-labelledby="recent-title">
   <div class="section-heading">
-    <div>
-      <p class="eyebrow">{messages.home.recentEyebrow}</p>
-      <h2 id="recent-title">{messages.home.recentTitle}</h2>
-    </div>
+    <h2 id="recent-title">{messages.home.recentTitle}</h2>
     <a class="text-button" href={resolve('/matches')}
       >{messages.home.allMatches}<Icon name="arrow-right" /></a
     >
@@ -168,6 +134,32 @@
   {/if}
 </section>
 
+<section class="home-library" aria-labelledby="home-games-title">
+  <div class="section-heading">
+    <h2 id="home-games-title">{messages.home.libraryTitle}</h2>
+    <span class="library-caption"
+      >{gameCatalog.length} {messages.home.stamp} <span>· {messages.home.libraryHint}</span></span
+    >
+  </div>
+  <div class="quick-game-grid">
+    {#each gameCatalog as game (game.id)}
+      <a
+        class="quick-game"
+        data-game={game.id}
+        href={resolve(
+          `/games?game=${encodeURIComponent(game.id)}#game-${encodeURIComponent(game.id)}`,
+        )}
+      >
+        <span class="game-art"><GameIcon game={game.id} /></span>
+        <strong>{gameName(game.id, game.name)}</strong><span class="game-kind"
+          >{messages.games.kinds[game.id]}</span
+        >
+        <span class="tile-arrow"><Icon name="arrow-right" size={18} /></span>
+      </a>
+    {/each}
+  </div>
+</section>
+
 {#snippet recentMatchContent(match: MatchRecord)}
   <span class="recent-game-icon" data-game={catalogGameId(match.rulesSnapshot)}
     ><GameIcon game={catalogGameId(match.rulesSnapshot)} /></span
@@ -182,12 +174,9 @@
       >{messages.matches.statuses[match.status]}</span
     ><time datetime={match.updatedAt}>{date.format(new SvelteDate(match.updatedAt))}</time></span
   >
-  <span class="recent-action"
-    >{['draft', 'in_progress', 'paused'].includes(match.status)
-      ? messages.home.resume
-      : messages.home.review}<Icon
-      name={['draft', 'in_progress', 'paused'].includes(match.status) ? 'play' : 'eye'}
-      size={18}
-    /></span
-  >
+  {@const canResume = ['draft', 'in_progress', 'paused'].includes(match.status)}
+  <span class="recent-action">
+    <span>{canResume ? messages.home.resume : messages.home.review}</span>
+    <Icon name={canResume ? 'play' : 'eye'} size={18} />
+  </span>
 {/snippet}

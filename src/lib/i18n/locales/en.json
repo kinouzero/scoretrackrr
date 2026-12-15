@@ -1,4 +1,13 @@
 {
+  "backup.exportedWithoutPhotos": {
+    "defaultMessage": "JSON backup exported without profile or match photos."
+  },
+  "backup.withoutPhotos": {
+    "defaultMessage": "Export without photos"
+  },
+  "backup.limit": {
+    "defaultMessage": "This backup exceeds the size or record limit. JSON files are limited to 20 MiB and each table to 50,000 records. Your data remains on this device."
+  },
   "backup.title": {
     "defaultMessage": "JSON backup"
   },
@@ -1517,6 +1526,12 @@
   "teams.conflict": {
     "defaultMessage": "This team changed. Close this dialog, then reopen it to resume editing."
   },
+  "matches.changeFilters": {
+    "defaultMessage": "Change your search or the status filter."
+  },
+  "matches.noResults": {
+    "defaultMessage": "No matching games"
+  },
   "matches.title": {
     "defaultMessage": "Your matches"
   },
@@ -1665,7 +1680,7 @@
     "defaultMessage": "This correction would invalidate a later entry, or targets an already replaced action. Correct the affected ends first."
   },
   "petanque.limit": {
-    "defaultMessage": "This match has reached the 1,000-action limit. History remains available."
+    "defaultMessage": "Scoring limit reached. You can pause or cancel this match."
   },
   "petanque.saved": {
     "defaultMessage": "End saved on this device."
@@ -4000,7 +4015,7 @@
     "defaultMessage": "Cards"
   },
   "games.descriptions.belote": {
-    "defaultMessage": "Enter each team’s awarded points after applying your classic Belote or Coinche contracts, bonuses and rounding rules.."
+    "defaultMessage": "Enter each team’s awarded points after applying your classic Belote or Coinche contracts, bonuses and rounding rules."
   },
   "scoreSheet.belote.hint": {
     "defaultMessage": "Enter each team’s awarded points after applying your classic Belote or Coinche contracts, bonuses and rounding rules."

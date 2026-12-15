@@ -2,7 +2,12 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LocalDatabase } from '../../src/lib/storage/database';
 import { MatchJournal, type JournalSubmission } from '../../src/lib/storage/journal';
-import { parseJournalAction, replayJournal } from '../../src/lib/domain/journal';
+import {
+  MAX_JOURNAL_EVENTS,
+  MAX_SCORING_EVENTS,
+  parseJournalAction,
+  replayJournal,
+} from '../../src/lib/domain/journal';
 import { seedJournal, timestamp } from '../fixtures/journal';
 
 const databases: LocalDatabase[] = [];
@@ -320,9 +325,31 @@ describe('persistent authoritative scoring journal', () => {
     await expect(send({ type: 'finish' })).rejects.toMatchObject({ code: 'empty_game' });
   });
 
+  it('reserves pause and cancellation at capacity, and rejects a changed stored prefix', async () => {
+    const { db, journal, send } = await setup();
+    await send({ type: 'start' });
+    const first = (await db.scoreEvents.get('e-1'))!;
+    await send(score('blue', 1));
+    await db.scoreEvents.bulkAdd(
+      Array.from({ length: MAX_SCORING_EVENTS - 2 }, (_, i) => ({
+        ...first,
+        sequence: i + 3,
+        id: 'long-' + i,
+        commandId: 'long-' + i,
+        payload: { journalVersion: 1, action: { type: i % 2 === 0 ? 'pause' : 'resume' } },
+      })),
+    );
+    await db.matches.update('match', { version: MAX_SCORING_EVENTS });
+    await expect(send(score('blue', 2))).rejects.toMatchObject({ code: 'history_limit' });
+    expect((await send({ type: 'pause' })).projection.status).toBe('paused');
+    expect((await send({ type: 'cancel' })).projection.status).toBe('cancelled');
+    await db.scoreEvents.update('long-0', { actorPlayerId: 'not-the-owner' });
+    await expect(journal.read('match')).rejects.toMatchObject({ code: 'invalid_journal' });
+  }, 15000);
+
   it('bounds histories and detects rule identity and version inconsistencies', async () => {
     const { match } = await setup();
-    expect(() => replayJournal(match, Array(1001))).toThrow('history_limit');
+    expect(() => replayJournal(match, Array(MAX_JOURNAL_EVENTS + 1))).toThrow('history_limit');
     expect(() => replayJournal({ ...match, version: 1 }, [])).toThrow('invalid_journal');
     expect(() =>
       replayJournal(

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import EntrySituation from './EntrySituation.svelte';
   import ScorePreview from './ScorePreview.svelte';
   import { entryDraft } from '../application/entry-draft.svelte';
@@ -75,7 +76,7 @@
   let expectedVersion = $state(0);
   let opener: HTMLElement | null = null;
   let heading: HTMLHeadingElement;
-  const limited = $derived(view.projection.lastEventSequence >= 1000);
+  const limited = $derived(view.projection.lastEventSequence >= MAX_SCORING_EVENTS);
   const editable = $derived(
     view.audit
       .filter(
@@ -225,7 +226,7 @@
       >{/if}
     {#if status === 'in_progress'}<button
         class="button secondary"
-        disabled={saving || limited}
+        disabled={saving}
         onclick={() => act({ type: 'pause' })}><Icon name="pause" />{messages.matches.pause}</button
       >
       {#if game.definition.objective.target === undefined && !game.definition.turns}<button
@@ -242,7 +243,7 @@
       >{/if}
     {#if status !== 'cancelled' && status !== 'finished'}<button
         class="button secondary"
-        disabled={saving || limited}
+        disabled={saving}
         onclick={() => confirm({ type: 'cancel' })}
         ><Icon name="cancel" />{messages.matches.cancel}</button
       >{/if}

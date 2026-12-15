@@ -8,7 +8,9 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
 
-FROM nginx:1.30.6-alpine AS runtime
+FROM nginx:1.30.9-alpine AS runtime
+
+RUN apk upgrade --no-cache
 
 LABEL org.opencontainers.image.licenses="MIT"
 COPY LICENSE /usr/share/licenses/scoretrackrr/LICENSE

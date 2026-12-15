@@ -131,7 +131,7 @@ describe('bounded snapshot-based match history', () => {
       await db.delete();
     }
   });
-  it('scans at most120 candidates, preserves tied-timestamp cursors and does not lose sparse results', async () => {
+  it('filters before pagination and preserves tied-timestamp cursors across sparse results', async () => {
     const db = new LocalDatabase(crypto.randomUUID());
     try {
       const match = await seedJournal(db);
@@ -158,7 +158,7 @@ describe('bounded snapshot-based match history', () => {
         pages++;
         expect(pages).toBeLessThan(5);
       }
-      expect(pages).toBe(2);
+      expect(pages).toBe(1);
       expect(seen).toEqual([
         'history-004',
         'history-003',

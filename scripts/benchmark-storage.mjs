@@ -93,7 +93,78 @@ try {
           batchedMedianMs: median(after),
         });
       }
-      return output;
+      const [{ CatalogRepository }, { DeclarativeRepository }, { MatchJournal }] =
+        await Promise.all([
+          import('/src/lib/storage/catalog.ts'),
+          import('/src/lib/storage/declarative.ts'),
+          import('/src/lib/storage/journal.ts'),
+        ]);
+      await new CatalogRepository(db).initialize(at);
+      const players = ['member-0-a', 'member-0-b'];
+      const journal = new MatchJournal(db);
+      const match = await new DeclarativeRepository(db).create({
+        id: 'benchmark-x01',
+        versionId: 'x01-301-double-v1',
+        mode: 'individual',
+        playerIds: players,
+        teams: [],
+        organizerPlayerId: players[0],
+        cooperativeName: '',
+        createdAt: at,
+      });
+      const action = (sequence) =>
+        sequence === 1
+          ? { type: 'start' }
+          : {
+              type: 'record',
+              ownerId: players[Math.floor((sequence - 2) / 3) % 2],
+              values: { sector: 0, multiplier: 1 },
+            };
+      const defaults = {
+        matchId: match.id,
+        deviceId: 'benchmark',
+        actorPlayerId: players[0],
+        timestamp: at,
+      };
+      let version = 0;
+      const submissions = [];
+      for (const size of [10, 100, 500, 995]) {
+        const rows = [];
+        while (version < size) {
+          const sequence = ++version;
+          rows.push({
+            ...defaults,
+            id: crypto.randomUUID(),
+            commandId: crypto.randomUUID(),
+            sequence,
+            payload: { journalVersion: 1, action: action(sequence) },
+          });
+        }
+        await db.scoreEvents.bulkAdd(rows);
+        await db.matches.update(match.id, { version, status: 'in_progress' });
+        await journal.read(match.id);
+        const samples = [];
+        for (let i = 0; i < 5; i++) {
+          const input = {
+            ...defaults,
+            eventId: crypto.randomUUID(),
+            commandId: crypto.randomUUID(),
+            action: action(version + 1),
+            expectedVersion: version,
+          };
+          samples.push(await measure(() => journal.submit(input)));
+          version++;
+        }
+        const rebuilt = await journal.rebuild(match.id, version);
+        if (rebuilt.state.eventCount !== version - 1 || rebuilt.projection.status !== 'in_progress')
+          throw new Error('Unexpected X01 replay');
+        submissions.push({
+          initialEvents: size,
+          samples: samples.length,
+          medianMs: median(samples),
+        });
+      }
+      return { rosters: output, submissions };
     } finally {
       db.close();
       await db.delete();

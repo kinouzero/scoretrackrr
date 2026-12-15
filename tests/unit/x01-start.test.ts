@@ -1,3 +1,4 @@
+import type { ScoreEventRecord } from '../../src/lib/domain/records';
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it } from 'vitest';
 import { createX01Game, x01Version } from '../../src/lib/domain/games/darts';
@@ -236,3 +237,118 @@ it('combines a custom start with team cork and series settings', async () => {
     blue: 701,
   });
 });
+
+it('keeps X01 playable across 999–1001 events, including undo, resume, restore and cancellation', async () => {
+  const { db, input, repository } = await setup();
+  const match = await repository.create({ ...input, x01Start: 701 });
+  const journal = new MatchJournal(db);
+  const event = (sequence: number): ScoreEventRecord => ({
+    id: 'hit-' + sequence,
+    commandId: 'cmd-' + sequence,
+    matchId: match.id,
+    sequence,
+    actorPlayerId: 'alice',
+    deviceId: 'phone',
+    timestamp,
+    payload: {
+      journalVersion: 1,
+      action:
+        sequence === 1
+          ? { type: 'start' }
+          : {
+              type: 'record',
+              ownerId: Math.floor((sequence - 2) / 3) % 2 ? 'lucas' : 'alice',
+              values: { sector: 0, multiplier: 1 },
+            },
+    },
+  });
+  await db.scoreEvents.bulkAdd(Array.from({ length: 999 }, (_, index) => event(index + 1)));
+  await db.matches.update(match.id, { version: 999, status: 'in_progress' });
+  const send = (expectedVersion: number, action: unknown) =>
+    journal.submit({
+      matchId: match.id,
+      expectedVersion,
+      commandId: 'command-' + expectedVersion,
+      eventId: 'entry-' + expectedVersion,
+      deviceId: 'phone',
+      actorPlayerId: 'alice',
+      timestamp,
+      action,
+    });
+  const hit = { type: 'record', ownerId: 'alice', values: { sector: 20, multiplier: 1 } };
+  expect((await send(999, hit)).state.totals.alice).toBe(681);
+  expect((await send(1000, { type: 'pause' })).projection.status).toBe('paused');
+  await send(1001, { type: 'resume' });
+  expect((await send(1002, { type: 'undo', targetEventId: 'entry-999' })).state.totals.alice).toBe(
+    701,
+  );
+  const updated = await send(1003, hit);
+  const target = new LocalDatabase(crypto.randomUUID());
+  databases.push(target);
+  await new BackupRepository(target).restore(await new BackupRepository(db).export(timestamp));
+  expect(await new MatchJournal(target).read(match.id)).toEqual(updated);
+  expect((await send(1004, { type: 'cancel' })).projection.status).toBe('cancelled');
+}, 15000);
+
+it('finishes all 117 legs of the longest 701 set format with individual throws', async () => {
+  const { db, input, repository } = await setup();
+  const match = await repository.create({
+    ...input,
+    x01Start: 701,
+    dartsMatch: {
+      firstStarterId: 'alice',
+      startingRule: 'alternate',
+      legsToWin: 7,
+      setsToWin: 5,
+    },
+  });
+  const events: ScoreEventRecord[] = [];
+  const add = (action: ScoreEventRecord['payload']) => {
+    const sequence = events.length + 1;
+    events.push({
+      id: 'hit-' + sequence,
+      commandId: 'command-' + sequence,
+      sequence,
+      matchId: match.id,
+      deviceId: 'phone',
+      actorPlayerId: 'alice',
+      timestamp,
+      payload: { journalVersion: 1, action },
+    });
+  };
+  add({ type: 'start' });
+  // The starter wins each leg, alternating 7–6 sets. Ten T20s, T17 and double bull.
+  const shots = [
+    [20, 3],
+    [20, 3],
+    [20, 3],
+    [0, 1],
+    [0, 1],
+    [0, 1],
+  ];
+  for (let leg = 0; leg < 117; leg++) {
+    const [starter, other] = leg % 2 ? ['lucas', 'alice'] : ['alice', 'lucas'];
+    if (leg) add({ type: 'record', ownerId: starter!, values: { nextLeg: 1 } });
+    for (let i = 0; i < 18; i++) {
+      const [sector, multiplier] = shots[i % 6]!;
+      add({
+        type: 'record',
+        ownerId: i % 6 < 3 ? starter! : other!,
+        values: { sector: sector!, multiplier: multiplier! },
+      });
+    }
+    for (const [sector, multiplier] of [
+      [20, 3],
+      [17, 3],
+      [25, 2],
+    ] as const)
+      add({ type: 'record', ownerId: starter!, values: { sector, multiplier } });
+  }
+  await db.scoreEvents.bulkAdd(events);
+  await db.matches.update(match.id, { version: events.length, status: 'finished' });
+  expect((await new MatchJournal(db).read(match.id)).projection).toMatchObject({
+    status: 'finished',
+    winnerId: 'alice',
+    lastEventSequence: 2574,
+  });
+}, 15000);

@@ -5,6 +5,20 @@ test('keeps light/dark/system preferences offline and applies changes across tab
   page,
   context,
 }) => {
+  async function browserThemeMatchesPage() {
+    return page.evaluate(() => {
+      const current = [
+        ...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'),
+      ].filter((meta) => !meta.media || window.matchMedia(meta.media).matches);
+      if (current.length !== 1) return false;
+      const sample = document.createElement('span');
+      sample.style.backgroundColor = current[0]!.content;
+      document.body.append(sample);
+      const color = getComputedStyle(sample).backgroundColor;
+      sample.remove();
+      return color === getComputedStyle(document.documentElement).backgroundColor;
+    });
+  }
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');
   await waitForOfflineReady(page);
@@ -17,12 +31,14 @@ test('keeps light/dark/system preferences offline and applies changes across tab
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(
     'dark',
   );
+  await expect.poll(browserThemeMatchesPage).toBe(true);
   await theme.getByLabel('Thème', { exact: true }).selectOption('light');
   await expect(theme).toContainText('Thème enregistré');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(
     'light',
   );
+  await expect.poll(browserThemeMatchesPage).toBe(true);
   await page.reload();
   await expect(theme.getByLabel('Thème', { exact: true })).toHaveValue('light');
   const other = await context.newPage();
@@ -44,5 +60,6 @@ test('keeps light/dark/system preferences offline and applies changes across tab
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(
     'light',
   );
+  await expect.poll(browserThemeMatchesPage).toBe(true);
   await other.close();
 });

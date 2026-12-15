@@ -1,4 +1,13 @@
 {
+  "backup.exportedWithoutPhotos": {
+    "defaultMessage": "Sauvegarde JSON exportée sans les photos des profils et des parties."
+  },
+  "backup.withoutPhotos": {
+    "defaultMessage": "Exporter sans les photos"
+  },
+  "backup.limit": {
+    "defaultMessage": "La sauvegarde dépasse la limite de taille ou de données. Le fichier JSON est limité à 20 Mio et chaque table à 50 000 entrées. Vos données restent sur cet appareil."
+  },
   "backup.title": {
     "defaultMessage": "Sauvegarde JSON"
   },
@@ -1517,6 +1526,12 @@
   "teams.conflict": {
     "defaultMessage": "Cette équipe a changé. Fermez la fenêtre puis rouvrez-la pour reprendre vos modifications."
   },
+  "matches.changeFilters": {
+    "defaultMessage": "Modifiez la recherche ou le filtre d’état."
+  },
+  "matches.noResults": {
+    "defaultMessage": "Aucune partie trouvée"
+  },
   "matches.title": {
     "defaultMessage": "Vos parties"
   },
@@ -1665,7 +1680,7 @@
     "defaultMessage": "Cette correction rendrait une saisie suivante invalide, ou vise une action déjà remplacée. Corrigez d’abord les mènes concernées."
   },
   "petanque.limit": {
-    "defaultMessage": "La limite de 1 000 actions est atteinte pour cette partie. L’historique reste consultable."
+    "defaultMessage": "Limite de saisie atteinte. Vous pouvez mettre la partie en pause ou l’annuler."
   },
   "petanque.saved": {
     "defaultMessage": "Mène enregistrée sur cet appareil."
@@ -3988,7 +4003,7 @@
     "defaultMessage": "Cartes"
   },
   "games.descriptions.belote": {
-    "defaultMessage": "Saisissez les points attribués à chaque équipe après application des contrats, primes et arrondis de votre Belote ou Coinche.."
+    "defaultMessage": "Saisissez les points attribués à chaque équipe après application des contrats, primes et arrondis de votre Belote ou Coinche."
   },
   "scoreSheet.belote.hint": {
     "defaultMessage": "Saisissez les points attribués à chaque équipe après application des contrats, primes et arrondis de votre Belote ou Coinche."

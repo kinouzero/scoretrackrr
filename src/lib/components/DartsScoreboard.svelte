@@ -102,7 +102,7 @@
     </p>
   </div>
 
-  <div class="board-grid" class:duel={ownerIds.length === 2}>
+  <div class="board-grid" style:--sides={ownerIds.length} class:duel={ownerIds.length === 2}>
     <div class="board-focus">
       <div class="current-turn" aria-live="polite">
         <h3>{headline}</h3>
@@ -197,9 +197,9 @@
     display: grid;
     gap: clamp(0.7rem, 2.4vw, 1.25rem);
     border-radius: 1.1rem;
-    border: 1px solid #425f98;
+    border: 1px solid #ffffff14;
     padding: clamp(0.75rem, 2.4vw, 1.4rem);
-    background: radial-gradient(ellipse at 52% 0%, #284c88, #152746 58%, #111d33);
+    background: radial-gradient(ellipse at 50% 0%, #203e92, #142959 56%, #101e42);
     color: #f5f8ff;
   }
   .board p,
@@ -220,6 +220,7 @@
     justify-content: space-between;
   }
   .board-format strong {
+    color: #f5f8ff;
     font-size: 1.15rem;
     font-weight: 800;
   }
@@ -230,7 +231,7 @@
     color: #d7e5ff;
     padding: 0.12rem 0.42rem;
     border-radius: 0.35rem;
-    background: #0e1b35c9;
+    background: #ffffff12;
     white-space: nowrap;
   }
   .board-settings .board-link {
@@ -239,8 +240,11 @@
   }
   .board-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
-    gap: clamp(0.45rem, 1.5cqi, 0.85rem);
+    /* The turn spans every track, so auto-fit alone cannot collapse empty columns. */
+    --side-gap: clamp(0.45rem, 1.5cqi, 0.85rem);
+    --side-width: max(7.75rem, (100% + var(--side-gap)) / var(--sides) - var(--side-gap));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--side-width)), 1fr));
+    gap: var(--side-gap);
     min-width: 0;
   }
   .duel {
@@ -299,14 +303,14 @@
     overflow-wrap: anywhere;
   }
   .dart-sequence .suggested {
-    color: #bcd5ff;
-    background: #284c88;
+    color: #eef4ff;
+    background: #365bad;
   }
   .dart-sequence .played {
-    color: #a4edce;
+    color: #85f1d3;
   }
   .dart-sequence .current {
-    border-color: #add0ff;
+    border-color: #a2f1d7;
   }
   .side {
     display: grid;
@@ -315,12 +319,12 @@
     min-width: 0;
     padding: clamp(0.52rem, 1.45cqi, 0.92rem);
     border-radius: 0.75rem;
-    background: #0e1b35be;
-    border: 1px solid #7e9bd249;
+    background: #091a384d;
+    border: 1px solid #ffffff1a;
   }
   .side.active-side {
-    border-color: #9fc6ff;
-    background: #163156;
+    border-color: #86e7cf91;
+    background: #74e6d112;
   }
   .side-identity {
     display: flex;
@@ -329,6 +333,8 @@
   }
   .side-identity :global(.player-avatar) {
     --avatar-size: clamp(1.6rem, 5cqi, 2.6rem);
+    background: #e8efff;
+    color: #17243c;
     width: var(--avatar-size);
     min-width: var(--avatar-size);
     height: var(--avatar-size);
@@ -355,11 +361,11 @@
     font-size: 0.73rem;
     line-height: 1.25;
   }
-  .side-role:empty {
-    display: none;
+  .side-role {
+    min-height: 1.25em;
   }
   .active-side .side-role {
-    color: #a4edce;
+    color: #85f1d3;
   }
   .side-legs {
     display: flex;
@@ -401,12 +407,63 @@
   .cricket-marks li {
     display: grid;
     justify-items: center;
-    font-size: 0.62rem;
+    font-size: clamp(0.65rem, 1.5cqi, 0.85rem);
   }
   .cricket-marks li span {
     color: #c6d6f5;
   }
-  @container (min-width: 38rem) {
+  @container (width < 32rem) {
+    .current-turn,
+    .board-bar p,
+    .side-identity {
+      line-height: 1.25;
+    }
+    .board-focus {
+      gap: 0.3rem;
+    }
+    .board-settings,
+    .board-format {
+      gap: 0.25rem;
+    }
+    .board-settings span,
+    .board-format span {
+      padding-inline: 0.3rem;
+    }
+    .side {
+      gap: 0.2rem;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+    }
+    .side > * {
+      grid-column: 1/-1;
+    }
+    .side-score {
+      grid-column: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .side-role {
+      grid-column: 2;
+    }
+  }
+  @container (18rem <= width < 32rem) {
+    .current-turn {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      text-align: left;
+      column-gap: 0.75rem;
+      align-items: center;
+    }
+    .current-turn .large-score {
+      grid-column: 1;
+      grid-row: 1 / span 3;
+      align-self: center;
+    }
+    .current-turn > :not(.large-score) {
+      grid-column: 2;
+    }
+  }
+  @container (min-width: 32rem) {
     .duel {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, 1fr);
       align-items: stretch;
@@ -422,6 +479,25 @@
     .duel .side:nth-child(3) {
       grid-column: 3;
       grid-row: 1;
+    }
+  }
+  @media (max-height: 28rem) {
+    .board {
+      padding: 0.5rem;
+      gap: 0.375rem;
+    }
+    .board-focus {
+      gap: 0.25rem;
+    }
+    .current-turn,
+    .board-bar p {
+      line-height: 1.25;
+    }
+    .current-turn .large-score {
+      font-size: clamp(3rem, 16dvh, 4.5rem);
+    }
+    .side {
+      padding: 0.5rem;
     }
   }
 </style>

@@ -142,6 +142,11 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-2);
   }
+  .point-grid .button {
+    justify-self: stretch;
+    padding-inline: 0.25rem;
+    gap: 0.25rem;
+  }
   .point-grid button[aria-pressed='true'] {
     background: var(--accent);
     color: var(--on-accent);

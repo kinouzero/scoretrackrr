@@ -10,6 +10,11 @@ case "$granboard_host" in
         ;;
 esac
 
+proxy_name=
+resolve_proxy() {
+    getent ahosts "$proxy_name" | awk '$2 == "STREAM" && $1 ~ /^[0-9a-fA-F.:]+$/ { print $1 }' | sort -u
+}
+
 trusted_proxy=${GRANBOARD_TRUSTED_PROXY:-}
 lan_cidr=${GRANBOARD_LAN_CIDR:-}
 case "$trusted_proxy" in
@@ -22,11 +27,8 @@ case "$trusted_proxy" in
             printf '%s\n' 'Invalid GRANBOARD_TRUSTED_PROXY hostname.' >&2
             exit 1
         fi
-        # Snapshot the same addresses for realip and geo, including dual-stack proxies.
-        trusted_proxy=$(getent ahosts "$trusted_proxy" | awk '$2 == "STREAM" && !seen[$1]++ { print $1 }')
-        if [ -z "$trusted_proxy" ]; then
-            printf '%s\n' 'Cannot resolve GRANBOARD_TRUSTED_PROXY. Relay disabled until restart.' >&2
-        fi
+        proxy_name=$trusted_proxy
+        trusted_proxy=$(resolve_proxy)
         ;;
 esac
 
@@ -43,7 +45,7 @@ for address in $trusted_proxy "$lan_cidr"; do
     fi
 done
 
-{
+write_network() {
     if [ -n "$trusted_proxy" ] && [ -n "$lan_cidr" ]; then
         printf 'set_real_ip_from %s;\n' $trusted_proxy
         printf '%s\n' 'real_ip_header X-Real-IP;'
@@ -53,7 +55,26 @@ done
     printf '%s\n' '}' 'geo $remote_addr $granboard_lan { default 0;'
     if [ -n "$lan_cidr" ]; then printf '%s 1;\n' "$lan_cidr"; fi
     printf '%s\n' '}'
-} > /tmp/scoretrackrr-granboard-network.conf
+}
+
+network=/tmp/scoretrackrr-granboard-network.conf
+write_network > "$network"
+
+# Only follow DNS for the foreground server. A failed lookup replaces the
+# trusted addresses with an empty set until the service returns.
+if [ -n "$proxy_name" ] && [ -n "$lan_cidr" ] && [ "${1:-}" = "-g" ] && [ "${2:-}" = "daemon off;" ]; then
+    (
+        while sleep 10; do
+            updated=$(resolve_proxy)
+            if [ "$updated" != "$trusted_proxy" ]; then
+                trusted_proxy=$updated
+                write_network > "$network.next"
+                mv "$network.next" "$network"
+                kill -HUP "$$"
+            fi
+        done
+    ) &
+fi
 
 sed "s/@GRANBOARD_HOST@/$granboard_host/g" /etc/nginx/granboard-proxy.conf > /tmp/scoretrackrr-granboard.conf
 exec nginx "$@"

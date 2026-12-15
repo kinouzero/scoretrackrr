@@ -23,6 +23,16 @@ export default defineConfig({
       },
     },
     tailwindcss(),
-    sveltekit({ adapter: adapter() }),
+    sveltekit({
+      adapter: adapter(),
+      csp: {
+        mode: 'hash',
+        directives: {
+          'script-src': ['self'],
+          'object-src': ['none'],
+          'base-uri': ['none'],
+        },
+      },
+    }),
   ],
 });

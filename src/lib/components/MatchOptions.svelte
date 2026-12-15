@@ -8,7 +8,7 @@
 </script>
 
 <div class="match-options" class:compact>
-  {#if !compact}<h3>{messages.parameters.title}</h3>{/if}
+  {#if !compact}<h3 class="sr-only">{messages.parameters.title}</h3>{/if}
   <ul aria-label={messages.parameters.title}>
     {#each options as option (option.key)}
       <li class="badge">
@@ -26,11 +26,14 @@
   .compact {
     margin-block-start: var(--space-3);
   }
-  h3 {
-    margin: 0;
-    font-size: 0.75rem;
-    font-weight: 650;
-    color: var(--muted-text);
+  @container content (width < 48rem) {
+    .match-options:not(.compact) ul {
+      gap: 0.3rem;
+    }
+    .match-options:not(.compact) .badge {
+      padding: 0.15rem 0.5rem;
+      min-height: 24px;
+    }
   }
   ul {
     display: flex;

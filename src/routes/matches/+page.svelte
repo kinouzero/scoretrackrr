@@ -435,11 +435,7 @@
         >{/if}
     </div>
   {:else}
-    <header
-      class="match-page-heading"
-      class:darts-heading={detail?.match.rulesSnapshot.gameId === 'darts' &&
-        detail.journal.projection.status === 'in_progress'}
-    >
+    <header class="match-page-heading">
       {#if !loading && (error || detail?.journal.projection.status !== 'in_progress')}
         <a class="button secondary match-back" href={resolve('/matches')}
           ><Icon name="arrow-left" />{messages.matches.back}</a
@@ -456,6 +452,7 @@
             >
           </div>
         </div>
+        <TableMode running={detail.journal.projection.status === 'in_progress'} />
       {/if}
     </header>
   {/if}
@@ -492,7 +489,15 @@
   {#if listActionError}<p class="notice error" role="alert">{listActionError}</p>{/if}
   {#if loading}<p role="status">{messages.matches.loading}</p>
   {:else if !selected && !error && matches.length === 0}
-    <EmptyState icon="matches" title={messages.matches.empty} detail={messages.matches.detail} />
+    {#if historySearch.trim() || historyStatus}
+      <EmptyState
+        icon="matches"
+        title={messages.matches.noResults}
+        detail={messages.matches.changeFilters}
+      />
+    {:else}
+      <EmptyState icon="matches" title={messages.matches.empty} detail={messages.matches.detail} />
+    {/if}
   {:else if !selected && !error}
     <ul class="match-list collection-list" aria-label={messages.matches.list}>
       {#each matches as match (match.id)}
@@ -628,7 +633,6 @@
     <div class="match-detail">
       {#snippet matchHeader(actions?: Snippet, scoreboard?: Snippet)}
         <div class="match-header">
-          <TableMode running={currentDetail.journal.projection.status === 'in_progress'} />
           <MatchOptions match={currentDetail.match} />
           <div class="match-toolbar" role="group" aria-label={messages.matches.actions}>
             {#if currentDetail.journal.projection.status === 'finished'}
@@ -725,72 +729,131 @@
 <style>
   .match-page-heading {
     display: grid;
-    gap: var(--space-4);
-    margin-block-end: var(--space-4);
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
   }
   .match-back {
+    grid-column: 1 / -1;
     justify-self: start;
   }
   .match-identity {
     display: flex;
     align-items: center;
-    gap: var(--space-4);
+    gap: var(--space-3);
     min-width: 0;
   }
   .match-identity .game-art {
-    flex: 0 0 64px;
-    width: 64px;
-    height: 64px;
-    padding: var(--space-3);
-    border-radius: 18px;
+    flex-shrink: 0;
+    width: clamp(2.5rem, 5cqi, 3.5rem);
+    height: clamp(2.5rem, 5cqi, 3.5rem);
+    padding: 0.5rem;
+    border-radius: 12px;
   }
   .match-identity-copy {
-    display: grid;
-    gap: var(--space-2);
-    justify-items: start;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
     min-width: 0;
+    gap: var(--space-2);
   }
   .match-identity h1 {
-    font-size: clamp(1.6rem, 4vw, 2.5rem);
-    overflow-wrap: anywhere;
-  }
-  @media (max-width: 47.99rem) {
-    .darts-heading {
-      margin-block-end: var(--space-2);
-    }
-    .darts-heading .match-identity {
-      gap: var(--space-2);
-    }
-    .darts-heading .match-identity .game-art {
-      flex-basis: 36px;
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      padding: var(--space-2);
-    }
-    .darts-heading .match-identity-copy {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-    }
-    .darts-heading h1 {
-      font-size: 1.15rem;
-    }
+    font-size: clamp(1.35rem, 3.4cqi, 2.25rem);
   }
   .match-header {
     display: grid;
-    gap: var(--space-4);
+    gap: var(--space-3);
     min-width: 0;
   }
   .match-toolbar {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     flex-wrap: wrap;
-    gap: var(--space-3);
+    gap: var(--space-2);
+  }
+  .match-toolbar > :global(.button.secondary) {
+    color: var(--text);
+  }
+  .match-toolbar > :global(.button.secondary .icon) {
+    color: var(--accent);
+  }
+  .match-toolbar > :global(.button),
+  .match-toolbar :global(.granboard > summary) {
+    padding-inline: clamp(0.5rem, 1.3cqi, 1rem);
   }
   .match-detail {
     display: grid;
-    gap: var(--space-5);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--section-gap);
+  }
+  @container content (width < 44rem) {
+    .match-page-heading {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-2);
+      margin-bottom: var(--space-2);
+    }
+    .match-header {
+      gap: 0.625rem;
+    }
+  }
+  @container content (width < 62rem) {
+    .match-toolbar > :global(.button),
+    .match-toolbar > :global(.granboard) {
+      flex: 1 1 8.5rem;
+    }
+    .match-toolbar > :global(.button),
+    .match-toolbar :global(.granboard > summary) {
+      padding: 0.4rem;
+      font-size: 0.81rem;
+      line-height: 1.25;
+      gap: 0.375rem;
+    }
+    .match-toolbar :global(.granboard > summary) {
+      width: 100%;
+      justify-content: center;
+    }
+    .match-toolbar :global(.granboard:not([open]) > summary) {
+      height: 100%;
+    }
+    .match-toolbar > :global(.granboard[open]),
+    .match-toolbar > p {
+      flex-basis: 100%;
+    }
+  }
+  @container content (36rem <= width < 45rem) {
+    .match-toolbar:has(> :global(.granboard:not([open]))) > :global(.button) {
+      flex-basis: 6.25rem;
+      flex-direction: column;
+      text-wrap: balance;
+    }
+  }
+  @media (max-height: 28rem) {
+    @container content (width >= 32rem) {
+      .match-page-heading {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 54%);
+        margin-bottom: 0.375rem;
+      }
+      .match-header {
+        gap: 0.375rem;
+      }
+    }
+    @container content (32rem <= width < 45rem) {
+      .match-toolbar > :global(.granboard:not([open])) {
+        flex: 0 0 8rem;
+      }
+      .match-toolbar:has(> :global(.granboard:not([open]))) > :global(.button) {
+        flex: 1 1 0;
+        flex-direction: column;
+        text-wrap: balance;
+        padding-inline: 0.125rem;
+      }
+    }
+    @container content (41rem <= width < 45rem) {
+      .match-toolbar:has(> :global(.granboard:not([open]))) > :global(.button) {
+        flex-direction: row;
+      }
+    }
   }
   .journal-summary {
     display: grid;
@@ -803,7 +866,7 @@
     padding: 0;
     margin: 0;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(8rem, 15%)), 1fr));
     gap: var(--space-3);
     width: 100%;
   }
@@ -811,19 +874,22 @@
     display: grid;
     align-content: start;
     justify-items: start;
-    gap: var(--space-3);
-    padding: var(--space-4);
-    border-radius: 16px;
-    background: var(--soft);
+    gap: var(--space-2);
+    padding: clamp(0.625rem, 1.5cqi, 1rem);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
     min-width: 0;
   }
   .journal-scores strong {
-    font-size: 1.85rem;
+    color: var(--accent);
+    font-size: clamp(1.85rem, 4cqi, 2.5rem);
     line-height: 1.1;
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
   .score-owner {
+    max-width: 100%;
     display: flex;
     gap: var(--space-2);
     align-items: center;
@@ -875,23 +941,44 @@
     margin: 0;
     padding-block-start: var(--space-4);
   }
-  @media (min-width: 900px) {
+  @container content (width < 44rem) {
     .journal-scores {
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: var(--space-2);
+    }
+    .score-owner :global(.player-avatar),
+    .score-owner :global(.team-avatar) {
+      flex-basis: 28px;
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      font-size: 0.875rem;
+    }
+    .match-detail :global(.game-play-area),
+    .match-detail :global(.game-play-area form) {
+      gap: var(--space-3);
     }
   }
-  @media (max-width: 480px) {
-    .match-identity .game-art {
-      flex-basis: 56px;
-      width: 56px;
-      height: 56px;
-      padding: var(--space-2);
+  /* Leave the dedicated darts board and enlarged table view at full width. */
+  @container content (width >= 56rem) {
+    :global(html:not([data-table-mode='true']))
+      .match-detail:has(.journal-summary):has(> :global(.game-play-area)) {
+      --play-column: 2;
+      grid-template-columns: minmax(17rem, 30%) minmax(0, 1fr);
+      align-items: start;
+      row-gap: var(--space-4);
     }
-    .journal-scores li {
-      padding: var(--space-3);
+    .match-header {
+      display: contents;
     }
-    .score-owner {
-      flex-wrap: wrap;
+    .match-header > :global(*),
+    .match-detail > :global(*) {
+      grid-column: 1/-1;
+    }
+    .match-header > .journal-summary {
+      grid-column: 1;
+    }
+    .match-detail > :global(.game-play-area) {
+      grid-column: var(--play-column, 1/-1);
     }
   }
 </style>

@@ -344,3 +344,112 @@ describe('non-destructive complete local backups', () => {
     }
   });
 });
+
+it('merges catalogs initialized on different days while retaining genuine conflicts and local dates', async () => {
+  const a = new LocalDatabase(crypto.randomUUID()),
+    b = new LocalDatabase(crypto.randomUUID());
+  try {
+    const text = await source(a);
+    const later = '2026-11-18T12:00:00.000Z';
+    await new CatalogRepository(b).initialize(later);
+    const local = {
+      id: 'local',
+      displayName: 'Target',
+      color: '#123456',
+      isGuest: true,
+      createdAt: later,
+      updatedAt: later,
+    };
+    await b.players.add(local);
+    const repo = new BackupRepository(b);
+    await repo.restore(text);
+    expect((await repo.restore(text)).added).toBe(0);
+    expect(await b.players.get('local')).toEqual(local);
+    const file = JSON.parse(text);
+    const version = file.tables.gameVersions.find(
+      (row: { gameId: string }) => row.gameId === 'darts',
+    );
+    expect((await b.gameVersions.get(version.id))?.publishedAt).toBe(later);
+    version.name = 'Conflicting definition name';
+    await expect(repo.restore(JSON.stringify(file))).rejects.toMatchObject({ code: 'conflict' });
+    expect((await b.gameVersions.get(version.id))?.name).not.toBe(version.name);
+  } finally {
+    await a.delete();
+    await b.delete();
+  }
+});
+
+it('stores two large photos once across 125 matches and refuses invalid photo references atomically', async () => {
+  const a = new LocalDatabase(crypto.randomUUID()),
+    b = new LocalDatabase(crypto.randomUUID());
+  try {
+    const match = await seedJournal(a);
+    const images = ['A', 'B'].map((char) => 'data:image/png;base64,' + char.repeat(87992));
+    const playersSnapshot = match.playersSnapshot.map((player, i) =>
+      i < 2
+        ? { ...player, isGuest: false, avatar: 'gravatar' as const, avatarImage: images[i]! }
+        : player,
+    );
+    await a.matches.bulkPut(
+      Array.from({ length: 125 }, (_, i) => ({
+        ...match,
+        id: i ? 'photo-' + i : match.id,
+        playersSnapshot,
+      })),
+    );
+    const repo = new BackupRepository(a);
+    const text = await repo.export(timestamp);
+    expect(text.length).toBeLessThan(1_000_000);
+    const data = JSON.parse(text);
+    expect(data.images).toEqual(images);
+    data.tables.matches[0].playersSnapshot[0].avatarImage = 2;
+    const target = new BackupRepository(b);
+    await expect(target.restore(JSON.stringify(data))).rejects.toMatchObject({
+      code: 'invalid_record',
+    });
+    expect(await b.matches.count()).toBe(0);
+    expect((await target.restore(text)).matches).toBe(125);
+    expect((await b.matches.get('photo-124'))?.playersSnapshot).toEqual(playersSnapshot);
+    expect((await target.restore(text)).added).toBe(0);
+    const compact = await repo.export(timestamp, { includePhotos: false });
+    expect(compact).not.toContain('avatarImage');
+    expect((await a.matches.get('match'))?.playersSnapshot).toEqual(playersSnapshot);
+  } finally {
+    await a.delete();
+    await b.delete();
+  }
+});
+
+it('offers a restorable photo-free export when distinct images exceed the transfer limit', async () => {
+  const db = new LocalDatabase(crypto.randomUUID());
+  const copy = new LocalDatabase(crypto.randomUUID());
+  try {
+    const match = await seedJournal(db);
+    const photo = 'data:image/png;base64,' + 'A'.repeat(175996);
+    await db.matches.bulkPut(
+      Array.from({ length: 120 }, (_, i) => ({
+        ...match,
+        id: i ? 'distinct-' + i : match.id,
+        playersSnapshot: match.playersSnapshot.map((player, index) =>
+          index
+            ? player
+            : {
+                ...player,
+                isGuest: false,
+                avatar: 'gravatar' as const,
+                avatarImage: photo + String(i).padStart(4, '0'),
+              },
+        ),
+      })),
+    );
+    const repo = new BackupRepository(db);
+    await expect(repo.export(timestamp)).rejects.toMatchObject({ canOmitPhotos: true });
+    const text = await repo.export(timestamp, { includePhotos: false });
+    expect((await new BackupRepository(copy).restore(text)).matches).toBe(120);
+    expect((await copy.matches.get('match'))?.playersSnapshot[0]?.avatarImage).toBeUndefined();
+    expect((await db.matches.get('match'))?.playersSnapshot[0]?.avatarImage).toBe(photo + '0000');
+  } finally {
+    await db.delete();
+    await copy.delete();
+  }
+});

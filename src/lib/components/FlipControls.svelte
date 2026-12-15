@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import EntrySituation from './EntrySituation.svelte';
   import { entryDraft } from '../application/entry-draft.svelte';
   import Icon from '#lib/components/Icon.svelte';
@@ -196,7 +197,7 @@
       {#if !selfOnly}
         <button
           class="button"
-          disabled={saving || view.projection.lastEventSequence >= 1000}
+          disabled={saving || view.projection.lastEventSequence >= MAX_SCORING_EVENTS}
           onclick={() =>
             act({
               type: 'record',
@@ -270,13 +271,15 @@
           <div class="button-row">
             <button
               class="button"
-              disabled={saving || preview === null || view.projection.lastEventSequence >= 1000}
+              disabled={saving ||
+                preview === null ||
+                view.projection.lastEventSequence >= MAX_SCORING_EVENTS}
               ><Icon name="check" />{messages.flip.record}</button
             >
             <button
               type="button"
               class="button secondary"
-              disabled={saving || view.projection.lastEventSequence >= 1000}
+              disabled={saving || view.projection.lastEventSequence >= MAX_SCORING_EVENTS}
               onclick={() =>
                 act({
                   type: 'record',

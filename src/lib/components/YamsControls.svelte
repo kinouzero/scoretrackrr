@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import EntrySituation from './EntrySituation.svelte';
   import { entryDraft } from '../application/entry-draft.svelte';
   import Icon from './Icon.svelte';
@@ -48,7 +49,7 @@
   let repeatFace = $state(1);
   const slots = $derived(scoreSlots(view.audit));
   const status = $derived(view.projection.status);
-  const limited = $derived(view.projection.lastEventSequence >= 1000);
+  const limited = $derived(view.projection.lastEventSequence >= MAX_SCORING_EVENTS);
   let saving = $state(false);
   let notice = $state('');
   let error = $state('');
@@ -271,7 +272,7 @@
       >{/if}
     {#if status === 'in_progress'}<button
         class="button secondary"
-        disabled={saving || limited}
+        disabled={saving}
         onclick={() => act({ type: 'pause' })}><Icon name="pause" />{messages.matches.pause}</button
       >{/if}
     {#if status === 'paused'}<button
@@ -282,7 +283,7 @@
       >{/if}
     {#if status !== 'finished' && status !== 'cancelled'}<button
         class="button secondary"
-        disabled={saving || limited}
+        disabled={saving}
         onclick={cancel}><Icon name="cancel" />{messages.matches.cancel}</button
       >{/if}
   {/if}

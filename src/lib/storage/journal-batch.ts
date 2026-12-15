@@ -2,7 +2,7 @@ import type { LocalDatabase } from './database';
 import type { MatchJournal } from './journal';
 import { requireRecord, StorageError, storageOperation } from './errors';
 import { EngineError } from '#lib/domain/engine/types';
-import { JournalError, MAX_JOURNAL_EVENTS, type JournalAction } from '#lib/domain/journal';
+import { JournalError, MAX_SCORING_EVENTS, type JournalAction } from '#lib/domain/journal';
 
 export interface JournalBatchSubmission {
   matchId: string;
@@ -21,7 +21,7 @@ export async function submitJournalBatch(
   input: JournalBatchSubmission,
 ) {
   if (!input.actions.length) throw new EngineError('invalid_command');
-  if (input.expectedVersion + input.actions.length > MAX_JOURNAL_EVENTS)
+  if (input.expectedVersion + input.actions.length > MAX_SCORING_EVENTS)
     throw new JournalError('history_limit');
   return storageOperation(() =>
     database.transaction(

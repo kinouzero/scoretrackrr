@@ -3,6 +3,7 @@ import type { JsonObject, ScoreEventRecord, MatchPermissionRecord } from '#lib/d
 import {
   MAX_JOURNAL_EVENTS,
   JournalError,
+  JournalReplay,
   journalId,
   journalTimestamp,
   parseJournalAction,
@@ -27,6 +28,7 @@ export interface JournalSubmission {
 
 // The organizer's authoritative local path. Peer/import payloads need a separate protocol boundary.
 export class MatchJournal {
+  private readonly replay = new JournalReplay();
   constructor(private readonly database: LocalDatabase) {}
 
   private async events(matchId: string): Promise<ScoreEventRecord[]> {
@@ -188,7 +190,8 @@ export class MatchJournal {
         ],
         async () => {
           const match = requireRecord(await db.matches.get(input.matchId));
-          const currentView = replayJournal(match, await this.events(match.id));
+          const events = await this.events(match.id);
+          const { view: currentView, append } = this.replay.open(match, events);
           const authority = currentView.authority;
           const fence = await db.matchAuthorities.get(match.id);
           const localDevice = (await db.deviceSettings.get('deviceId'))?.value;
@@ -247,7 +250,7 @@ export class MatchJournal {
                 JSON.stringify(duplicate.payload.proposal) !== JSON.stringify(proposal)
               )
                 throw new StorageError('conflict');
-              return replayJournal(match, await this.events(match.id));
+              return currentView;
             }
           }
           if (match.version !== input.expectedVersion) throw new StorageError('conflict');
@@ -275,10 +278,7 @@ export class MatchJournal {
               ? { supersedesId: action.targetEventId }
               : {}),
           };
-          const view = replayJournal({ ...match, version: event.sequence }, [
-            ...(await this.events(match.id)),
-            event,
-          ]);
+          const view = append(event);
           if (action.type === 'authority_transfer')
             await db.matchAuthorities.put({
               matchId: match.id,
@@ -333,7 +333,7 @@ export class MatchJournal {
         const match = requireRecord(await db.matches.get(matchId));
         return {
           match,
-          journal: replayJournal(match, await this.events(matchId)),
+          journal: this.replay.open(match, await this.events(matchId)).view,
           authorityLock: await db.matchAuthorities.get(matchId),
         };
       }),
@@ -368,26 +368,19 @@ export class MatchJournal {
     return storageOperation(async () => {
       const rows = await this.database.matches
         .where('createdAt')
-        .between(filters.from ?? '', filters.until ?? '\uffff', true, false)
+        .between(filters.from ?? '', after?.createdAt ?? filters.until ?? '\uffff', true, !!after)
         .reverse()
         .filter(
           (match) =>
-            !after ||
-            match.createdAt < after.createdAt ||
-            (match.createdAt === after.createdAt && match.id < after.id),
+            (!after || match.createdAt < after.createdAt || match.id < after.id) &&
+            matchesHistory(match, filters),
         )
-        .limit(121)
+        .limit(25)
         .toArray();
-      const items = [];
-      let processed = 0;
-      let nextCursor: HistoryCursor | undefined;
-      for (const match of rows.slice(0, 120)) {
-        processed++;
-        nextCursor = { createdAt: match.createdAt, id: match.id };
-        if (matchesHistory(match, filters)) items.push(match);
-        if (items.length === 24) break;
-      }
-      return { items, hasMore: processed < rows.length, nextCursor };
+      const items = rows.slice(0, 24);
+      const last = items.at(-1);
+      const nextCursor = last && { createdAt: last.createdAt, id: last.id };
+      return { items, hasMore: rows.length > items.length, nextCursor };
     });
   }
 

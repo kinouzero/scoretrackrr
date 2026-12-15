@@ -18,10 +18,12 @@
   let games = $state<Entry[]>(
     gameCatalog.map((game) => ({ ...game, slug: game.id, versions: [] })),
   );
+  let ready = $state(false);
   let search = $state('');
   $effect(() => {
     const game = gameCatalog.find((item) => item.id === page.url.searchParams.get('game'));
     search = game?.name ?? '';
+    ready = true;
     pageIndex = 0;
   });
   let favorites = $state(false);
@@ -109,6 +111,7 @@
   <div class="library-search">
     <label for="game-search">{messages.games.search}</label><input
       id="game-search"
+      disabled={!ready}
       type="search"
       bind:value={search}
       maxlength="120"
@@ -122,7 +125,8 @@
       role="switch"
       bind:checked={favorites}
       onchange={() => (pageIndex = 0)}
-    />{messages.games.favorites}</label
+    /><Icon name="star" size={18} filled={favorites} /><span>{messages.games.favorites}</span
+    ></label
   >
 </div>
 {#if error}<div class="notice error" role="alert">
@@ -146,10 +150,14 @@
       aria-label={gameName(game.id, game.name)}
     >
       <div class="game-card-cover">
-        <span class="game-art"><GameIcon game={game.id} /></span><span class="game-cover-label"
-          >{messages.games.kinds[game.id as keyof typeof messages.games.kinds] ??
-            messages.games.custom}</span
-        >
+        <span class="game-art"><GameIcon game={game.id} /></span>
+        <div class="game-card-title">
+          <h2>{gameName(game.id, game.name)}</h2>
+          <span class="game-cover-label"
+            >{messages.games.kinds[game.id as keyof typeof messages.games.kinds] ??
+              messages.games.custom}</span
+          >
+        </div>
         <button
           class="favorite-button"
           aria-pressed={game.favorite ?? false}
@@ -159,14 +167,11 @@
           ><Icon name="star" size={24} filled={game.favorite ?? false} /></button
         >
       </div>
-      <div>
-        <h2>{gameName(game.id, game.name)}</h2>
-        <p>
-          {gameCatalog.some((item) => item.id === game.id)
-            ? messages.games.descriptions[game.id as keyof typeof messages.games.descriptions]
-            : messages.games.custom}
-        </p>
-      </div>
+      <p>
+        {gameCatalog.some((item) => item.id === game.id)
+          ? messages.games.descriptions[game.id as keyof typeof messages.games.descriptions]
+          : messages.games.custom}
+      </p>
       <div class="game-state">
         {#if game.state === 'available' && game.id === 'petanque'}<a
             class="button"

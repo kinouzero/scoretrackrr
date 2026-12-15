@@ -1,44 +1,27 @@
 import { expect, test } from '../fixtures/browser';
-import { resolve } from 'node:path';
-import { build } from 'vite';
+import { browserModule } from '../fixtures/browser-module';
 import { waitForOfflineReady } from '../fixtures/offline';
 
-let fixtureCode: string;
+let entry: Awaited<ReturnType<typeof browserModule<'history'>>>;
 test.beforeAll(async () => {
-  const result = await build({
-    configFile: false,
-    logLevel: 'silent',
-    build: {
-      write: false,
-      minify: true,
-      lib: { entry: resolve('tests/fixtures/history-search.ts'), formats: ['es'] },
-    },
-  });
-  const outputs = Array.isArray(result) ? result : [result];
-  const entry = outputs
-    .flatMap((output) => ('output' in output ? output.output : []))
-    .find((chunk) => chunk.type === 'chunk' && chunk.isEntry);
-  if (!entry || entry.type !== 'chunk') throw new Error('Missing history fixture');
-  fixtureCode = entry.code;
+  entry = await browserModule('history');
 });
 test.beforeEach(async ({ page, context }) => {
   await page.goto('/');
   await waitForOfflineReady(page);
   await context.setOffline(true);
-  await page.evaluate(async (code) => {
-    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-    try {
-      const { LocalDatabase, seedHistorySearch } = await import(url);
+  await page.evaluate(
+    async (load) => {
+      const { LocalDatabase, seedHistorySearch } = load();
       const database = new LocalDatabase();
       try {
         await seedHistorySearch(database);
       } finally {
         database.close();
       }
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }, fixtureCode);
+    },
+    await entry.factory(page),
+  );
   await page.goto('/matches/');
   await expect(page.locator('.match-card')).toHaveCount(24);
 });
@@ -62,6 +45,7 @@ test('uses one offline search for games, historical players and teams with only 
   await expect(page.locator('.match-card')).toHaveCount(0);
   await search.fill('inconnu');
   await expect(page.locator('.match-card')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Aucune partie trouvée' })).toBeVisible();
   await search.fill('flechettes');
   await expect(page.locator('.match-card')).toHaveCount(1);
   await expect(page.locator('.match-card')).toContainText('Les Comètes');

@@ -12,10 +12,12 @@
   import { matchNavigationContext, type MatchNavigation } from '#lib/application/match-navigation';
   import { findActiveMatch } from '#lib/storage/match-navigation';
   import type { LocalDatabase } from '#lib/storage/database';
+  import type { ThemePreference } from '#lib/domain/settings';
   import type { MatchRecord } from '#lib/domain/records';
   import { granBoard } from '../lib/application/granboard/session.svelte';
   import { historyGameName } from '#lib/i18n/presentation';
 
+  let appearance = $state<ThemePreference>('system');
   let navigationDatabase = $state.raw<LocalDatabase>();
   let observe = $state<typeof import('dexie').liveQuery>();
   let activeMatch = $state<MatchRecord>();
@@ -145,6 +147,7 @@
       observe = liveQuery;
       const subscription = liveQuery(() => database.readTheme()).subscribe({
         next(theme) {
+          appearance = theme;
           if (theme === 'system') delete document.documentElement.dataset.theme;
           else document.documentElement.dataset.theme = theme;
         },
@@ -180,44 +183,60 @@
 
 <svelte:head>
   <title>{messages.appName}</title>
+  {#if appearance !== 'light'}
+    <meta
+      name="theme-color"
+      content="#0d1019"
+      media={appearance === 'system' ? '(prefers-color-scheme: dark)' : undefined}
+    />
+  {/if}
+  {#if appearance !== 'dark'}
+    <meta
+      name="theme-color"
+      content="#f6f7fb"
+      media={appearance === 'system' ? '(prefers-color-scheme: light)' : undefined}
+    />
+  {/if}
   <meta name="description" content={messages.tagline} />
 </svelte:head>
 
 <a class="skip-link" href="#main">{messages.skip}</a>
-<header class="site-header">
-  <a href={resolve('/')} class="brand"
-    ><img
-      class="brand-mark"
-      src="/icons/icon-192.png"
-      width="38"
-      height="38"
-      alt=""
-    />{messages.appName}</a
-  >
-  <PwaInstallButton />
-</header>
 <div class="app-frame">
-  <nav aria-label={messages.navigation}>
-    {#each links as link (link.href)}
-      <a
-        href={resolve(link.href === '/matches' ? activeMatchHref : link.href)}
-        aria-describedby={link.href === '/matches' && activeMatch
-          ? 'active-match-description'
-          : undefined}
-        title={link.href === '/matches' ? activeMatchDescription : undefined}
-        aria-current={page.url.pathname.replace(/\/$/, '') === link.href.replace(/\/$/, '')
-          ? 'page'
-          : undefined}
+  <div class="app-bar">
+    <header class="site-header">
+      <a href={resolve('/')} class="brand"
+        ><img
+          class="brand-mark"
+          src="/icons/icon-192.png"
+          width="38"
+          height="38"
+          alt=""
+        />{messages.appName}</a
       >
-        <span class="nav-symbol" aria-hidden="true"
-          ><Icon name={link.icon} size={24} />
-          {#if link.href === '/matches' && activeMatch}<span class="nav-running-indicator"
-              ><Icon name="play" size={8} /></span
-            >{/if}
-        </span><span>{link.label}</span>
-      </a>
-    {/each}
-  </nav>
+      <PwaInstallButton />
+    </header>
+    <nav aria-label={messages.navigation}>
+      {#each links as link (link.href)}
+        <a
+          href={resolve(link.href === '/matches' ? activeMatchHref : link.href)}
+          aria-describedby={link.href === '/matches' && activeMatch
+            ? 'active-match-description'
+            : undefined}
+          title={link.href === '/matches' && activeMatch ? activeMatchDescription : link.label}
+          aria-current={page.url.pathname.replace(/\/$/, '') === link.href.replace(/\/$/, '')
+            ? 'page'
+            : undefined}
+        >
+          <span class="nav-symbol" aria-hidden="true"
+            ><Icon name={link.icon} size={24} />
+            {#if link.href === '/matches' && activeMatch}<span class="nav-running-indicator"
+                ><Icon name="play" size={8} /></span
+              >{/if}
+          </span><span>{link.label}</span>
+        </a>
+      {/each}
+    </nav>
+  </div>
   {#if activeMatch}<span class="sr-only" id="active-match-description"
       >{activeMatchDescription}</span
     >{/if}

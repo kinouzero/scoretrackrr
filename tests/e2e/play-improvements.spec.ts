@@ -93,6 +93,33 @@ test('saves, reapplies and deletes an offline preset with ordered participants',
   await start(page, dialog);
   await expect(page.getByRole('heading', { name: 'Au tour de Bob', exact: true })).toBeVisible();
 });
+test('keeps the active throw and score controls usable across screen sizes', async ({ page }) => {
+  await profiles(page);
+  await start(page, await setup(page));
+  const sector = page.getByLabel('Secteur touché', { exact: true });
+  const save = page.getByRole('button', { name: 'Enregistrer la fléchette', exact: true });
+  await sector.selectOption('19');
+  for (const [width, height] of [
+    [1440, 900],
+    [768, 1024],
+    [844, 390],
+    [320, 640],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(sector).toHaveValue('19');
+    await expect(
+      page.getByRole('navigation').getByRole('link', { name: 'Parties' }),
+    ).toBeInViewport();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+    await save.click({ trial: true });
+  }
+  await save.click();
+  await expect(page.getByRole('region', { name: 'Scores', exact: true })).toContainText(
+    /Alice\s*282/,
+  );
+});
 test('recovers unsubmitted darts input, previews it without scoring, and never reuses it after saving', async ({
   page,
   context,

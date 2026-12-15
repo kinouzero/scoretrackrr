@@ -136,3 +136,28 @@ test('plays darts in English offline and localizes an existing match without cha
   ).toContainText('X01 · 301');
   await settings.close();
 });
+
+test('waits for the game search to be interactive and respects prefiltered URLs', async ({
+  page,
+}) => {
+  let resume!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  await page.route('**/_app/immutable/**/*.js', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.goto('/games/?game=darts', { waitUntil: 'commit' });
+  const search = page.locator('#game-search');
+  try {
+    await expect(search).toBeDisabled();
+  } finally {
+    resume();
+  }
+  await expect(search).toBeEnabled();
+  await expect(search).toHaveValue('X01');
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await search.fill('Yams');
+  await expect(page.getByRole('article')).toContainText('Yams');
+});

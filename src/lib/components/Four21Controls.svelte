@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import EntrySituation from './EntrySituation.svelte';
   import ScorePreview from './ScorePreview.svelte';
   import { entryDraft } from '../application/entry-draft.svelte';
@@ -229,7 +230,9 @@
               : { d1: dice[0]!, d2: dice[1]!, d3: dice[2]!, throws }) as Record<string, number>,
           })}
         />
-        <button class="button" disabled={saving || view.projection.lastEventSequence >= 1000}
+        <button
+          class="button"
+          disabled={saving || view.projection.lastEventSequence >= MAX_SCORING_EVENTS}
           ><Icon name="check" />{messages.four21.record}</button
         >
       </form>{/if}

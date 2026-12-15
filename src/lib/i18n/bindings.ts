@@ -140,6 +140,9 @@ export function bindMessages(resolve: Translator) {
         saved: 'language.saved',
       },
       backup: {
+        exportedWithoutPhotos: 'backup.exportedWithoutPhotos',
+        withoutPhotos: 'backup.withoutPhotos',
+        limit: 'backup.limit',
         title: 'backup.title',
         help: 'backup.help',
         privacy: 'backup.privacy',
@@ -913,6 +916,8 @@ export function bindMessages(resolve: Translator) {
         conflict: 'teams.conflict',
       },
       matches: {
+        changeFilters: 'matches.changeFilters',
+        noResults: 'matches.noResults',
         rematch: 'matches.rematch',
         rematchUnavailable: 'matches.rematchUnavailable',
         activeGame: (game: string) => translate('matches.activeGame', { game }),

@@ -19,7 +19,7 @@
   import Icon from './Icon.svelte';
   import GameHeader, { type HeaderRenderer } from './GameHeader.svelte';
   import type { MatchRecord } from '#lib/domain/records';
-  import { MAX_JOURNAL_EVENTS, type JournalAction, type JournalView } from '#lib/domain/journal';
+  import { MAX_SCORING_EVENTS, type JournalAction, type JournalView } from '#lib/domain/journal';
   import type { LocalDatabase } from '#lib/storage/database';
   import type { MatchJournal } from '#lib/storage/journal';
   import { bestOfLength, createDartsMatchGame } from '#lib/domain/games/darts-match';
@@ -216,7 +216,7 @@
       !draining &&
       !progress?.nextStarterId &&
       status === 'in_progress' &&
-      view.projection.lastEventSequence < MAX_JOURNAL_EVENTS,
+      view.projection.lastEventSequence < MAX_SCORING_EVENTS,
   );
   async function startNextLeg() {
     const starter = progress?.nextStarterId;
@@ -226,7 +226,7 @@
       saving ||
       draining ||
       status !== 'in_progress' ||
-      view.projection.lastEventSequence >= MAX_JOURNAL_EVENTS
+      view.projection.lastEventSequence >= MAX_SCORING_EVENTS
     )
       return;
     const matchId = match.id;
@@ -236,7 +236,7 @@
   function armCommittedVisit(result: JournalView, matchId: string) {
     if (
       result.projection.status !== 'in_progress' ||
-      result.projection.lastEventSequence >= MAX_JOURNAL_EVENTS ||
+      result.projection.lastEventSequence >= MAX_SCORING_EVENTS ||
       match.id !== matchId ||
       granBoard.matchId !== matchId ||
       granBoard.status !== 'connected' ||
@@ -322,7 +322,7 @@
         if (
           result.projection.status !== 'in_progress' ||
           series?.getProgress(result.state, seriesConfig).nextStarterId ||
-          version >= MAX_JOURNAL_EVENTS
+          version >= MAX_SCORING_EVENTS
         ) {
           disarm();
           break;
@@ -551,7 +551,7 @@
         </p>
         {#if status === 'in_progress' && !selfOnly}<button
             class="button"
-            disabled={saving || view.projection.lastEventSequence >= MAX_JOURNAL_EVENTS}
+            disabled={saving || view.projection.lastEventSequence >= MAX_SCORING_EVENTS}
             onclick={startNextLeg}
             ><Icon name="arrow-right" />{progress.setWinnerId
               ? messages.dartsMatch.nextSet(progress.setNumber + 1)
@@ -834,7 +834,7 @@
         />
         <button
           class="button"
-          disabled={saving || view.projection.lastEventSequence >= MAX_JOURNAL_EVENTS}
+          disabled={saving || view.projection.lastEventSequence >= MAX_SCORING_EVENTS}
           ><Icon name="check" />{!isCricket && !connected && entryMode === 'visit'
             ? messages.darts.recordVisit
             : messages.darts.record}</button

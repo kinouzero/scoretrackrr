@@ -2,24 +2,28 @@
   import Icon from '#lib/components/Icon.svelte';
   import { onDestroy } from 'svelte';
   import type { LocalDatabase } from '#lib/storage/database';
-  import { BackupRepository, MAX_BACKUP_SIZE } from '#lib/storage/backup';
+  import { BackupLimitError, BackupRepository, MAX_BACKUP_SIZE } from '#lib/storage/backup';
   import { StorageError } from '#lib/storage/errors';
   import { messages } from '#lib/i18n/index';
   let { database, busy = $bindable(false) }: { database: LocalDatabase; busy?: boolean } = $props();
   let error = $state(''),
     notice = $state(''),
     url = $state('');
+  let offerWithoutPhotos = $state(false);
   let fileInput: HTMLInputElement;
   onDestroy(() => {
     if (url) URL.revokeObjectURL(url);
   });
-  async function exportJson() {
+  async function exportJson(includePhotos = true) {
     if (busy) return;
     busy = true;
+    offerWithoutPhotos = false;
     error = '';
     notice = '';
     try {
-      const text = await new BackupRepository(database).export(new Date().toISOString());
+      const text = await new BackupRepository(database).export(new Date().toISOString(), {
+        includePhotos,
+      });
       if (url) URL.revokeObjectURL(url);
       url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
       const link = document.createElement('a');
@@ -29,12 +33,16 @@
       document.body.append(link);
       link.click();
       link.remove();
-      notice = messages.backup.exported;
+      notice = includePhotos ? messages.backup.exported : messages.backup.exportedWithoutPhotos;
     } catch (failure) {
+      offerWithoutPhotos =
+        includePhotos && failure instanceof BackupLimitError && failure.canOmitPhotos;
       error =
-        failure instanceof StorageError && failure.code === 'unavailable'
-          ? messages.settings.error
-          : messages.backup.exportError;
+        failure instanceof BackupLimitError
+          ? messages.backup.limit
+          : failure instanceof StorageError && failure.code === 'unavailable'
+            ? messages.settings.error
+            : messages.backup.exportError;
     } finally {
       busy = false;
     }
@@ -44,6 +52,7 @@
     const file = element.files?.[0];
     if (!file) return;
     busy = true;
+    offerWithoutPhotos = false;
     error = '';
     notice = '';
     try {
@@ -71,10 +80,20 @@
   <p>{messages.backup.help}</p>
   <p>{messages.backup.privacy}</p>
   <div class="form-actions">
-    <button class="button" type="button" disabled={busy} onclick={exportJson}>
+    <button class="button" type="button" disabled={busy} onclick={() => exportJson()}>
       <Icon name="download" />
       {messages.backup.export}
     </button>
+    {#if offerWithoutPhotos}
+      <button
+        class="button secondary"
+        type="button"
+        disabled={busy}
+        onclick={() => exportJson(false)}
+      >
+        <Icon name="download" />{messages.backup.withoutPhotos}
+      </button>
+    {/if}
     <button
       class="button secondary"
       type="button"

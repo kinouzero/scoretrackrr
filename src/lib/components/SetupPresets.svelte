@@ -71,7 +71,7 @@
 </script>
 
 <details class="setup-presets">
-  <summary>{messages.play.presets}</summary>
+  <summary class="button secondary"><Icon name="star" size={18} />{messages.play.presets}</summary>
   <div class="stack">
     <p class="field-hint">{messages.play.presetHint}</p>
     {#if choices.length}

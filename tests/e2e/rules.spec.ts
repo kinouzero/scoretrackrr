@@ -1,30 +1,9 @@
-import { resolve } from 'node:path';
-import { build } from 'vite';
+import { browserModule } from '../fixtures/browser-module';
 import { expect, test, type Page } from '../fixtures/browser';
 import { waitForOfflineReady } from '../fixtures/offline';
 async function examples(page: Page) {
-  const result = await build({
-    configFile: false,
-    logLevel: 'silent',
-    build: {
-      write: false,
-      minify: true,
-      lib: { entry: resolve('tests/fixtures/rule-guides.ts'), formats: ['es'] },
-    },
-  });
-  const output = Array.isArray(result) ? result : [result];
-  const entry = output
-    .flatMap((item) => ('output' in item ? item.output : []))
-    .find((item) => item.type === 'chunk' && item.isEntry);
-  if (!entry || entry.type !== 'chunk') throw new Error('Missing rule guide fixture bundle');
-  return page.evaluate(async (code) => {
-    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-    try {
-      return (await (await import(url)).seedRuleGuides()) as string[];
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }, entry.code);
+  const rules = await browserModule('rules');
+  return page.evaluate((load) => load().seedRuleGuides(), await rules.factory(page));
 }
 for (const locale of ['fr', 'en'] as const) {
   test(`reads every game guide and official source offline in ${locale} without automatic external requests`, async ({

@@ -103,6 +103,11 @@ try {
   }
   await open('/');
   await capture('home-desktop');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await capture('home-dark-mobile');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1440, height: 1100 });
   await open('/games/');
   await capture('games-desktop');
   await open('/players/');
@@ -163,7 +168,11 @@ try {
     if (match === 'darts-x01') {
       await page.getByRole('button', { name: label('play.tableMode'), exact: true }).click();
       await capture('table-mode-desktop');
-      await page.getByRole('button', { name: label('play.tableMode'), exact: true }).click();
+      await page.getByRole('button', { name: label('play.normalView'), exact: true }).click();
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await capture('darts-tablet');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await capture('darts-mobile');
     }
   }
   await page.setViewportSize({ width: 1200, height: 1000 });
@@ -180,7 +189,7 @@ try {
   expect(errors).toEqual([]);
   await writeFile(
     join(output, 'manifest.json'),
-    `${JSON.stringify({ capturedOn: '2026-11-17', command: 'pnpm docs:screenshots', source: 'Production static build; synthetic demo backup plus a newly configured Yams match. PWA readiness uses two real compiled-worker fixture versions on localhost.', images }, null, 2)}\n`,
+    `${JSON.stringify({ capturedOn: new Date().toISOString().slice(0, 10), command: 'pnpm docs:screenshots', source: 'Production static build; synthetic demo backup plus a newly configured Yams match. PWA readiness uses two real compiled-worker fixture versions on localhost.', images }, null, 2)}\n`,
   );
   console.log(
     `Captured ${images.length} production screenshots in docs/images using isolated synthetic storage.`,

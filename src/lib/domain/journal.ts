@@ -11,7 +11,9 @@ import type { EngineState, ScoreCommand } from './engine/types';
 import { copyBoundedJson, immutable, parseCommand } from './engine/validation';
 import { assertPetanqueMatch, validatePetanqueCommand } from './games/petanque';
 
-export const MAX_JOURNAL_EVENTS = 1_000;
+// Leave room for a pause and a final cancellation even at the scoring ceiling.
+export const MAX_SCORING_EVENTS = 10_000;
+export const MAX_JOURNAL_EVENTS = MAX_SCORING_EVENTS + 2;
 export type JournalAction =
   | {
       readonly type: 'authority_transfer';
@@ -116,10 +118,53 @@ export interface JournalView {
   readonly audit: readonly AuditEntry[];
 }
 
-// Replay uses pinned snapshots, never mutable catalog/profile records or a cached projection.
+// Only reuse a verified prefix. A changed snapshot, event, or rolled-back transaction
+// must invalidate the checkpoint even when the version number has not changed.
+export class JournalReplay {
+  private checkpoint?: { snapshot: string; events: string; view: JournalView };
+
+  open(match: MatchRecord, records: readonly ScoreEventRecord[]) {
+    const snapshot = JSON.stringify(match);
+    const events = JSON.stringify(records);
+    const previous = this.checkpoint;
+    const view =
+      previous?.snapshot === snapshot && previous.events === events
+        ? previous.view
+        : replayJournal(match, records);
+    this.checkpoint = { snapshot, events, view };
+    return {
+      view,
+      append: (event: ScoreEventRecord) => {
+        const next = { ...match, version: event.sequence, updatedAt: event.timestamp };
+        const updated = [...records, event];
+        // Corrections need the original score slots, including superseded revisions.
+        const result =
+          event.supersedesId !== undefined
+            ? replayJournal(next, updated)
+            : replay(next, updated, view);
+        this.checkpoint = {
+          snapshot: JSON.stringify({ ...next, status: result.projection.status }),
+          events: JSON.stringify(updated),
+          view: result,
+        };
+        return result;
+      },
+    };
+  }
+}
+
+// Imports and rebuilds always replay pinned snapshots from scratch.
 export function replayJournal(
   match: MatchRecord,
   records: readonly ScoreEventRecord[],
+): JournalView {
+  return replay(match, records);
+}
+
+function replay(
+  match: MatchRecord,
+  records: readonly ScoreEventRecord[],
+  prefix?: JournalView,
 ): JournalView {
   if (!Array.isArray(records) || records.length > MAX_JOURNAL_EVENTS)
     throw new JournalError('history_limit');
@@ -174,17 +219,28 @@ export function replayJournal(
         !config.ownerIds.some((id) => players.includes(id))))
   )
     throw new JournalError('invalid_journal');
-  let authority: JournalAuthority = { playerId: match.organizerPlayerId, epoch: 0 };
-  let state = game.initialState(config);
-  let status: MatchStatus = 'draft';
-  let paused = false;
-  const audit: AuditEntry[] = [];
+  let authority: JournalAuthority = prefix?.authority ?? {
+    playerId: match.organizerPlayerId,
+    epoch: 0,
+  };
+  let state = prefix?.state ?? game.initialState(config);
+  let status: MatchStatus = prefix?.projection.status ?? 'draft';
+  let paused = status === 'paused';
+  const audit: AuditEntry[] = prefix ? [...prefix.audit] : [];
   const ids = new Set<string>();
   const commandIds = new Set<string>();
   const slots: { revision: string; kind: 'record' | 'finish'; command: ScoreCommand | null }[] = [];
   const revisions = new Map<string, number>();
 
-  for (const raw of records) {
+  // A correction needs to replay only the suffix after the preceding checkpoint.
+  const checkpoints: EngineState[] = [];
+  const stride = 32;
+  for (const { event } of audit) {
+    ids.add(event.id);
+    commandIds.add(event.commandId);
+  }
+  for (let position = audit.length; position < records.length; position++) {
+    const raw = records[position];
     const copy = copyBoundedJson(raw);
     if (!copy || typeof copy !== 'object' || Array.isArray(copy))
       throw new JournalError('invalid_journal');
@@ -214,6 +270,12 @@ export function replayJournal(
       validatePeerAttribution(match, payload.action, payload.proposal, authority.playerId);
     if (payload.journalVersion !== 1) throw new JournalError('invalid_journal');
     const action = parseJournalAction(payload.action);
+    if (
+      event.sequence > MAX_SCORING_EVENTS &&
+      action.type !== 'cancel' &&
+      !(event.sequence === MAX_SCORING_EVENTS + 1 && action.type === 'pause')
+    )
+      throw new JournalError('history_limit');
     const correction = action.type === 'correct' || action.type === 'undo';
     if (event.supersedesId !== (correction ? action.targetEventId : undefined))
       throw new JournalError('invalid_journal');
@@ -256,6 +318,7 @@ export function replayJournal(
       case 'record':
       case 'finish': {
         if (status !== 'in_progress') throw new JournalError('invalid_transition');
+        if (slots.length % stride === 0) checkpoints.push(state);
         if (petanque) validatePetanqueCommand(match, action);
         for (const scoreEvent of game.decide(state, action, config))
           state = game.evolve(state, scoreEvent, config);
@@ -281,9 +344,12 @@ export function replayJournal(
         slot.command = action.type === 'correct' ? action.replacement : null;
         slot.revision = event.id;
         revisions.set(event.id, index!);
-        state = game.initialState(config);
+        const checkpoint = Math.floor(index! / stride);
+        state = checkpoints[checkpoint]!;
         try {
-          for (const active of slots) {
+          for (let i = checkpoint * stride; i < slots.length; i++) {
+            if (i % stride === 0) checkpoints[i / stride] = state;
+            const active = slots[i]!;
             if (!active.command) continue;
             if (petanque) validatePetanqueCommand(match, active.command);
             for (const scoreEvent of game.decide(state, active.command, config))
@@ -301,11 +367,12 @@ export function replayJournal(
     commandIds.add(event.commandId);
     audit.push({ event, action });
   }
-  return immutable({
-    authority,
-    state,
-    audit,
-    projection: {
+  for (let i = prefix?.audit.length ?? 0; i < audit.length; i++) immutable(audit[i]);
+  return Object.freeze({
+    authority: immutable(authority),
+    state: immutable(state),
+    audit: Object.freeze(audit),
+    projection: immutable({
       matchId: match.id,
       lastEventSequence: records.length,
       status,
@@ -314,7 +381,7 @@ export function replayJournal(
       ...(status === 'finished' && state.winnerIds.length === 1
         ? { winnerId: state.winnerIds[0] }
         : {}),
-    },
+    }),
   });
 }
 

@@ -102,11 +102,38 @@
 <style>
   .table-tools {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    width: min(28rem, 52cqi);
     align-items: stretch;
   }
   .table-tools > button {
     min-inline-size: 0;
+    padding: 0.5rem;
+  }
+  .table-tools > button:only-child {
+    grid-column: 2;
+  }
+  @container content (width < 44rem) {
+    .table-tools {
+      width: 100%;
+    }
+    .table-tools > button {
+      font-size: 0.8rem;
+      padding: 0.4rem;
+    }
+    .table-tools > button:only-child {
+      grid-column: 1/-1;
+    }
+  }
+  @media (max-height: 28rem) {
+    .table-tools {
+      width: 100%;
+    }
+    .table-tools > button {
+      font-size: 0.8rem;
+      padding: 0.375rem;
+    }
   }
   .field-hint {
     grid-column: 1 / -1;

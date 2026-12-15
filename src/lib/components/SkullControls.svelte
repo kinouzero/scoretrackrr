@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import { skullCounterLimits, type SkullResultDraft } from '#lib/application/skull-counters';
   import EntrySituation from './EntrySituation.svelte';
   import { entryDraft } from '../application/entry-draft.svelte';
@@ -264,7 +265,7 @@
         bind:bid={bids[id]}
         disabled={saving ||
           status !== 'in_progress' ||
-          view.projection.lastEventSequence >= 1000 ||
+          view.projection.lastEventSequence >= MAX_SCORING_EVENTS ||
           (selfOnly && !allowedOwnerIds?.includes(id))}
         open={openBonuses === id}
         ontoggle={() => {
@@ -283,7 +284,9 @@
   {#if bidding}
     <form id="skull-bids" aria-label={messages.skull.grid} onsubmit={recordBids}>
       {#if status === 'in_progress' && pendingBids.length}
-        <button class="button" disabled={saving || view.projection.lastEventSequence >= 1000}
+        <button
+          class="button"
+          disabled={saving || view.projection.lastEventSequence >= MAX_SCORING_EVENTS}
           ><Icon name="check" />{messages.skull.recordBids}</button
         >
       {/if}
@@ -294,7 +297,7 @@
     {#if !selfOnly}
       <button
         class="button"
-        disabled={saving || view.projection.lastEventSequence >= 1000}
+        disabled={saving || view.projection.lastEventSequence >= MAX_SCORING_EVENTS}
         onclick={() =>
           act({
             type: 'record',

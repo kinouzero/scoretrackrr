@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import EntrySituation from './EntrySituation.svelte';
   import ScorePreview from './ScorePreview.svelte';
   import { entryDraft } from '../application/entry-draft.svelte';
@@ -68,7 +69,7 @@
       .reverse()
       .slice(endPage * 10, endPage * 10 + 10),
   );
-  const limited = $derived(view.projection.lastEventSequence >= 1000);
+  const limited = $derived(view.projection.lastEventSequence >= MAX_SCORING_EVENTS);
   const rematchLabel = $derived(
     match.mode === 'individual' ? messages.petanque.rematchIndividual : messages.petanque.rematch,
   );
@@ -234,12 +235,12 @@
       >{/if}
     {#if status === 'in_progress'}<button
         class="button secondary"
-        disabled={saving || limited}
+        disabled={saving}
         onclick={() => act({ type: 'pause' })}><Icon name="pause" />{messages.matches.pause}</button
       >{/if}
     {#if status === 'draft' || status === 'in_progress' || status === 'paused'}<button
         class="button secondary"
-        disabled={saving || limited}
+        disabled={saving}
         onclick={() => confirm('cancel')}><Icon name="cancel" />{messages.matches.cancel}</button
       >
     {:else if onrematch}<button class="button" disabled={saving} onclick={() => confirm('rematch')}

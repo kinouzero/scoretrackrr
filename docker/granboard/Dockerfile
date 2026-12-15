@@ -1,10 +1,12 @@
-FROM python:3.14-slim-bookworm
+FROM python:3.14-alpine3.24
 
 LABEL org.opencontainers.image.licenses="MIT"
 COPY LICENSE /usr/share/licenses/scoretrackrr/LICENSE
 
 WORKDIR /app
-RUN pip install --no-cache-dir bleak==3.1.0
+RUN apk upgrade --no-cache \
+    && python -m pip install --no-cache-dir --only-binary=:all: bleak==3.1.0 \
+    && python -m pip uninstall -y pip
 COPY docker/granboard/relay.py /app/relay.py
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 1000:1000

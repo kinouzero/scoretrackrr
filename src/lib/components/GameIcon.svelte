@@ -1,27 +1,32 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import type { IconName } from './icons';
+  import { gameArtwork } from './game-icons';
+
   let { game }: { game: string } = $props();
-  const icons: Record<string, IconName> = {
-    skyjo: 'cards',
-    belote: 'cards',
-    tarot: 'cards',
-    rummy: 'cards',
-    uno: 'cards',
-    qwixx: 'dice',
-    clever: 'dice',
-    petanque: 'petanque',
-    yams: 'dice',
-    '421': 'four-21',
-    '5000-10000': 'farkle',
-    darts: 'darts',
-    cricket: 'darts',
-    'skull-king': 'skull-king',
-    'flip-7': 'cards',
-    molkky: 'molkky',
-    '6-qui-prend': 'six-nimmt',
-    'times-up': 'times-up',
-  };
+  const art = $derived(gameArtwork(game));
 </script>
 
-<Icon name={icons[game] ?? 'games'} size="100%" />
+{#if art}
+  <span
+    class="game-piece"
+    class:wide={art.columns === 4}
+    style:background-position={art.position}
+    aria-hidden="true"
+  ></span>
+{:else}
+  <Icon name="games" size="75%" />
+{/if}
+
+<style>
+  .game-piece {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: url('../assets/game-pieces-3x3.webp') no-repeat;
+    background-size: 300% 300%;
+  }
+  .wide {
+    background-image: url('../assets/game-pieces-4x3.webp');
+    background-size: 400% 300%;
+  }
+</style>

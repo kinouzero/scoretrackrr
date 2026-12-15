@@ -44,7 +44,7 @@ After changing trusted engine schemas, run `pnpm generate:engine`. Do not hand-e
 
 ## Documentation screenshots
 
-The favicon, header and install icons use the supplied blue scoreboard/trophy artwork. The provided PNG/ICO exports are preserved in `static/icons/`; the SVG sources are `icon.svg` (rounded), `icon-fullbleed.svg` (opaque Apple) and `icon-maskable.svg` (inset Android). After intentionally editing those sources, `pnpm generate:icons` with Playwright Chromium regenerates the PNG variants; text rendering can vary with installed fonts. It does not regenerate the supplied ICO or monochrome pinned-tab SVG. Keep the manifest's icon paths and theme colors aligned with the branding.
+Edit the scoreboard and trophy badge in `static/icons/icon.svg`, then run `pnpm generate:icons` with Playwright Chromium. The generator uses the named SVG elements to produce the opaque Apple and inset Android artwork, the monochrome Safari mask, the PNG exports and the multi-size ICO. Keep the element IDs and the 128 × 128 viewBox intact. The smallest favicons use simplified score rows. Review the 16px favicon and the masked launcher icon before committing the generated files.
 
 ```sh
 pnpm build

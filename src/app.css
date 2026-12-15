@@ -920,7 +920,6 @@ input {
 
 /* The complete library uses the same game identity on the dashboard and catalog. */
 [data-game] {
-  --game-paper: color-mix(in srgb, var(--game-ink) 11%, var(--surface));
   --game-ink: var(--accent);
 }
 [data-game='yams'],
@@ -1033,16 +1032,12 @@ input {
   place-items: center;
   width: 52px;
   height: 52px;
-  padding: 10px;
-  border-radius: 14px;
   color: var(--game-ink);
-  background: var(--game-paper);
 }
 .quick-game .game-art {
   grid-row: 1/3;
   width: 44px;
   height: 44px;
-  padding: 0.55rem;
 }
 .quick-game strong {
   align-self: end;
@@ -1091,9 +1086,8 @@ input {
 .recent-game-icon {
   flex: 0 0 44px;
   height: 44px;
-  padding: 7px;
-  border-radius: 12px;
-  background: var(--game-paper);
+  display: grid;
+  place-items: center;
   color: var(--game-ink);
 }
 .recent-match-info {
@@ -1373,7 +1367,6 @@ input {
   .game-card-cover .game-art {
     width: 46px;
     height: 46px;
-    padding: 0.5rem;
   }
   .game-card h2 {
     font-size: 1.1rem;

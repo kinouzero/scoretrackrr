@@ -1,61 +1,61 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
   <defs>
-    <linearGradient id="background" x1="0%" y1="0%" x2="93%" y2="100%">
-      <stop offset="0%" stop-color="#2280EF"/>
-      <stop offset="34%" stop-color="#2459D3"/>
-      <stop offset="74%" stop-color="#103B9E"/>
-      <stop offset="100%" stop-color="#0B204F"/>
+    <linearGradient id="blue" x1=".15" y1="0" x2=".82" y2="1">
+      <stop stop-color="#2989f7"/>
+      <stop offset=".37" stop-color="#225ad9"/>
+      <stop offset=".75" stop-color="#143ca1"/>
+      <stop offset="1" stop-color="#0b235c"/>
     </linearGradient>
-    <linearGradient id="bars" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#9FBCFF"/>
-      <stop offset="100%" stop-color="#449EF5"/>
+    <linearGradient id="bars">
+      <stop stop-color="#a8d7ff"/>
+      <stop offset="1" stop-color="#54b2ff"/>
     </linearGradient>
+    <path id="player" d="M3.3-3.5a3.3 3.3 0 1 1-6.6 0 3.3 3.3 0 1 1 6.6 0ZM-5.8 5Q-5.4 1 0 1T5.8 5Q6 6.5 4.4 6.5H-4.4Q-6 6.5-5.8 5Z"/>
+    <path id="one" d="M.5 2.8 3.5 1v9M.5 10H6"/>
+    <path id="two" d="M.6 2.6C2-.4 7.3.4 7 3.4 6.8 5.3 4.8 6.1.5 10H7.3"/>
   </defs>
-  <rect width="1024" height="1024" fill="url(#background)"/>
-  <g >
-    <!-- Rounded tilted scoring panel -->
-    <path d="M 281 307 Q 320 286 359 285 L 699 279
-             Q 768 281 807 323 Q 843 357 831 407
-             L 777 741 Q 765 787 708 796 L 251 810
-             Q 193 813 191 749 L 224 407 Q 232 332 281 307 Z"
-          fill="#0B235D" fill-opacity=".21" stroke="white" stroke-width="40"
-          stroke-linejoin="round"/>
-    <!-- Player 1 -->
-    <circle cx="355" cy="428" r="23" fill="white"/>
-    <path d="M 318 498 Q 321 458 355 458 Q 389 458 392 498
-             Q 392 510 380 510 L 330 510 Q 318 510 318 498 Z" fill="white"/>
-    <rect x="427" y="461" width="175" height="39" rx="20" fill="url(#bars)"/>
-    <text x="639" y="505" fill="white" font-family="DejaVu Sans, Arial, sans-serif"
-      font-weight="800" font-size="87">24</text>
-    <!-- Player 2 -->
-    <circle cx="342" cy="558" r="23" fill="white"/>
-    <path d="M 303 628 Q 306 586 342 586 Q 378 586 381 628
-             Q 381 640 368 640 L 316 640 Q 303 640 303 628 Z" fill="white"/>
-    <rect x="416" y="589" width="175" height="39" rx="20" fill="url(#bars)"/>
-    <text x="628" y="632" fill="white" font-family="DejaVu Sans, Arial, sans-serif"
-      font-weight="800" font-size="87">18</text>
-    <!-- Player 3 -->
-    <circle cx="330" cy="686" r="23" fill="white"/>
-    <path d="M 291 755 Q 294 713 330 713 Q 366 713 369 755
-             Q 369 768 356 768 L 304 768 Q 291 768 291 755 Z" fill="white"/>
-    <rect x="405" y="718" width="176" height="39" rx="20" fill="url(#bars)"/>
-    <text x="618" y="762" fill="white" font-family="DejaVu Sans, Arial, sans-serif"
-      font-weight="800" font-size="87">12</text>
-    <!-- Trophy badge -->
-    <circle cx="752" cy="250" r="138" fill="white"/>
-    <g fill="#2459D3">
-      <rect x="714" y="177" width="80" height="102" rx="12"/>
-      <path d="M 714 198 L 675 198 Q 663 198 665 214
-               Q 672 266 719 269 L 724 249
-               Q 690 246 685 216 L 714 216 Z"/>
-      <path d="M 794 198 L 835 198 Q 847 198 845 214
-               Q 838 266 789 269 L 786 249
-               Q 821 246 825 216 L 794 216 Z"/>
-      <rect x="742" y="276" width="25" height="28" rx="5"/>
-      <rect x="708" y="303" width="92" height="17" rx="9"/>
+  <style>
+    #compact { display: none }
+    @media (max-width: 28px) {
+      #rows, #swoosh { display: none }
+      #compact { display: inline }
+      #frame { stroke-width: 8 }
+    }
+  </style>
+  <rect id="tile" width="128" height="128" fill="url(#blue)"/>
+  <g id="mark" color="white" fill="currentColor">
+    <g transform="translate(0 1) rotate(-2 64 64)">
+      <path id="frame" d="M81 34H43Q29 34 27 47L19 87Q17 100 30 100H84Q97 100 99 87L106 38" stroke="currentColor" stroke-width="5.5" fill="#071d5a" fill-opacity=".29"/>
+      <g id="rows">
+        <use href="#player" x="42" y="52"/>
+        <use href="#player" x="39" y="69"/>
+        <use href="#player" x="36" y="86"/>
+        <g id="scores" fill="url(#bars)">
+          <rect x="52" y="49" width="19" height="6" rx="3"/>
+          <rect x="49" y="66" width="15" height="6" rx="3"/>
+          <rect x="46" y="83" width="11" height="6" rx="3"/>
+        </g>
+        <g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <g transform="translate(76 47)">
+            <use href="#two"/>
+            <path d="M15.5 10V1H15L10 7.3H17"/>
+          </g>
+          <g transform="translate(73 64)">
+            <use href="#one"/>
+            <path d="M13.5 5.3c-4.3 0-4.3-4.5 0-4.5s4.3 4.5 0 4.5c-4.8 0-4.8 5 0 5s4.8-5 0-5Z"/>
+          </g>
+          <g transform="translate(70 81)">
+            <use href="#one"/>
+            <use href="#two" x="10"/>
+          </g>
+        </g>
+      </g>
+      <path id="compact" d="M45 52H83M42 69H73M39 86H63" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="9"/>
     </g>
-    <!-- Energetic but subtle swoosh, matching the chosen mark -->
-    <path d="M 224 914 Q 490 823 862 817
-             Q 556 849 250 917 Q 225 923 224 914 Z" fill="white"/>
+    <path id="swoosh" d="M26 115Q60 105 108 105Q72 109 29 117Q24 118 26 115Z"/>
+    <g transform="translate(7 .4) scale(.94)">
+      <circle id="badge-ink" cx="95" cy="28" r="18" fill="#1e50ce"/>
+      <path fill-rule="evenodd" d="M114 28a19 19 0 1 1-38 0 19 19 0 1 1 38 0Z         M90 18H100Q102 18 102 20V21H107Q109 21 108.5 23C108 29 105 32 100 32Q99 34 97 34V36H100Q102 36 102 38T100 40H90Q88 40 88 38T90 36H93V34Q91 34 90 32Q82 32 81.5 23Q81 21 83 21H88V20Q88 18 90 18Z         M85 24H88L88.7 28.7Q86 28 85 24ZM105 24H102L101.3 28.7Q104 28 105 24Z"/>
+    </g>
   </g>
 </svg>

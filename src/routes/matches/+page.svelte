@@ -748,8 +748,6 @@
     flex-shrink: 0;
     width: clamp(2.5rem, 5cqi, 3.5rem);
     height: clamp(2.5rem, 5cqi, 3.5rem);
-    padding: 0.5rem;
-    border-radius: 12px;
   }
   .match-identity-copy {
     display: flex;

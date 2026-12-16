@@ -76,32 +76,71 @@ try {
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
-  async function capture(name, selector) {
-    await page.evaluate(() => document.fonts.ready);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+  async function capture(name, selector, target = page) {
+    await target.evaluate(() => document.fonts.ready);
+    expect(await target.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
     const path = join(output, `${name}.png`);
     if (selector) {
-      const element = page.locator(selector);
+      const element = target.locator(selector);
       await element.evaluate((node) => {
         node.scrollIntoView({ block: 'center' });
         if (node instanceof HTMLDialogElement) node.scrollTop = 0;
       });
       await element.screenshot({ path, animations: 'disabled', caret: 'hide' });
-    } else await page.screenshot({ path, animations: 'disabled', caret: 'hide' });
+    } else await target.screenshot({ path, animations: 'disabled', caret: 'hide' });
     images.push({
       file: `${name}.png`,
-      viewport: page.viewportSize(),
+      viewport: target.viewportSize(),
       locale: 'en-US',
       syntheticData: true,
     });
   }
+  // Follow the beginner guide in an empty browser, independent of the demo backup.
+  const first = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 900 } });
+  first.on('pageerror', (error) => errors.push(error.message));
+  const click = (key) => first.getByRole('button', { name: label(key), exact: true }).click();
+  await first.goto(`${origin}/players/`);
+  for (const name of ['Alice', 'Sam']) {
+    await click('players.add');
+    await first.getByLabel(label('players.name'), { exact: true }).fill(name);
+    if (name === 'Alice') await capture('first-player', 'dialog[open]', first);
+    await click('players.save');
+    await expect(first.getByRole('dialog')).not.toBeVisible();
+  }
+  await first.getByRole('link', { name: 'Games', exact: true }).click();
+  await first.getByLabel(label('games.search')).fill('Pétanque');
+  await first.getByRole('link', { name: label('games.play'), exact: true }).click();
+  for (const name of ['Alice', 'Sam'])
+    await first.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  await first.getByLabel(label('petanque.firstThrow')).selectOption({ label: 'Alice' });
+  await first.setViewportSize({ width: 390, height: 1450 });
+  await capture('first-setup', 'dialog[open]', first);
+  await first.setViewportSize({ width: 390, height: 900 });
+  await click('petanque.createDraft');
+  await click('matches.start');
+  const end = first.getByRole('form', { name: label('petanque.record') });
+  await end.getByRole('radio', { name: 'Points for Alice' }).check();
+  await end.getByRole('button', { name: '2 points', exact: true }).click();
+  await capture('first-score', 'form > .end-picker', first);
+  await click('petanque.record');
+  await expect(first.getByText(label('petanque.saved'), { exact: true })).toBeVisible();
+  await expect(first.locator('.journal-scores li').first()).toContainText('Alice2');
+  await capture('first-total', '.journal-scores', first);
+  await click('matches.pause');
+  await expect(
+    first.getByRole('button', { name: label('matches.open'), exact: true }),
+  ).toBeVisible();
+  await capture('first-resume', '.match-card', first);
+  await first.close();
+
   async function open(path) {
     await page.goto(`${origin}${path}`);
     await expect(page.locator('main h1')).toBeVisible();
   }
   await open('/');
+  await expect(page.getByText(/Démo/).first()).toBeVisible();
   await capture('home-desktop');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -109,10 +148,16 @@ try {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 1440, height: 1100 });
   await open('/games/');
+  await expect(page.getByText(label('games.loading'), { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('article', { name: 'Yams', exact: true }).getByRole('link'),
+  ).toBeVisible();
   await capture('games-desktop');
   await open('/players/');
+  await expect(page.locator('.profile-card').first()).toBeVisible();
   await capture('players-desktop');
   await open('/teams/');
+  await expect(page.locator('.profile-card').first()).toBeVisible();
   await capture('teams-desktop');
   await open('/games/');
   await page.getByRole('article', { name: 'Yams', exact: true }).getByRole('link').click();
@@ -134,16 +179,32 @@ try {
   const examples = [
     ['petanque-mobile', 'petanque-teams', 390, 1000],
     ['darts-desktop', 'darts-x01', 1440, 1100],
-    ['skull-king-mobile', 'skull-king', 390, 1100],
+    ['skull-king-mobile', 'skull-king', 390, 1660],
     ['flip7-mobile', 'flip-7', 390, 1100],
     ['six-nimmt-desktop', '6-qui-prend', 1440, 1100],
-    ['times-up-mobile', 'times-up', 390, 1000],
-    ['farkle-desktop', '5000', 1440, 1100],
+    ['times-up-mobile', 'times-up', 390, 1350],
+    ['farkle-desktop', '5000', 1440, 1900],
   ];
   for (const [name, match, width, height] of examples) {
     await page.setViewportSize({ width, height });
     await open(`/matches/?match=local-demo-v1-${match}`);
     await expect(page.locator('.game-play-area')).toBeVisible();
+    if (match === '5000') {
+      const dice = page.locator('.roll-form select');
+      for (const [index, face] of ['1', '5', '2', '3', '4', '2'].entries())
+        await dice.nth(index).selectOption(face);
+      for (const index of [0, 1]) await page.locator('.die-toggle').nth(index).click();
+      await expect(page.locator('.selection-summary')).toContainText('150');
+      await capture(name, '.game-play-area');
+      continue;
+    }
+    if (match === 'flip-7') {
+      await page.getByRole('button', { name: label('skull.next'), exact: true }).click();
+      for (const number of [1, 2, 3, 4, 5, 6, 7])
+        await page.getByRole('button', { name: `Card ${number}`, exact: true }).click();
+      await capture(name, 'form:has(#flip-card-count)');
+      continue;
+    }
     if (match === 'skull-king') {
       await page.getByRole('button', { name: label('skull.next'), exact: true }).click();
       const bids = page.locator('.bid-choice');
@@ -160,13 +221,14 @@ try {
     await capture(
       name,
       match === 'times-up'
-        ? '.entry-situation'
+        ? '.times-up-controls'
         : match === 'skull-king'
-          ? '.bonus-grid'
+          ? '.player-card:has(.bonus-grid)'
           : undefined,
     );
     if (match === 'darts-x01') {
       await page.getByRole('button', { name: label('play.tableMode'), exact: true }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-table-mode', 'true');
       await capture('table-mode-desktop');
       await page.getByRole('button', { name: label('play.normalView'), exact: true }).click();
       await page.setViewportSize({ width: 768, height: 1024 });
@@ -189,7 +251,7 @@ try {
   expect(errors).toEqual([]);
   await writeFile(
     join(output, 'manifest.json'),
-    `${JSON.stringify({ capturedOn: new Date().toISOString().slice(0, 10), command: 'pnpm docs:screenshots', source: 'Production static build; synthetic demo backup plus a newly configured Yams match. PWA readiness uses two real compiled-worker fixture versions on localhost.', images }, null, 2)}\n`,
+    `${JSON.stringify({ capturedOn: new Date().toISOString().slice(0, 10), command: 'pnpm docs:screenshots', source: 'Production static build with a two-player walkthrough, synthetic demo backup and new Yams match. PWA readiness uses two real compiled-worker fixture versions on localhost.', images }, null, 2)}\n`,
   );
   console.log(
     `Captured ${images.length} production screenshots in docs/images using isolated synthetic storage.`,

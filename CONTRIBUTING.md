@@ -51,9 +51,11 @@ pnpm build
 pnpm docs:screenshots
 ```
 
-The script needs Playwright Chromium and Python 3, with local ports4178/4179 free. It starts its own development demo loader and production static server, uses isolated browser contexts, exports/restores synthetic data through the real JSON UI and captures17 views under `docs/images/`. A newly configured Yams match demonstrates current turn locking rather than a historical grid. Two real compiled-worker fixture versions demonstrate update readiness. No app data outside these contexts or deployed service is modified. The image manifest records capture provenance.
+You need Playwright Chromium, Python 3 and free ports 4178 and 4179. Run the capture separately from browser tests, which also use port 4178.
 
-Run screenshot capture separately from browser tests; both use4178. Images live under `docs/`, outside `static/`, so they are not shipped or precached by the PWA.
+The script walks through a first Pétanque match in an empty browser, then uses a synthetic backup for the other examples. It captures the production build locally, including a new Yams grid and an update staged with two compiled service workers. It leaves personal browser data and the deployed site untouched.
+
+Review the 25 screenshots and their manifest in `docs/images/`. These files stay outside the PWA. Follow [wiki maintenance](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Wiki-Maintenance) to publish them with the guide.
 
 ## Delivery scope
 

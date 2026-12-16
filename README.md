@@ -34,7 +34,7 @@ Use your own dice, cards, darts or outdoor equipment. The app records results; i
 
 Skyjo · Belote / Coinche · Tarot · Rummy · UNO / UNO Flip · Scrabble · 7 Wonders · Qwixx · Très Futé ! · Dominoes
 
-Each game has its own score-entry screen and a rules section. Available settings are listed in the [game catalog](https://github.com/kinouzero/scoretrackrr/wiki/Game-Catalog).
+Each game has its own score-entry screen and a rules section. Compare player counts in the [game catalog](https://github.com/kinouzero/scoretrackrr/wiki/Game-Catalog).
 
 X01 and Cricket can receive GranBoard 3s hits via Bluetooth in Chrome on Android or through an [optional Linux Compose relay for iPhone](https://github.com/kinouzero/scoretrackrr/wiki/Hosting#optional-granboard-relay-for-iphone).
 
@@ -46,7 +46,8 @@ Keep a JSON backup from **Settings**: clearing browser data or changing the app'
 
 ## Help
 
-- [User manual](https://github.com/kinouzero/scoretrackrr/wiki/Home): everything needed to use the app.
+- [User manual](https://github.com/kinouzero/scoretrackrr/wiki/Home).
+- [Try a first match with pictures](https://github.com/kinouzero/scoretrackrr/wiki/First-Match).
 - [Install on a phone](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update).
 - [Players, teams and matches](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide).
 - [Game-by-game instructions](https://github.com/kinouzero/scoretrackrr/wiki/Games).

@@ -4,6 +4,8 @@
 
 Scoretrackrr keeps score for tabletop and outdoor games on one shared phone or tablet. Save players and teams, pause a game, pick it up later and play offline. No account is required.
 
+**iPhone and iPad** · [Join the Scoretrackrr beta on TestFlight](https://testflight.apple.com/join/fxhfFbtt). If the beta is full or closed, you can still [use the web app](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update).
+
 ![Scoretrackrr home screen](https://raw.githubusercontent.com/wiki/kinouzero/scoretrackrr/images/home-desktop.png)
 
 ## Install the website

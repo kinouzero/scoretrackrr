@@ -504,7 +504,7 @@ test('relay advances legs and sets without a new stream or an extra activation',
   await emit('3.4@');
   await expect(scores).toContainText(/Bob\s*101/);
   await emit('BTN@');
-  await expect(summary).toContainText('Set 1 · Leg 2');
+  await expect(scores).toContainText('Set 1 · Leg 2');
   await expect(scores.getByRole('heading', { name: 'Au tour de Bob' })).toBeVisible();
   await emit('3.4@');
   await expect(scores).toContainText(/Bob\s*41/);
@@ -516,7 +516,7 @@ test('relay advances legs and sets without a new stream or an extra activation',
   await expect(summary).toContainText('Set remporté par Alice');
   await page.clock.fastForward(500);
   await emit('BTN@');
-  await expect(summary).toContainText('Set 2 · Leg 1');
+  await expect(scores).toContainText('Set 2 · Leg 1');
   await expect(scores.getByRole('heading', { name: 'Au tour de Alice' })).toBeVisible();
   await emit('3.4@');
   await expect(scores).toContainText(/Alice\s*41/);

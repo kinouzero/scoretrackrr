@@ -20,6 +20,10 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo for a player’s avatar.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a photo for a player’s avatar.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Connect to your GranBoard to record darts and control its lights during a match.</string>
 	<key>CFBundleLocalizations</key>

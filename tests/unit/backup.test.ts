@@ -387,7 +387,12 @@ it('stores two large photos once across 125 matches and refuses invalid photo re
     const images = ['A', 'B'].map((char) => 'data:image/png;base64,' + char.repeat(87992));
     const playersSnapshot = match.playersSnapshot.map((player, i) =>
       i < 2
-        ? { ...player, isGuest: false, avatar: 'gravatar' as const, avatarImage: images[i]! }
+        ? {
+            ...player,
+            isGuest: false,
+            avatar: i ? ('gravatar' as const) : ('photo' as const),
+            avatarImage: images[i]!,
+          }
         : player,
     );
     await a.matches.bulkPut(

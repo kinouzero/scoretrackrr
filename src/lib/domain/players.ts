@@ -6,6 +6,7 @@ export const playerAvatars = {
   star: '★',
   leaf: '❧',
   dice: '⚄',
+  photo: '',
   gravatar: '',
 } as const;
 export type PlayerAvatar = keyof typeof playerAvatars;
@@ -39,10 +40,11 @@ export function normalizePlayerProfile(input: PlayerProfileInput) {
   if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))
     throw new PlayerValidationError('email');
   if (avatar === 'gravatar' && (input.isGuest || !email)) throw new PlayerValidationError('email');
-  const avatarImage = avatar === 'gravatar' ? input.avatarImage : undefined;
+  const avatarImage = avatar === 'gravatar' || avatar === 'photo' ? input.avatarImage : undefined;
   if (
-    avatarImage &&
-    (avatarImage.length > 180_000 ||
+    avatarImage !== undefined &&
+    (typeof avatarImage !== 'string' ||
+      avatarImage.length > 180_000 ||
       !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(avatarImage))
   )
     throw new PlayerValidationError('avatar');

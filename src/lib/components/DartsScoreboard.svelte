@@ -24,8 +24,7 @@
     darts,
     aggregate,
     points,
-    legs,
-    sets,
+    sideDetail,
     leg,
     set,
     marks,
@@ -49,8 +48,7 @@
     darts: readonly CheckoutDart[];
     aggregate?: number;
     points: boolean;
-    legs?: Record<string, number>;
-    sets?: Record<string, number>;
+    sideDetail?: Snippet<[string]>;
     leg?: number;
     set?: number;
     marks?: Record<string, number[]>;
@@ -75,8 +73,11 @@
     <p class="board-format">
       <strong>{cricket ? messages.cricket.title : rules.start}</strong>
       <span>{messages.dartsBoard.round(visit)}</span>
-      {#if leg !== undefined}<span>{messages.dartsBoard.leg(leg)}</span>{/if}
-      {#if set !== undefined}<span>{messages.dartsBoard.set(set)}</span>{/if}
+      {#if leg !== undefined}<span
+          >{set === undefined
+            ? messages.dartsBoard.leg(leg)
+            : [messages.dartsBoard.set(set), messages.dartsBoard.leg(leg)].join(' · ')}</span
+        >{/if}
     </p>
     <p class="board-settings">
       {#if cricket}
@@ -156,12 +157,7 @@
           {#if id === active}{messages.dartsBoard.active}{:else if id === next}{messages.dartsBoard
               .next}{/if}
         </p>
-        {#if legs}
-          <p class="side-legs">
-            {messages.dartsBoard.legsWon(legs[id] ?? 0)}
-            {#if sets}<span>{messages.dartsBoard.setsWon(sets[id] ?? 0)}</span>{/if}
-          </p>
-        {/if}
+        {@render sideDetail?.(id)}
         <p class="side-average">
           <span>{messages.dartsBoard.average}</span>
           <strong>{side?.count ? number.format(side.scored / side.count) : '—'}</strong>
@@ -354,7 +350,6 @@
     font-weight: 790;
   }
   .side-role,
-  .side-legs,
   .side-average,
   .recent {
     color: #c6d6f5;
@@ -366,11 +361,6 @@
   }
   .active-side .side-role {
     color: #85f1d3;
-  }
-  .side-legs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
   }
   .side-average,
   .recent li {

@@ -1,1 +1,3 @@
 "NSBluetoothAlwaysUsageDescription" = "Connectez votre cible GranBoard pour enregistrer les impacts et contrôler les lumières pendant la partie.";
+"NSCameraUsageDescription" = "Prenez une photo pour l’avatar d’un joueur.";
+"NSPhotoLibraryUsageDescription" = "Choisissez une photo pour l’avatar d’un joueur.";

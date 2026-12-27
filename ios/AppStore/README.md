@@ -10,6 +10,10 @@ The web and Android builds do not require an Apple account. The App Store versio
 4. Review the privacy answers against the exact release. No advertising or analytics SDK is included. Check the optional Gravatar email digest and network metadata against the provider's retention terms. Do not select a blanket privacy declaration without review. Resolve export compliance in App Store Connect.
 5. Provide current, localized, opaque screenshots using synthetic data. Check the dimensions requested by App Store Connect. Build 1 uses 1206 × 2622 for iPhone and 2064 × 2752 for iPad. Never include a real backup or private account details.
 
+## Check iCloud and photos
+
+Associate the iCloud Documents container `iCloud.app.scoretrackrr.mobile` with the explicit app ID. Use automatic provisioning and verify the signed entitlements. Test opt-in, offline changes, a device handoff and a conflicting score on an iPhone and iPad using the same account. Verify the camera and library choices in the native image picker. Use synthetic profiles and keep existing App Store submissions separate from TestFlight testing.
+
 ## Sign and upload
 
 Use a Mac with full Xcode, the paid team in Xcode's Apple Accounts and permission to manage signing. Export `APPLE_TEAM_ID` in the shell. Set `MOBILE_BUILD_NUMBER` to a new positive integer for every upload of the same version. The first local build defaults to 1. Optional App Store Connect API authentication uses `ASC_KEY_PATH`, `ASC_KEY_ID` and `ASC_ISSUER_ID`. Keep the private key outside this repository.

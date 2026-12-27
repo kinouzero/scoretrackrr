@@ -1,4 +1,28 @@
 {
+  "cloud.enable": {
+    "defaultMessage": "Synchroniser avec iCloud"
+  },
+  "cloud.hint": {
+    "defaultMessage": "Activez cette option sur votre iPhone et votre iPad avec le même compte Apple et iCloud Drive. Les profils, photos, e-mails, équipes, favoris, configurations et parties sont copiés dans votre iCloud. Utilisez un seul appareil à la fois pour une même partie. Désactiver cette option conserve les copies existantes."
+  },
+  "cloud.sync": {
+    "defaultMessage": "Synchroniser maintenant"
+  },
+  "cloud.busy": {
+    "defaultMessage": "Synchronisation en cours…"
+  },
+  "cloud.ready": {
+    "defaultMessage": "Données à jour sur cet appareil. Le transfert par iCloud Drive peut prendre quelques instants."
+  },
+  "cloud.pending": {
+    "defaultMessage": "Téléchargement depuis iCloud en cours. Un nouvel essai est prévu automatiquement."
+  },
+  "cloud.conflict": {
+    "defaultMessage": "Les historiques d’une partie divergent. Chaque appareil garde sa copie. Exportez les deux sauvegardes avant de continuer."
+  },
+  "cloud.error": {
+    "defaultMessage": "Synchronisation impossible. Vérifiez le compte Apple, iCloud Drive et l’espace disponible. Vos données restent accessibles sur cet appareil."
+  },
   "backup.exportedWithoutPhotos": {
     "defaultMessage": "Sauvegarde JSON exportée sans les photos des profils et des parties."
   },
@@ -1247,6 +1271,21 @@
   "players.avatarLabels.dice": {
     "defaultMessage": "Dé"
   },
+  "players.avatarLabels.photo": {
+    "defaultMessage": "Photo"
+  },
+  "players.choosePhoto": {
+    "defaultMessage": "Choisir une photo"
+  },
+  "players.changePhoto": {
+    "defaultMessage": "Changer de photo"
+  },
+  "players.photoHint": {
+    "defaultMessage": "La photo est recadrée au centre. Choisissez un autre avatar pour la retirer."
+  },
+  "players.photoError": {
+    "defaultMessage": "Impossible de lire la photo. Choisissez une image valide de 20 Mo maximum."
+  },
   "players.avatarLabels.gravatar": {
     "defaultMessage": "Gravatar"
   },
@@ -2052,7 +2091,7 @@
     "defaultMessage": "Set remporté par {name}"
   },
   "dartsMatch.score": {
-    "defaultMessage": "{name} : {wins} leg(s) gagné(s)"
+    "defaultMessage": "{name} · {wins, plural, one {# leg} other {# legs}}"
   },
   "dartsMatch.legWinner": {
     "defaultMessage": "Leg remporté par {name}"

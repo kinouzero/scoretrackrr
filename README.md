@@ -14,6 +14,8 @@ You can [add the website to your Home Screen](https://github.com/kinouzero/score
 
 The website and the app have separate storage. To move your games, open **Settings** on the website, export a JSON backup, and save it in Files. Open **Settings** in the app and import that file.
 
+On both devices, sign in to the same Apple Account, enable iCloud Drive and turn on **Settings → Sync with iCloud** in Scoretrackrr. Pause a match and wait for it to appear on the second device before switching.
+
 The mobile app keeps a private recovery copy on the device. It checks for missing local data before loading the game list and restores a valid copy if the database is empty. This also works offline. If you see a recovery warning, export your data and check available space. Always save a JSON backup outside the app before deleting it or changing devices. See the [privacy policy](static/privacy.html).
 
 ## Install the website
@@ -52,7 +54,7 @@ X01 and Cricket can receive GranBoard 3s hits via Bluetooth in Chrome on Android
 
 Once the app has downloaded, scoring and saved matches work offline. You can correct an entry, pause or cancel a match, review earlier results and take a rematch. Language and appearance follow your device by default, with French and English available.
 
-Keep a JSON backup from **Settings**: clearing browser data or changing the app's address can make local records unavailable. There is no cloud synchronization between devices.
+Keep a JSON backup from **Settings**: clearing browser data or changing the app's address can make local records unavailable. The website and Android app store data locally. On iPhone and iPad, the native app offers optional [iCloud sync](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#sync-an-iphone-and-ipad).
 
 ## Help
 

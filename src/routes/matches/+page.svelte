@@ -631,7 +631,11 @@
   {@const currentDetail = detail}
   <div hidden={!selected}>
     <div class="match-detail">
-      {#snippet matchHeader(actions?: Snippet, scoreboard?: Snippet)}
+      {#snippet matchHeader(
+        actions?: Snippet,
+        scoreboard?: Snippet,
+        sideDetail?: Snippet<[string]>,
+      )}
         <div class="match-header">
           <MatchOptions match={currentDetail.match} />
           <div class="match-toolbar" role="group" aria-label={messages.matches.actions}>
@@ -678,6 +682,7 @@
                           profile={player}
                         />{/if}{owner(id)}</span
                     ><strong>{number.format(total)}</strong>
+                    {@render sideDetail?.(id)}
                   </li>
                 {/each}
               </ul>

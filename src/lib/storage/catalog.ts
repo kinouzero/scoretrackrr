@@ -223,7 +223,7 @@ export class CatalogRepository {
     await storageOperation(() =>
       db.transaction('rw', db.games, async () => {
         const game = requireRecord(await db.games.get(id));
-        await db.games.put({ ...game, favorite });
+        await db.games.put({ ...game, favorite, favoriteAt: new Date().toISOString() });
       }),
     );
   }

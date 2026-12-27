@@ -124,7 +124,11 @@ test('resets Cricket marks between legs while retaining the match score and next
   await dart(25, 2);
   await dart(25);
   const summary = page.getByRole('region', { name: 'Score du match', exact: true });
-  await expect(summary).toContainText('Alice : 1 leg(s) gagné(s)');
+  await expect(
+    page
+      .getByRole('region', { name: 'Scores', exact: true })
+      .getByRole('group', { name: 'Alice · 1 leg', exact: true }),
+  ).toBeVisible();
   await expect(summary).toContainText('Prochain leg : Bob commence');
   await expect(
     page.getByRole('button', { name: 'Enregistrer la fléchette', exact: true }),
@@ -137,6 +141,10 @@ test('resets Cricket marks between legs while retaining the match score and next
       .getByLabel('Alice · bull : 0 marque(s) sur 3', { exact: true }),
   ).toBeVisible();
   await page.reload();
-  await expect(summary).toContainText('Alice : 1 leg(s) gagné(s)');
+  await expect(
+    page
+      .getByRole('region', { name: 'Scores', exact: true })
+      .getByRole('group', { name: 'Alice · 1 leg', exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Au tour de Bob', exact: true })).toBeVisible();
 });

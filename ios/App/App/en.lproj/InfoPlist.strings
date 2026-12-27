@@ -1,1 +1,3 @@
 "NSBluetoothAlwaysUsageDescription" = "Connect to your GranBoard to record darts and control its lights during a match.";
+"NSCameraUsageDescription" = "Take a photo for a player’s avatar.";
+"NSPhotoLibraryUsageDescription" = "Choose a photo for a player’s avatar.";

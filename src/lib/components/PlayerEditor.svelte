@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { playerPhoto } from '#lib/application/player-photo';
   import Icon from './Icon.svelte';
   import { onMount } from 'svelte';
   import type { PlayerRecord } from '#lib/domain/records';
@@ -29,6 +30,23 @@
   let email = $state('');
   let refreshImage = $state(false);
   let saving = $state(false);
+  let photo = $state<string>();
+  let processing = $state(false);
+  let picker = $state<HTMLInputElement>()!;
+  async function selectPhoto(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    processing = true;
+    error = '';
+    try {
+      photo = await playerPhoto(file);
+    } catch {
+      error = messages.players.photoError;
+    } finally {
+      processing = false;
+    }
+  }
   let error = $state('');
   let dialog: HTMLDialogElement;
   let nameInput: HTMLInputElement;
@@ -38,6 +56,7 @@
     displayName = player?.displayName ?? '';
     color = player?.color ?? '#153e35';
     avatar = player?.avatar ?? 'initials';
+    if (player?.avatar === 'photo') photo = player.avatarImage;
     isGuest = player?.isGuest ?? false;
     email = player?.email ?? '';
     const opener = returnFocus ?? document.activeElement;
@@ -51,11 +70,18 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || processing || (avatar === 'photo' && !photo)) return;
     error = '';
     saving = true;
     try {
-      let profile = normalizePlayerProfile({ displayName, color, avatar, isGuest, email });
+      let profile = normalizePlayerProfile({
+        displayName,
+        color,
+        avatar,
+        isGuest,
+        email,
+        avatarImage: avatar === 'photo' ? photo : undefined,
+      });
       let warning = false;
       if (profile.avatar === 'gravatar') {
         const sameIdentity = profile.email === player?.email && player?.avatar === 'gravatar';
@@ -100,7 +126,7 @@
     {player ? messages.players.editTitle : messages.players.createTitle}
   </h2>
   <form onsubmit={save}>
-    <fieldset disabled={saving} class="editor-fields player-editor-fields">
+    <fieldset disabled={saving || processing} class="editor-fields player-editor-fields">
       <section class="player-section" aria-labelledby="player-identity-title">
         <h3 id="player-identity-title">{messages.players.identityTitle}</h3>
         <div class="player-identity-grid" class:guest={isGuest}>
@@ -150,7 +176,11 @@
               avatar,
               isGuest,
               avatarImage:
-                email.trim().toLowerCase() === player?.email ? player?.avatarImage : undefined,
+                avatar === 'photo'
+                  ? photo
+                  : player?.avatar === 'gravatar' && email.trim().toLowerCase() === player.email
+                    ? player.avatarImage
+                    : undefined,
             }}
           /><strong>{displayName || messages.players.name}</strong>
         </div>
@@ -169,9 +199,26 @@
               >{/each}
           </div>
         </fieldset>
-        {#if avatar === 'gravatar'}<div class="player-gravatar-help">
+        {#if avatar === 'photo'}
+          <div class="player-gravatar-help">
+            <button type="button" class="button secondary" onclick={() => picker.click()}>
+              <Icon name="photo" />{photo
+                ? messages.players.changePhoto
+                : messages.players.choosePhoto}
+            </button>
+            <input
+              hidden
+              type="file"
+              accept="image/*"
+              bind:this={picker}
+              aria-label={messages.players.choosePhoto}
+              onchange={(e) => void selectPhoto(e.currentTarget)}
+            />
+            <p class="field-hint">{messages.players.photoHint}</p>
+          </div>
+        {:else if avatar === 'gravatar'}<div class="player-gravatar-help">
             <p class="field-hint">{messages.players.gravatarHint}</p>
-            {#if player?.avatarImage}<label class="check-label"
+            {#if player?.avatar === 'gravatar' && player.avatarImage}<label class="check-label"
                 ><input type="checkbox" bind:checked={refreshImage} />{messages.players
                   .refresh}</label
               >{/if}
@@ -188,7 +235,10 @@
     </fieldset>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="form-actions player-editor-actions">
-      <button class="button" type="submit" disabled={saving}
+      <button
+        class="button"
+        type="submit"
+        disabled={saving || processing || (avatar === 'photo' && !photo)}
         ><Icon name="save" />{saving ? messages.players.saving : messages.players.save}</button
       ><button
         class="button secondary"

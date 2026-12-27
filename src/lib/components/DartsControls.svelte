@@ -517,6 +517,22 @@
   {/if}
 {/snippet}
 
+{#snippet sideDetail(id: string)}
+  {#if progress}
+    {@const wins = progress.wins[id] ?? 0}
+    <span
+      class="side-wins"
+      role="group"
+      aria-label={progress.sets
+        ? messages.dartsMatch.setScore(owner(id), progress.sets[id] ?? 0, wins)
+        : messages.dartsMatch.score(owner(id), wins)}
+    >
+      {#if progress.sets}<span>{messages.dartsBoard.setsWon(progress.sets[id] ?? 0)}</span>{/if}
+      <span>{messages.dartsBoard.legsWon(wins)}</span>
+    </span>
+  {/if}
+{/snippet}
+
 {#snippet seriesSummary()}
   {#if progress && series && seriesLabels}<section
       class="legs-summary"
@@ -533,13 +549,6 @@
           ? messages.dartsMatch.alternate
           : messages.dartsMatch.loser}
       </p>
-      <ul>
-        {#each seriesConfig.ownerIds as id (id)}<li>
-            {progress.sets
-              ? messages.dartsMatch.setScore(owner(id), progress.sets[id]!, progress.wins[id]!)
-              : messages.dartsMatch.score(owner(id), progress.wins[id]!)}
-          </li>{/each}
-      </ul>
       {#if progress.setWinnerId}<p role="status">
           {messages.dartsMatch.setWinner(owner(progress.setWinnerId))}
         </p>
@@ -593,8 +602,7 @@
     points={statsWithPoints}
     marks={'marks' in position ? position.marks : undefined}
     {seriesLabels}
-    legs={progress?.wins}
-    sets={progress?.sets}
+    {sideDetail}
     leg={progress?.number}
     set={progress?.sets ? progress.setNumber : undefined}
     {connected}
@@ -602,12 +610,65 @@
     label={checkoutLabel}
     continuation={handoff ? handoffButton : undefined}
   />
+  {#if !isCricket && !handoff && !progress?.nextStarterId}<aside
+      class="checkout-panel"
+      aria-labelledby="checkouts-title"
+      aria-live="polite"
+    >
+      <h4 id="checkouts-title">
+        <Icon name="darts" />{messages.darts.checkouts(3 - position.dartsUsed)}
+      </h4>
+      {#if checkouts.length}
+        <ul class="checkout-routes" role="list">
+          {#each checkouts.slice(checkoutPage * checkoutPageSize, (checkoutPage + 1) * checkoutPageSize) as route (route
+            .map((dart) => `${dart.sector}-${dart.multiplier}`)
+            .join(','))}
+            <li>
+              {#each route as dart, index (index)}
+                {#if index > 0}<span class="checkout-arrow"><Icon name="arrow-right" /></span>{/if}
+                <span class="checkout-dart" class:checkout-finish={index === route.length - 1}
+                  >{checkoutLabel(dart)}</span
+                >
+              {/each}
+            </li>
+          {/each}
+        </ul>
+        {#if checkouts.length > checkoutPageSize}
+          <div class="checkout-pagination">
+            <button
+              type="button"
+              class="button secondary"
+              aria-label={messages.darts.previousCheckouts}
+              disabled={checkoutPage === 0}
+              onclick={() => checkoutPage--}><Icon name="arrow-left" /></button
+            >
+            <p>
+              {messages.darts.checkoutCount(
+                checkoutPage + 1,
+                Math.ceil(checkouts.length / checkoutPageSize),
+                checkouts.length,
+              )}
+            </p>
+            <button
+              type="button"
+              class="button secondary"
+              aria-label={messages.darts.nextCheckouts}
+              disabled={(checkoutPage + 1) * checkoutPageSize >= checkouts.length}
+              onclick={() => checkoutPage++}><Icon name="arrow-right" /></button
+            >
+          </div>
+        {/if}
+      {:else}
+        <p>{messages.darts.noCheckout}</p>
+      {/if}
+    </aside>{/if}
 {/snippet}
 
 <GameHeader
   renderer={header}
   {actions}
   scoreboard={status === 'in_progress' ? scoreboard : undefined}
+  {sideDetail}
 />
 
 <section class="game-play-area stack" aria-labelledby="darts-title">
@@ -620,7 +681,7 @@
   </h2>
 
   {#if status === 'in_progress'}
-    {@render seriesSummary()}
+    {#if progress?.nextStarterId}{@render seriesSummary()}{/if}
   {:else}<EntrySituation {status}>
       <div class="situation-player situation-active">
         <h3>
@@ -707,59 +768,6 @@
     </div>{/if}
   {#if 'bust' in position && position.bust}<p role="status">{messages.darts.bust}</p>{/if}
   {#if status === 'in_progress' && !handoff && !progress?.nextStarterId}
-    {#if !isCricket}<aside
-        class="checkout-panel"
-        aria-labelledby="checkouts-title"
-        aria-live="polite"
-      >
-        <h4 id="checkouts-title">
-          <Icon name="darts" />{messages.darts.checkouts(3 - position.dartsUsed)}
-        </h4>
-        {#if checkouts.length}
-          <ul class="checkout-routes" role="list">
-            {#each checkouts.slice(checkoutPage * checkoutPageSize, (checkoutPage + 1) * checkoutPageSize) as route (route
-              .map((dart) => `${dart.sector}-${dart.multiplier}`)
-              .join(','))}
-              <li>
-                {#each route as dart, index (index)}
-                  {#if index > 0}<span class="checkout-arrow"><Icon name="arrow-right" /></span
-                    >{/if}
-                  <span class="checkout-dart" class:checkout-finish={index === route.length - 1}
-                    >{checkoutLabel(dart)}</span
-                  >
-                {/each}
-              </li>
-            {/each}
-          </ul>
-          {#if checkouts.length > checkoutPageSize}
-            <div class="checkout-pagination">
-              <button
-                type="button"
-                class="button secondary"
-                aria-label={messages.darts.previousCheckouts}
-                disabled={checkoutPage === 0}
-                onclick={() => checkoutPage--}><Icon name="arrow-left" /></button
-              >
-              <p>
-                {messages.darts.checkoutCount(
-                  checkoutPage + 1,
-                  Math.ceil(checkouts.length / checkoutPageSize),
-                  checkouts.length,
-                )}
-              </p>
-              <button
-                type="button"
-                class="button secondary"
-                aria-label={messages.darts.nextCheckouts}
-                disabled={(checkoutPage + 1) * checkoutPageSize >= checkouts.length}
-                onclick={() => checkoutPage++}><Icon name="arrow-right" /></button
-              >
-            </div>
-          {/if}
-        {:else}
-          <p>{messages.darts.noCheckout}</p>
-        {/if}
-      </aside>{/if}
     {#if !isCricket && !connected}<div class="game-field">
         <label for="dart-entry-mode">{messages.darts.entryMode}</label><select
           id="dart-entry-mode"
@@ -881,6 +889,22 @@
   }
   .handoff-action {
     justify-self: start;
+  }
+  .side-wins {
+    display: flex;
+    width: fit-content;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .side-wins span {
+    white-space: nowrap;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    padding: 0.17rem 0.4rem;
+    border-radius: 0.4rem;
   }
   .checkout-panel {
     display: grid;

@@ -1,4 +1,28 @@
 {
+  "cloud.enable": {
+    "defaultMessage": "Sync with iCloud"
+  },
+  "cloud.hint": {
+    "defaultMessage": "Enable this on both devices with the same Apple Account and iCloud Drive. Profiles, photos, email addresses, teams, favorite games, saved setups and matches are copied to your iCloud. Play each match on one device at a time. Turning this off keeps existing copies."
+  },
+  "cloud.sync": {
+    "defaultMessage": "Sync now"
+  },
+  "cloud.busy": {
+    "defaultMessage": "Syncing…"
+  },
+  "cloud.ready": {
+    "defaultMessage": "Up to date on this device. iCloud Drive may take a moment to transfer changes."
+  },
+  "cloud.pending": {
+    "defaultMessage": "Downloading from iCloud. The app will retry automatically."
+  },
+  "cloud.conflict": {
+    "defaultMessage": "A match has conflicting histories. Each device keeps its copy. Export both backups before continuing."
+  },
+  "cloud.error": {
+    "defaultMessage": "Unable to sync. Check your Apple Account, iCloud Drive and available storage. You can still use your local data."
+  },
   "backup.exportedWithoutPhotos": {
     "defaultMessage": "JSON backup exported without profile or match photos."
   },
@@ -1246,6 +1270,21 @@
   },
   "players.avatarLabels.dice": {
     "defaultMessage": "Die"
+  },
+  "players.avatarLabels.photo": {
+    "defaultMessage": "Photo"
+  },
+  "players.choosePhoto": {
+    "defaultMessage": "Choose a photo"
+  },
+  "players.changePhoto": {
+    "defaultMessage": "Change photo"
+  },
+  "players.photoHint": {
+    "defaultMessage": "The photo is cropped around the center. Select a different avatar to remove it."
+  },
+  "players.photoError": {
+    "defaultMessage": "Unable to open the photo. Choose a valid image up to 20 MB."
   },
   "players.avatarLabels.gravatar": {
     "defaultMessage": "Gravatar"

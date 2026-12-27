@@ -46,13 +46,19 @@ test "$(plutil -extract UIDeviceFamily.1 raw "$info")" = 2
 test -s "$app/public/index.html"
 test -s "$app/public/privacy.html"
 for locale in en fr; do
-  plutil -extract NSBluetoothAlwaysUsageDescription raw "$app/$locale.lproj/InfoPlist.strings" >/dev/null
+  for permission in NSBluetoothAlwaysUsageDescription NSCameraUsageDescription NSPhotoLibraryUsageDescription; do
+    plutil -extract "$permission" raw "$info" >/dev/null
+    plutil -extract "$permission" raw "$app/$locale.lproj/InfoPlist.strings" >/dev/null
+  done
 done
 test -s "$app/PrivacyInfo.xcprivacy"
 test -s "$app/Assets.car"
 test -x "$app/App"
 if [[ "$mode" != check ]]; then
   codesign --verify --deep --strict "$app"
+  entitlements=$(codesign -d --entitlements - "$app" 2>/dev/null)
+  grep -Fq 'iCloud.app.scoretrackrr.mobile' <<< "$entitlements"
+  grep -Fq 'CloudDocuments' <<< "$entitlements"
 fi
 printf 'Verified %s archive %s (%s) at %s\n' "$mode" "$version" "$build_number" "$archive"
 if [[ "$mode" == upload ]]; then

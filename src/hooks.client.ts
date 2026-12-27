@@ -1,4 +1,4 @@
-import { mobileStorage } from '#lib/application/mobile-status';
+import { cloudSync, mobileStorage } from '#lib/application/mobile-status';
 
 export async function init() {
   if (import.meta.env.MODE !== 'mobile') return;
@@ -8,14 +8,15 @@ export async function init() {
       import('#lib/storage/mobile-recovery'),
       import('#lib/storage/mobile-files'),
     ]);
-    const recovery = new MobileRecovery(
-      new LocalDatabase(),
-      recoveryFiles,
-      localStorage,
-      (failed) => mobileStorage.set(failed ? 'warning' : 'ready'),
+    const database = new LocalDatabase();
+    const recovery = new MobileRecovery(database, recoveryFiles, localStorage, (failed) =>
+      mobileStorage.set(failed ? 'warning' : 'ready'),
     );
     await recovery.initialize();
     recovery.listen();
+    void import('#lib/application/icloud').then(({ startCloudSync }) =>
+      cloudSync.set(startCloudSync(database)),
+    );
     window.addEventListener('scoretrackrr:preference', () => recovery.schedule());
     window.addEventListener('pagehide', () => void recovery.flush());
     document.addEventListener('visibilitychange', () => {

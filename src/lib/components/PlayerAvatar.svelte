@@ -7,7 +7,7 @@
 </script>
 
 <span class="player-avatar" style:border-color={profile.color} aria-hidden="true">
-  {#if avatar === 'gravatar' && profile.avatarImage && failedImage !== profile.avatarImage}
+  {#if (avatar === 'gravatar' || avatar === 'photo') && profile.avatarImage && failedImage !== profile.avatarImage}
     <img
       src={profile.avatarImage}
       alt=""
@@ -17,7 +17,7 @@
         failedImage = profile.avatarImage;
       }}
     />
-  {:else if avatar !== 'initials' && avatar !== 'gravatar'}
+  {:else if avatar !== 'initials' && avatar !== 'gravatar' && avatar !== 'photo'}
     <Icon name={avatar} size="1.2em" />
   {:else}
     {playerInitials(profile.displayName) || '·'}

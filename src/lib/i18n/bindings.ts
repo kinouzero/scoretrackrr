@@ -24,6 +24,16 @@ export function bindMessages(resolve: Translator) {
     );
   return localizeTree(
     {
+      cloud: {
+        enable: 'cloud.enable',
+        hint: 'cloud.hint',
+        sync: 'cloud.sync',
+        busy: 'cloud.busy',
+        ready: 'cloud.ready',
+        pending: 'cloud.pending',
+        conflict: 'cloud.conflict',
+        error: 'cloud.error',
+      },
       play: {
         situation: 'play.situation',
         entryClosed: 'play.entryClosed',
@@ -800,6 +810,7 @@ export function bindMessages(resolve: Translator) {
           star: 'players.avatarLabels.star',
           leaf: 'players.avatarLabels.leaf',
           dice: 'players.avatarLabels.dice',
+          photo: 'players.avatarLabels.photo',
           gravatar: 'players.avatarLabels.gravatar',
         },
         guest: 'players.guest',
@@ -809,6 +820,10 @@ export function bindMessages(resolve: Translator) {
         deletedBadge: 'players.deletedBadge',
         email: 'players.email',
         emailHint: 'players.emailHint',
+        choosePhoto: 'players.choosePhoto',
+        changePhoto: 'players.changePhoto',
+        photoHint: 'players.photoHint',
+        photoError: 'players.photoError',
         gravatarHint: 'players.gravatarHint',
         refresh: 'players.refresh',
         gravatarUnavailable: 'players.gravatarUnavailable',

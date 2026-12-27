@@ -5,6 +5,8 @@
   import PwaUpdateSettings from '#lib/components/PwaUpdateSettings.svelte';
   import { pwaUpdates } from '#lib/application/pwa-updates';
   import AboutSettings from '#lib/components/AboutSettings.svelte';
+  import { cloudSync } from '#lib/application/mobile-status';
+  import CloudSettings from '#lib/components/CloudSettings.svelte';
   import BackupSettings from '#lib/components/BackupSettings.svelte';
   import LanguageSettings from '#lib/components/LanguageSettings.svelte';
   import ThemeSettings from '#lib/components/ThemeSettings.svelte';
@@ -66,6 +68,7 @@
       }}
     />
   </section>
+  {#if $cloudSync}<CloudSettings sync={$cloudSync} disabled={transferBusy} />{/if}
   {#if database && !loading}<BackupSettings {database} bind:busy={transferBusy} />{/if}
   {#if import.meta.env.MODE !== 'mobile'}
     <section class="panel settings-panel">

@@ -39,8 +39,8 @@ export const backupTables = [
   'peerReplicas',
 ] as const;
 type TableName = (typeof backupTables)[number];
-type Row = Record<string, unknown>;
-interface Backup {
+export type Row = Record<string, unknown>;
+export interface Backup {
   format: 'scoretrackrr-backup';
   formatVersion: 2;
   schemaVersion: 4 | 5 | 6 | 7;
@@ -66,7 +66,7 @@ function forEachProfile(data: Backup, visit: (profile: Row) => void) {
 
 // Export works on detached IndexedDB rows. Preserve the field position so a
 // restored snapshot compares identically with an existing local record.
-function encodeBackup(data: Backup, includePhotos: boolean) {
+export function encodeBackup(data: Backup, includePhotos: boolean) {
   const images = new Map<string, number>();
   let expanded = 0;
   forEachProfile(data, (profile) => {
@@ -74,6 +74,7 @@ function encodeBackup(data: Backup, includePhotos: boolean) {
     if (image === undefined) return;
     if (!includePhotos) {
       delete profile.avatarImage;
+      if (profile.avatar === 'photo') profile.avatar = 'initials';
       return;
     }
     validateRecord(typeof image === 'string');
@@ -113,7 +114,11 @@ function decodePhotos(input: unknown): Backup {
     if (index === undefined) return;
     validateRecord(typeof index === 'number' && Number.isSafeInteger(index));
     const image = images[index];
-    validateRecord(typeof image === 'string' && image.length > 0 && profile.avatar === 'gravatar');
+    validateRecord(
+      typeof image === 'string' &&
+        image.length > 0 &&
+        (profile.avatar === 'gravatar' || profile.avatar === 'photo'),
+    );
     expanded += image.length;
     validateRecord(expanded <= MAX_EXPANDED_PHOTOS);
     profile.avatarImage = image;
@@ -146,7 +151,7 @@ function inspectJson(input: unknown) {
 function rows<T>(data: Backup, table: TableName) {
   return data.tables[table] as unknown as T[];
 }
-function validateBackup(data: Backup) {
+export function validateBackup(data: Backup) {
   validateRecord(
     !!data &&
       typeof data === 'object' &&
@@ -194,7 +199,8 @@ function validateBackup(data: Backup) {
         journalTimestamp(player.deletedAt) &&
           player.email === undefined &&
           player.avatarImage === undefined &&
-          player.avatar !== 'gravatar',
+          player.avatar !== 'gravatar' &&
+          player.avatar !== 'photo',
       );
     validateRecord(
       journalTimestamp(player.createdAt) &&
@@ -240,6 +246,7 @@ function validateBackup(data: Backup) {
         ['available', 'coming_soon'].includes(game.state) &&
         (game.origin === undefined || ['builtin', 'custom'].includes(game.origin)) &&
         (game.favorite === undefined || typeof game.favorite === 'boolean') &&
+        (game.favoriteAt === undefined || journalTimestamp(game.favoriteAt)) &&
         (game.currentVersionId === undefined || id(game.currentVersionId)) &&
         (!game.currentVersionId || versions.get(game.currentVersionId)?.gameId === game.id),
     );
@@ -382,9 +389,25 @@ function validateBackup(data: Backup) {
   }
   return projections;
 }
+export function parseBackup(text: string) {
+  validateRecord(
+    typeof text === 'string' &&
+      text.length <= MAX_BACKUP_SIZE &&
+      new TextEncoder().encode(text).byteLength <= MAX_BACKUP_SIZE,
+  );
+  let data: Backup;
+  try {
+    data = JSON.parse(text) as Backup;
+  } catch {
+    throw new StorageError('invalid_record');
+  }
+  inspectJson(data);
+  data = decodePhotos(data);
+  return data;
+}
 export class BackupRepository {
   constructor(private db: LocalDatabase) {}
-  async export(exportedAt: string, { includePhotos = true } = {}) {
+  async snapshot(exportedAt: string) {
     validateRecord(journalTimestamp(exportedAt));
     const data = await storageOperation(() =>
       this.db.transaction(
@@ -410,23 +433,15 @@ export class BackupRepository {
       ),
     );
     if (backupTables.some((name) => data.tables[name].length > 50000)) throw new BackupLimitError();
+    return data;
+  }
+  async export(exportedAt: string, { includePhotos = true } = {}) {
+    const data = await this.snapshot(exportedAt);
     validateBackup(data);
     return encodeBackup(data, includePhotos);
   }
   async restore(text: string) {
-    validateRecord(
-      typeof text === 'string' &&
-        text.length <= MAX_BACKUP_SIZE &&
-        new TextEncoder().encode(text).byteLength <= MAX_BACKUP_SIZE,
-    );
-    let data: Backup;
-    try {
-      data = JSON.parse(text) as Backup;
-    } catch {
-      throw new StorageError('invalid_record');
-    }
-    inspectJson(data);
-    data = decodePhotos(data);
+    const data = parseBackup(text);
     const legacy = data as unknown as {
       formatVersion: number;
       schemaVersion: number;
@@ -509,7 +524,7 @@ export class BackupRepository {
                   name === 'games' &&
                   existing.origin === 'builtin' &&
                   existing.favorite === undefined &&
-                  same({ ...existing, favorite: row.favorite }, row);
+                  same({ ...existing, favorite: row.favorite, favoriteAt: row.favoriteAt }, row);
                 if (!seededGame) throw new StorageError('conflict');
                 await table.put(row);
               } else {

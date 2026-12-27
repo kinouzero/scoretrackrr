@@ -52,6 +52,7 @@ export interface GameRecord {
   readonly state: 'available' | 'coming_soon';
   readonly origin?: 'builtin' | 'custom';
   readonly favorite?: boolean;
+  readonly favoriteAt?: string;
   readonly currentVersionId?: string;
 }
 

@@ -101,6 +101,9 @@ test('plays 301 double-out offline with a whole-visit bust, reversal and persist
   await expect(slots.getByRole('listitem').first()).toHaveText('D20');
   const suggestions = page.getByRole('complementary', { name: /Sorties possibles/ });
   await expect(suggestions).toContainText('D20');
+  await expect(
+    page.locator('.match-header').getByRole('complementary', { name: /Sorties possibles/ }),
+  ).toBeVisible();
   await expect(suggestions.getByRole('heading')).toHaveText(
     'Sorties possibles · 3 fléchette(s) restante(s)',
   );
@@ -281,7 +284,7 @@ for (const bestOf of [false, true])
       await visit(0);
       await visit(121);
     }
-    await expect(summary).toContainText('Set 1 · Leg 1');
+    await expect(scores).toContainText('Set 1 · Leg 1');
     await expect(scores).toContainText(bestOf ? 'Au meilleur de 3 legs' : 'Premier à 2 legs');
     await expect(scores).toContainText(bestOf ? 'Au meilleur de 3 sets' : 'Premier à 2 sets');
     await winLeg(false);
@@ -292,13 +295,17 @@ for (const bestOf of [false, true])
     await page.reload();
     await expect(summary).toContainText(bestOf ? 'Au meilleur de 3 sets' : 'Premier à 2 sets');
     await page.getByRole('button', { name: 'Démarrer le set 2', exact: true }).click();
-    await expect(summary).toContainText('Set 2 · Leg 1');
-    await expect(summary).toContainText('Alice · 1 set · 0 leg');
+    await expect(scores).toContainText('Set 2 · Leg 1');
+    const aliceCard = scores.getByRole('article', { name: 'Alice', exact: true });
+    await expect(aliceCard.getByRole('group', { name: 'Alice · 1 set · 0 leg' })).toBeVisible();
+    await expect(aliceCard).toContainText('1 set');
+    await expect(aliceCard).toContainText('0 leg');
+    await expect(summary).toHaveCount(0);
     await winLeg(false);
     await page.getByRole('button', { name: 'Démarrer le leg 2', exact: true }).click();
     await winLeg(true);
     await expect(page.getByText('Victoire : Alice', { exact: true })).toBeVisible();
-    await expect(summary).toContainText('Alice · 2 sets · 2 legs');
+    await expect(scores.getByRole('group', { name: 'Alice · 2 sets · 2 legs' })).toBeVisible();
   });
 
 for (const rule of ['alternate', 'loser'] as const)
@@ -337,7 +344,11 @@ for (const rule of ['alternate', 'loser'] as const)
       await expect(summary).toContainText('Leg remporté par Alice');
     }
     await win('Alice');
-    await expect(summary).toContainText('Alice : 1 leg(s) gagné(s)');
+    await expect(
+      page
+        .getByRole('region', { name: 'Scores', exact: true })
+        .getByRole('group', { name: 'Alice · 1 leg', exact: true }),
+    ).toBeVisible();
     await expect(summary).toContainText('Prochain leg : Bob commence');
     await expect(page.getByText('Terminée', { exact: true })).not.toBeVisible();
     await page.getByRole('button', { name: 'Mettre en pause', exact: true }).click();
@@ -345,7 +356,11 @@ for (const rule of ['alternate', 'loser'] as const)
     await page.reload();
     await expect(page.locator('.match-card .match-status')).toHaveText('En pause');
     await page.getByRole('button', { name: 'Reprendre', exact: true }).click();
-    await expect(summary).toContainText('Alice : 1 leg(s) gagné(s)');
+    await expect(
+      page
+        .getByRole('region', { name: 'Scores', exact: true })
+        .getByRole('group', { name: 'Alice · 1 leg', exact: true }),
+    ).toBeVisible();
     await changed(() =>
       page.getByRole('button', { name: 'Démarrer le leg 2', exact: true }).click(),
     );
@@ -359,15 +374,27 @@ for (const rule of ['alternate', 'loser'] as const)
     );
     await win(third);
     await expect(page.getByText('Victoire : Alice', { exact: true })).toBeVisible();
-    await expect(summary).toContainText('Alice : 3 leg(s) gagné(s)');
+    await expect(
+      page
+        .getByRole('region', { name: 'Scores', exact: true })
+        .getByRole('group', { name: 'Alice · 3 legs', exact: true }),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Annuler la dernière saisie' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Confirmer', exact: true }).click();
-    await expect(summary).toContainText('Alice : 2 leg(s) gagné(s)');
+    await expect(
+      page
+        .getByRole('region', { name: 'Scores', exact: true })
+        .getByRole('group', { name: 'Alice · 2 legs', exact: true }),
+    ).toBeVisible();
     await expect(page.getByText('Terminée', { exact: true })).not.toBeVisible();
     await visit(121);
     await page.reload();
     await expect(page.getByText('Victoire : Alice', { exact: true })).toBeVisible();
-    await expect(summary).toContainText('Alice : 3 leg(s) gagné(s)');
+    await expect(
+      page
+        .getByRole('region', { name: 'Scores', exact: true })
+        .getByRole('group', { name: 'Alice · 3 legs', exact: true }),
+    ).toBeVisible();
     const stats = page.getByRole('table', { name: 'Statistiques de la partie' });
     await expect(stats.getByRole('row', { name: /^Alice / }).getByRole('cell')).toHaveText([
       '6',

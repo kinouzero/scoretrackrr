@@ -1,6 +1,8 @@
 // Shared 24px artwork for the rounded outline icon family.
 export const iconPaths = {
   save: 'M5 3h12l4 4v14H3V3Zm2 0v6h9V3M7 21v-8h10v8',
+  photo:
+    'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 17l5-5 4 4 4-5 5 6M16 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
   grip: 'M9 5h.3M15 5h.3M9 12h.3M15 12h.3M9 19h.3M15 19h.3',
   shuffle:
     'M3 6h3c5 0 7 12 12 12h3m-4-4 4 4-4 4M3 18h3c2 0 3.5-2 5-5m2-2c1.5-3 3-5 5-5h3m-4-4 4 4-4 4',

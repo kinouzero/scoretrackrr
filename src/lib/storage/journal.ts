@@ -94,6 +94,13 @@ export class MatchJournal {
           await db.matchProjections.delete(match.id);
           await db.matchAuthorities.delete(match.id);
           await db.matches.delete(match.id);
+          if (import.meta.env.MODE === 'mobile') {
+            const removed = JSON.parse(
+              (await db.deviceSettings.get('removedMatches'))?.value ?? '[]',
+            );
+            removed.push([match.id, match.version]);
+            await db.deviceSettings.put({ key: 'removedMatches', value: JSON.stringify(removed) });
+          }
         },
       ),
     );

@@ -12,6 +12,7 @@ export interface RecoveryFiles {
 
 const preferences = [
   'scoretrackrr.setup-presets.v1',
+  'scoretrackrr.removed-presets.v1',
   'scoretrackrr.darts-sound',
   'scoretrackrr.table-mode',
 ];
@@ -59,7 +60,10 @@ export class MobileRecovery {
     );
     const language = normalizeLanguagePreference(saved.language);
     const settings = preferences.map((key) => {
-      const raw = saved.preferences?.[key];
+      const raw =
+        key === 'scoretrackrr.removed-presets.v1'
+          ? (saved.preferences?.[key] ?? null)
+          : saved.preferences?.[key];
       validateRecord(raw === null || (typeof raw === 'string' && raw.length <= 100_000));
       return { key, raw };
     });
@@ -67,6 +71,8 @@ export class MobileRecovery {
       await this.backup.restore(saved.backup);
       await this.db.readOrCreateDeviceId(saved.deviceId);
       await this.db.saveLanguage(language);
+      if (typeof saved.removedMatches === 'string')
+        await this.db.deviceSettings.put({ key: 'removedMatches', value: saved.removedMatches });
     });
     for (const { key, raw } of settings) {
       if (raw !== null && this.storage.getItem(key) === null) this.storage.setItem(key, raw);
@@ -79,6 +85,7 @@ export class MobileRecovery {
       version: 1,
       deviceId: (await db.deviceSettings.get('deviceId'))?.value,
       language: await db.readLanguage(),
+      removedMatches: (await db.deviceSettings.get('removedMatches'))?.value,
       backup: await this.backup.export(new Date().toISOString()),
       preferences: Object.fromEntries(preferences.map((key) => [key, this.storage.getItem(key)])),
     }));

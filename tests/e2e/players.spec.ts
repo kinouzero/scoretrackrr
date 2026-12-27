@@ -454,3 +454,42 @@ test('keeps selections across pages and preserves the entire batch on a concurre
   await page.getByRole('button', { name: 'Terminer la sélection', exact: true }).click();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
 });
+
+test('picks a single local photo offline, rejects a bad file and removes it without Gravatar', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/players/');
+  await waitForOfflineReady(page);
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Ajouter un joueur' }).click();
+  const editor = page.getByRole('dialog');
+  await editor.getByLabel('Pseudonyme').fill('Nora');
+  await editor.getByRole('radio', { name: 'Photo', exact: true }).check();
+  const save = editor.getByRole('button', { name: 'Enregistrer le profil' });
+  await expect(save).toBeDisabled();
+  const chooser = page.waitForEvent('filechooser');
+  await editor.getByRole('button', { name: 'Choisir une photo' }).click();
+  await (await chooser).setFiles('static/icons/icon-512.png');
+  const preview = editor.locator('.player-avatar img');
+  await expect(preview).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+  await expect
+    .poll(() => preview.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+    .toBe(256);
+  const original = await preview.getAttribute('src');
+  await editor
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('bad') });
+  await expect(editor.getByRole('alert')).toContainText('Impossible de lire la photo');
+  await expect(preview).toHaveAttribute('src', original!);
+  await save.click();
+  const player = page.getByRole('article', { name: 'Nora', exact: true });
+  await expect(player).toBeVisible();
+  await page.reload();
+  await expect(player.locator('img')).toHaveAttribute('src', original!);
+  await player.getByRole('button', { name: 'Modifier Nora' }).click();
+  await editor.getByRole('radio', { name: 'Initiales' }).check();
+  await save.click();
+  await expect(editor).toHaveCount(0);
+  await expect(player.locator('img')).toHaveCount(0);
+});

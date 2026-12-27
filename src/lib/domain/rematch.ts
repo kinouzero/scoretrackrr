@@ -1,19 +1,11 @@
 import type { MatchRecord } from './records';
 import type { JournalView } from './journal';
-import { createGame } from './games/engine';
+import { createGame, matchEngineConfig } from './games/engine';
 
 /** Rotate the frozen turn order so the worst-ranked nonwinner starts. */
 export function rematchOrder(match: MatchRecord, view: JournalView): readonly string[] {
   const game = createGame(match.rulesSnapshot, match.settingsSnapshot.dartsMatch);
-  const config = game.validateConfig(
-    match.settingsSnapshot.engineConfig ?? {
-      mode: match.mode,
-      ownerIds:
-        match.mode === 'teams'
-          ? match.teamsSnapshot.map((team) => team.id)
-          : match.playersSnapshot.map((player) => player.id),
-    },
-  );
+  const config = game.validateConfig(matchEngineConfig(match));
   const ranking = game.getView(view.state, config).ranking;
   const winners = view.projection.winnerIds ?? view.state.winnerIds;
   const losers = ranking.filter((row) => !winners.includes(row.ownerId));

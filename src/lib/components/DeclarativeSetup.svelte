@@ -15,8 +15,7 @@
   } from '#lib/domain/games/skull-king';
   import Icon from './Icon.svelte';
   import { gameSettings, initialX01Start, x01StartingScores } from '#lib/application/game-settings';
-  import SetupPresets from './SetupPresets.svelte';
-  import ParticipantOrder from './ParticipantOrder.svelte';
+  import SetupForm from './SetupForm.svelte';
   import { presetParticipants } from '#lib/storage/preset-participants';
   import { onMount } from 'svelte';
   import type { LocalDatabase } from '#lib/storage/database';
@@ -126,7 +125,6 @@
   const maxLegWins = $derived(useSets ? MAX_DARTS_LEGS_PER_SET : MAX_DARTS_LEGS_TO_WIN);
   const winChoices = (max: number) => Array.from({ length: max - 1 }, (_, index) => index + 2);
   let startingRule = $state<'alternate' | 'loser'>('alternate');
-  let firstStarterId = $state('');
   let corkEnabled = $state(false);
   let corkWinnerId = $state('');
   const camps = $derived(
@@ -134,8 +132,8 @@
       ? rosters.map((roster) => ({ id: roster.team.id, name: roster.team.name }))
       : players.map((player) => ({ id: player.id, name: player.displayName })),
   );
+  let firstStarterId = $derived(camps[0]?.id ?? '');
   $effect(() => {
-    if (!camps.some((camp) => camp.id === firstStarterId)) firstStarterId = camps[0]?.id ?? '';
     if (!camps.some((camp) => camp.id === corkWinnerId)) corkWinnerId = '';
   });
   let cooperativeName = $state(messages.generic.cooperativeName);
@@ -324,13 +322,7 @@
     cardCount = options.cardCount as number;
     durationSeconds = options.durationSeconds as number;
     corkWinnerId = '';
-    firstStarterId = '';
     if (typeof options.cooperativeName === 'string') cooperativeName = options.cooperativeName;
-  }
-  function reorder(ids: string[]) {
-    if (mode === 'teams')
-      rosters = ids.map((id) => rosters.find((roster) => roster.team.id === id)!);
-    else players = ids.map((id) => players.find((player) => player.id === id)!);
   }
   async function create(event: SubmitEvent) {
     event.preventDefault();
@@ -436,16 +428,26 @@
         ? messages.yams.setup
         : messages.generic.setup}
   </h2>
-  {#if definition}<form onsubmit={create}>
-      {#if hasSetupOptions}
-        <SetupPresets
-          disabled={saving}
-          bind:busy={presetBusy}
-          gameId={gameId!}
-          capture={capturePreset}
-          apply={applyPreset}
-        />
-      {/if}
+  {#if definition}<SetupForm
+      oncreate={create}
+      oncancel={() => dialog.close()}
+      disabled={saving}
+      bind:busy={presetBusy}
+      gameId={hasSetupOptions ? gameId : undefined}
+      capture={capturePreset}
+      apply={applyPreset}
+      canCreate={!(
+        (version?.gameId === 'darts' &&
+          corkEnabled &&
+          !camps.some((camp) => camp.id === corkWinnerId)) ||
+        invalidTimesUpCount ||
+        invalidSixNimmtCount ||
+        invalidSheetCount ||
+        !availableModes.includes(mode) ||
+        !participants.length ||
+        (matchMode && version?.gameId === 'darts' && camps.length !== 2)
+      )}
+    >
       <fieldset class="editor-fields" disabled={saving || presetBusy}>
         <SetupParameters
           version={version!}
@@ -627,6 +629,7 @@
           />
         {/if}
         {#if mode === 'individual' || mode === 'cooperative' || mode === 'mixed'}<PlayerPicker
+            match
             repository={profiles}
             bind:selected={players}
           />{/if}
@@ -641,7 +644,6 @@
               : translate(getLocale(), 'scoreSheet.roster', { min: sheet.min, max: sheet.max })}
           </p>
         {/if}
-        <ParticipantOrder items={camps} onchange={reorder} />
         {#if mode === 'cooperative'}<label for="cooperative-name">{messages.teams.name}</label
           ><input
             id="cooperative-name"
@@ -773,32 +775,7 @@
       {#if matchMode && version?.gameId === 'darts' && camps.length !== 2}<p class="error">
           {messages.dartsMatch.twoCamps}
         </p>{/if}
-      <div class="form-actions">
-        <button
-          class="button"
-          disabled={saving ||
-            presetBusy ||
-            (version?.gameId === 'darts' &&
-              corkEnabled &&
-              !camps.some((camp) => camp.id === corkWinnerId)) ||
-            invalidTimesUpCount ||
-            invalidSixNimmtCount ||
-            invalidSheetCount ||
-            !availableModes.includes(mode) ||
-            !participants.length ||
-            (matchMode && version?.gameId === 'darts' && camps.length !== 2)}
-          ><Icon name="plus" />{saving
-            ? messages.petanque.saving
-            : messages.petanque.createDraft}</button
-        >
-        <button
-          class="button secondary"
-          type="button"
-          disabled={saving || presetBusy}
-          onclick={() => dialog.close()}><Icon name="close" />{messages.players.cancel}</button
-        >
-      </div>
-    </form>
+    </SetupForm>
   {:else}<p class="error" role="alert">{error || messages.games.loading}</p>
     <button class="button secondary" onclick={() => dialog.close()}
       ><Icon name="close" />{messages.players.cancel}</button

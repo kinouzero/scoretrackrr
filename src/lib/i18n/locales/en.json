@@ -29,6 +29,15 @@
   "backup.exported": {
     "defaultMessage": "JSON download started."
   },
+  "backup.recoveryError": {
+    "defaultMessage": "Unable to open local data. The recovery file has been preserved. Unlock your device and try again."
+  },
+  "backup.copyError": {
+    "defaultMessage": "The automatic recovery copy could not be updated. Export your data in Settings and check available storage."
+  },
+  "backup.privacyPolicy": {
+    "defaultMessage": "Privacy policy"
+  },
   "backup.exportError": {
     "defaultMessage": "Unable to export your data. Try again."
   },
@@ -3495,6 +3504,9 @@
   "about.stack.icu": {
     "defaultMessage": "IntlMessageFormat · ICU"
   },
+  "about.stack.capacitor": {
+    "defaultMessage": "Capacitor · Bluetooth LE"
+  },
   "about.stack.pwa": {
     "defaultMessage": "PWA · Service Worker"
   },
@@ -3607,16 +3619,13 @@
     "defaultMessage": "Playing order"
   },
   "play.orderHint": {
-    "defaultMessage": "This order defines turns. Cork and starting rules take priority."
+    "defaultMessage": "Drag the handles to change the playing order."
   },
-  "play.moveUp": {
-    "defaultMessage": "Move {name} up"
-  },
-  "play.moveDown": {
-    "defaultMessage": "Move {name} down"
+  "play.position": {
+    "defaultMessage": "Position of {name}"
   },
   "play.shuffle": {
-    "defaultMessage": "Shuffle playing order"
+    "defaultMessage": "Shuffle"
   },
   "play.presets": {
     "defaultMessage": "Favorite setups"

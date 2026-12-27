@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mobileStorage } from '#lib/application/mobile-status';
   import Icon from '#lib/components/Icon.svelte';
   import PwaInstallButton from '#lib/components/PwaInstallButton.svelte';
   import PwaUpdateNotice from '#lib/components/PwaUpdateNotice.svelte';
@@ -122,7 +123,9 @@
     document.documentElement.lang = getLocale();
   });
   onMount(() => {
-    const stopUpdates = import.meta.env.DEV ? () => {} : pwaUpdates.start();
+    if ($mobileStorage === 'blocked') return;
+    const stopUpdates =
+      import.meta.env.DEV || import.meta.env.MODE === 'mobile' ? () => {} : pwaUpdates.start();
     refreshSystemLanguage();
     const refreshVisibleLanguage = () => {
       if (document.visibilityState === 'visible') refreshSystemLanguage();
@@ -213,7 +216,7 @@
           alt=""
         />{messages.appName}</a
       >
-      <PwaInstallButton />
+      {#if import.meta.env.MODE !== 'mobile'}<PwaInstallButton />{/if}
     </header>
     <nav aria-label={messages.navigation}>
       {#each links as link (link.href)}
@@ -241,7 +244,19 @@
       >{activeMatchDescription}</span
     >{/if}
   <main id="main">
-    <PwaUpdateNotice />
-    {@render children()}
+    {#if import.meta.env.MODE !== 'mobile'}<PwaUpdateNotice />{/if}
+    {#if $mobileStorage !== 'ready'}
+      <section class="notice error" role="alert">
+        <p>
+          {$mobileStorage === 'blocked' ? messages.backup.recoveryError : messages.backup.copyError}
+        </p>
+        {#if $mobileStorage === 'blocked'}
+          <button type="button" class="button secondary" onclick={() => location.reload()}
+            ><Icon name="replay" />{messages.players.retry}</button
+          >
+        {/if}
+      </section>
+    {/if}
+    {#if $mobileStorage !== 'blocked'}{@render children()}{/if}
   </main>
 </div>

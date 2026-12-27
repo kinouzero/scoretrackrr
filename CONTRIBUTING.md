@@ -14,12 +14,27 @@ pnpm dev
 
 For real offline behavior, use `pnpm build && pnpm preview`. The dev server does not provide production caching. The explicit development-only `/__dev/demo` route creates repeatable synthetic examples in that browser/origin; normal navigation never seeds data. Never use someone’s real browser storage for automated tests.
 
+## Mobile builds
+
+Capacitor packages the static SvelteKit build from `dist/mobile` for phones and tablets. Run `pnpm mobile:sync` after changing the web app or plugins to update both projects. The app uses local IndexedDB, native file sharing and Bluetooth LE. Web installation prompts, service worker registration and PWA updates are disabled. Keep the application ID and local origin stable across upgrades.
+
+- **iOS and iPadOS 16+** — Use full Xcode on macOS. Run `pnpm mobile:ios` for an unsigned device archive check. Set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` if only Command Line Tools are selected. Run `pnpm exec cap open ios` after syncing for simulator development.
+- **Android** — Set `JAVA_HOME` to JDK 21 and `ANDROID_HOME` to an Android SDK with platform 37 and build tools 37. Run `pnpm mobile:android` for a test APK at `android/app/build/outputs/apk/debug/app-debug.apk`.
+- **App Store Connect** — The version-tag workflow checks the iOS archive on macOS. Apple uploads are separate from GitHub container releases. See the [iOS distribution checklist](ios/AppStore/README.md).
+
+### Mobile storage
+
+The native startup hook opens the existing database before rendering routes. Primary writes use IndexedDB transactions with strict durability where supported. The app batches a secondary copy in its private Library directory and attempts a flush on backgrounding. The copy reuses the validated JSON backup format, adds local device identity, language and saved preferences, and rebuilds projections when restored. Unsaved drafts remain in WebView storage. A failed copy leaves the primary database usable and displays a warning. The same 20 MiB JSON export limit applies to the automatic copy. A damaged recovery file blocks initialization on an empty database to avoid overwriting the only copy.
+
+For a release, check a clean install and an in-place update with saved profiles, teams and matches. Verify an offline relaunch, JSON import and export, Bluetooth scoring and reconnection. Test recovery from missing WebView storage only on a disposable simulator with synthetic data.
+
 ## Quality checks
 
 ```sh
 pnpm check
 pnpm lint
 pnpm test
+python3 -B -m unittest discover -s tests -p granboard_relay_test.py
 pnpm build
 pnpm exec playwright install chromium webkit
 pnpm test:e2e --workers=2

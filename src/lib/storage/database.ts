@@ -48,7 +48,7 @@ export class LocalDatabase extends Dexie {
   peerReplicas!: Table<PeerReplicaRecord, string>;
 
   constructor(name = 'scoretrackrr') {
-    super(name);
+    super(name, import.meta.env.MODE === 'mobile' ? { chromeTransactionDurability: 'strict' } : {});
     this.version(1).stores({ deviceSettings: '&key' });
     // Additive upgrade: preserve every v1 setting; never recreate or clear stores.
     this.version(2).stores({

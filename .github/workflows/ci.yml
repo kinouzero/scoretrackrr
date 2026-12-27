@@ -63,6 +63,7 @@ jobs:
       - run: pnpm check
       - run: pnpm lint
       - run: python3 -B -m unittest discover -s tests -p granboard_relay_test.py
+      - run: pnpm mobile:build
       - run: pnpm test:coverage --maxWorkers=4
       - run: pnpm build
         env:
@@ -95,12 +96,28 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  ios:
+    name: Verify iPhone and iPad archive
+    needs: [verify, proxy]
+    if: ${{ needs.verify.outputs.publish == 'true' }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm mobile:ios
+
   publish:
     name: GitHub release and container images
-    needs: [verify, proxy]
+    needs: [verify, proxy, ios]
     if: >-
       ${{ !cancelled() &&
-      ((needs.verify.result == 'success' && needs.proxy.result == 'success' && needs.verify.outputs.publish == 'true') ||
+      ((needs.verify.result == 'success' && needs.proxy.result == 'success' && needs.ios.result == 'success' && needs.verify.outputs.publish == 'true') ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.granboard_release_tag != '')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45

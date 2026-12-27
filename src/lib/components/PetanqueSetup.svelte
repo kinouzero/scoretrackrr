@@ -1,10 +1,9 @@
 <script lang="ts">
   import Icon from '#lib/components/Icon.svelte';
-  import SetupPresets from './SetupPresets.svelte';
-  import ParticipantOrder from './ParticipantOrder.svelte';
+  import SetupForm from './SetupForm.svelte';
+  import TeamPicker from './TeamPicker.svelte';
   import { presetParticipants } from '#lib/storage/preset-participants';
   import { onMount } from 'svelte';
-  import { liveQuery } from 'dexie';
   import { resolve } from '$app/paths';
   import type { PlayerRecord } from '#lib/domain/records';
   import { LocalRepository } from '#lib/storage/repository';
@@ -15,7 +14,6 @@
   import { petanqueErrorMessage } from '#lib/application/petanque-errors';
   import { messages } from '#lib/i18n/index';
   import SettingToggle from './SettingToggle.svelte';
-  import TeamAvatar from './TeamAvatar.svelte';
 
   let {
     database,
@@ -33,12 +31,7 @@
   const teams = $derived(new TeamRepository(database));
   const matches = $derived(new PetanqueRepository(database));
   let dialog: HTMLDialogElement;
-  let search = $state('');
-  let pageIndex = $state(0);
-  let items = $state<TeamRoster[]>([]);
   let chosen = $state<TeamRoster[]>([]);
-  let loading = $state(true);
-  let hasMore = $state(false);
   let error = $state('');
   let saving = $state(false);
   let presetBusy = $state(false);
@@ -62,26 +55,6 @@
     target = initialTarget ?? 13;
     dialog.showModal();
   });
-  $effect(() => {
-    const options = { search, page: pageIndex };
-    loading = true;
-    const subscription = liveQuery(() => teams.listTeams(options)).subscribe({
-      next(result) {
-        items = result.items;
-        hasMore = result.hasMore;
-        loading = false;
-      },
-      error(failure) {
-        error = petanqueErrorMessage(failure, true);
-        loading = false;
-      },
-    });
-    return () => subscription.unsubscribe();
-  });
-  function select(roster: TeamRoster) {
-    chosen = [...chosen, roster];
-    firstThrowOwnerId = '';
-  }
   function capturePreset() {
     return {
       mode,
@@ -105,10 +78,6 @@
     selectedPlayers = restored.players;
     chosen = restored.rosters;
     firstThrowOwnerId = '';
-  }
-  function reorder(ids: string[]) {
-    if (mode === 'teams') chosen = ids.map((id) => chosen.find((roster) => roster.team.id === id)!);
-    else selectedPlayers = ids.map((id) => selectedPlayers.find((player) => player.id === id)!);
   }
   async function create(event: SubmitEvent) {
     event.preventDefault();
@@ -160,14 +129,16 @@
   <a class="text-button" href={resolve('/teams')}
     ><Icon name="teams" />{messages.petanque.manageTeams}</a
   >
-  <form onsubmit={create}>
-    <SetupPresets
-      disabled={saving}
-      bind:busy={presetBusy}
-      gameId="petanque"
-      capture={capturePreset}
-      apply={applyPreset}
-    />
+  <SetupForm
+    oncreate={create}
+    oncancel={() => dialog.close()}
+    disabled={saving}
+    bind:busy={presetBusy}
+    gameId="petanque"
+    capture={capturePreset}
+    apply={applyPreset}
+    canCreate={sides.length >= 2 && sides.length <= 16}
+  >
     <fieldset class="editor-fields" disabled={saving || presetBusy}>
       <fieldset class="setup-parameters">
         <legend>{messages.parameters.title}</legend>
@@ -186,84 +157,15 @@
           firstThrowOwnerId = '';
         }}
       />
-      {#if mode === 'individual'}<PlayerPicker
-          repository={profiles}
-          bind:selected={selectedPlayers}
+      {#if mode === 'individual'}
+        <PlayerPicker match repository={profiles} bind:selected={selectedPlayers} />
+      {:else}
+        <TeamPicker
+          repository={teams}
+          bind:selected={chosen}
+          onselectionchange={() => (firstThrowOwnerId = '')}
         />
-      {:else}<label for="petanque-team-search">{messages.petanque.search}</label>
-        <input
-          id="petanque-team-search"
-          type="search"
-          bind:value={search}
-          oninput={() => (pageIndex = 0)}
-        />
-        <p class="field-hint">{messages.petanque.rosterHint}</p>
-        {#if loading}<p role="status">{messages.teams.loading}</p>{:else if items.length === 0}<p>
-            {messages.petanque.noTeams}
-          </p>{/if}
-        <div class="picker-options">
-          {#each items as roster (roster.team.id)}
-            <button
-              type="button"
-              class="picker-option team-choice"
-              aria-label={messages.petanque.choose(roster.team.name)}
-              disabled={chosen.length >= 16 ||
-                chosen.some((value) => value.team.id === roster.team.id) ||
-                roster.members.length < 1 ||
-                roster.members.some(
-                  (member) =>
-                    member.deletedAt ||
-                    member.archivedAt ||
-                    players.some((player) => player.id === member.id),
-                )}
-              onclick={() => select(roster)}
-              ><Icon name="check" /><TeamAvatar team={roster.team} /><span
-                >{roster.team.name}<small
-                  >{roster.members.map((member) => member.displayName).join(' · ')}</small
-                ></span
-              >
-            </button>
-          {/each}
-        </div>
-        {#if pageIndex > 0 || hasMore}<div class="profile-pagination">
-            <button
-              type="button"
-              class="button secondary"
-              disabled={pageIndex === 0 || loading}
-              onclick={() => pageIndex--}
-              ><Icon name="arrow-left" />{messages.players.previous}</button
-            >
-            <span>{messages.players.page(pageIndex + 1)}</span><button
-              type="button"
-              class="button secondary"
-              disabled={!hasMore || loading}
-              onclick={() => pageIndex++}><Icon name="arrow-right" />{messages.players.next}</button
-            >
-          </div>{/if}
-        <h3>{messages.petanque.selected} ({chosen.length}/16)</h3>
-        <ul class="selected-players">
-          {#each chosen as roster (roster.team.id)}<li>
-              <span
-                >{roster.team.name} — {roster.members
-                  .map((member) => member.displayName)
-                  .join(' · ')}</span
-              >
-              <button
-                type="button"
-                class="text-button"
-                aria-label={messages.petanque.remove(roster.team.name)}
-                onclick={() => {
-                  chosen = chosen.filter((value) => value.team.id !== roster.team.id);
-                  firstThrowOwnerId = '';
-                }}><Icon name="close" size={16} /></button
-              >
-            </li>{/each}
-        </ul>
       {/if}
-      <ParticipantOrder
-        items={sides.map((side) => ({ id: side.id, name: side.name }))}
-        onchange={reorder}
-      />
       {#if sides.length > 2}<p class="field-hint">{messages.petanque.freePlay}</p>{/if}
       <label for="petanque-boules">{messages.petanque.boules}</label><select
         id="petanque-boules"
@@ -281,36 +183,5 @@
       </select>
     </fieldset>
     <p class="error" role="alert">{error}</p>
-    <div class="form-actions">
-      <button
-        class="button"
-        disabled={saving || presetBusy || sides.length < 2 || sides.length > 16}
-        ><Icon name="plus" />{saving
-          ? messages.petanque.saving
-          : messages.petanque.createDraft}</button
-      >
-      <button
-        class="button secondary"
-        type="button"
-        disabled={saving || presetBusy}
-        onclick={() => dialog.close()}><Icon name="close" />{messages.players.cancel}</button
-      >
-    </div>
-  </form>
+  </SetupForm>
 </dialog>
-
-<style>
-  .team-choice {
-    width: 100%;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    text-align: left;
-  }
-  .team-choice span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .team-choice small {
-    display: block;
-  }
-</style>

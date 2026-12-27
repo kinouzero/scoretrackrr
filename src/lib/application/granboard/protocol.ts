@@ -2,6 +2,8 @@
 export const serviceUuid = '442f1570-8a00-9a28-cbe1-e1d4212d53eb';
 export const notifyUuid = '442f1571-8a00-9a28-cbe1-e1d4212d53eb';
 
+export const lightUuid = '442f1572-8a00-9a28-cbe1-e1d4212d53eb';
+
 export type BoardHit = { sector: number; multiplier: number };
 
 // Inner single, triple, outer single, double, in sector order.

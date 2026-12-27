@@ -38,13 +38,90 @@ test('offers favorite configurations only for games with setup options', async (
       .click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText('Configurations favorites', { exact: true })).toHaveCount(
-      configurable ? 1 : 0,
-    );
+    await expect(
+      dialog.getByRole('button', { name: 'Enregistrer la configuration', exact: true }),
+    ).toHaveCount(configurable ? 1 : 0);
     await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
     await expect(dialog).not.toBeVisible();
   }
 });
+test('keeps one ordered selection through search, shuffle, keyboard moves and removal', async ({
+  page,
+}) => {
+  await seedPlayers(page, ['Alice', 'Bob', 'Cara']);
+  const dialog = await setup(page, 'Jouer au Yams');
+  const rows = dialog.getByRole('list', { name: 'Ordre de jeu' }).getByRole('listitem');
+  const search = dialog.getByRole('searchbox');
+  await search.fill('Cara');
+  await dialog.getByRole('checkbox', { name: 'Sélectionner Cara' }).check();
+  await expect(rows).toHaveText([/Alice/, /Bob/, /Cara/]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await dialog.getByRole('button', { name: 'Mélanger' }).click();
+  await expect(rows).toHaveCount(3);
+  const cara = dialog.getByRole('slider', { name: 'Position de Cara' });
+  await cara.press('Home');
+  await expect(rows.first()).toContainText('Cara');
+  await cara.press('ArrowDown');
+  await expect(rows.nth(1)).toContainText('Cara');
+  await expect(cara).toBeFocused();
+  await dialog.getByRole('button', { name: 'Retirer Cara' }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(dialog.getByRole('checkbox', { name: 'Sélectionner Cara' })).toBeVisible();
+  await search.clear();
+  await expect(dialog.getByRole('checkbox', { name: 'Sélectionner Cara' })).toBeVisible();
+  await expect(dialog.getByText('Alice', { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(dialog.getByText('Bob', { exact: true }).filter({ visible: true })).toHaveCount(1);
+});
+test('drags a player across several places and cancels an interrupted drag', async ({ page }) => {
+  await seedPlayers(page, ['Alice', 'Bob', 'Cara']);
+  const dialog = await setup(page, 'Jouer au Yams');
+  await dialog.getByRole('checkbox', { name: 'Sélectionner Cara' }).check();
+  const list = dialog.getByRole('list', { name: 'Ordre de jeu' });
+  await list.scrollIntoViewIfNeeded();
+  const grips = list.getByRole('slider');
+  const first = await grips.first().boundingBox();
+  const last = await grips.last().boundingBox();
+  if (!first || !last) throw new Error('Missing drag handles');
+  await page.mouse.move(first.x + 16, first.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(last.x + 16, last.y + 20, { steps: 5 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(list.getByRole('listitem')).toHaveText([/Alice/, /Bob/, /Cara/]);
+  await grips.first().dragTo(grips.last());
+  await expect(list.getByRole('listitem')).toHaveText([/Bob/, /Cara/, /Alice/]);
+});
+
+test('reorders teams without losing the pétanque starter or allowing shared players', async ({
+  page,
+}) => {
+  await seedPlayers(page, ['Alice', 'Bob', 'Chloé', 'David'], {
+    Bleus: ['Alice', 'Bob'],
+    Verts: ['Chloé', 'David'],
+    Rouges: ['Bob', 'Chloé'],
+  });
+  await page.goto('/games/');
+  await page.getByRole('link', { name: 'Jouer à la pétanque' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('switch', { name: 'Jouer en équipe' }).check();
+  await dialog.getByRole('button', { name: 'Choisir Bleus' }).click();
+  await expect(dialog.getByRole('button', { name: 'Choisir Rouges' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Choisir Verts' }).click();
+  const first = dialog.getByLabel('Premier lancer du cochonnet');
+  await first.selectOption({ label: 'Bleus' });
+  await dialog
+    .getByRole('slider', { name: 'Position de Bleus' })
+    .dragTo(dialog.getByRole('slider', { name: 'Position de Verts' }));
+  await expect(dialog.getByRole('listitem')).toHaveText([
+    /Verts.*Chloé.*David/,
+    /Bleus.*Alice.*Bob/,
+  ]);
+  await expect(first.locator('option:checked')).toHaveText('Bleus');
+  await dialog.getByRole('button', { name: 'Retirer Bleus' }).click();
+  await expect(first).toHaveValue('');
+  await expect(dialog.getByRole('button', { name: 'Choisir Bleus' })).toBeEnabled();
+});
+
 test('saves, reapplies and deletes an offline preset with ordered participants', async ({
   page,
   context,
@@ -60,9 +137,13 @@ test('saves, reapplies and deletes an offline preset with ordered participants',
   await dialog.getByLabel('Format des sets', { exact: true }).selectOption('bestOf');
   await dialog.getByLabel('Nombre maximal de sets', { exact: true }).selectOption({ label: '5' });
   await dialog.getByLabel('Nombre de legs à gagner par set', { exact: true }).fill('2');
-  await dialog.getByRole('button', { name: 'Monter Bob', exact: true }).click();
+  const grip = (name: string) => dialog.getByRole('slider', { name: 'Position de ' + name });
+  await grip('Bob').dragTo(grip('Alice'));
+  await expect(
+    dialog.getByLabel('Premier lanceur du premier leg').locator('option:checked'),
+  ).toHaveText('Bob');
   await expect(dialog.locator('.participant-order li')).toHaveText([/Bob/, /Alice/]);
-  await dialog.getByText('Configurations favorites', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Enregistrer la configuration', exact: true }).click();
   await dialog.getByLabel('Nom de la configuration', { exact: true }).fill('Soirée 601');
   await dialog.getByRole('button', { name: 'Enregistrer la configuration', exact: true }).click();
   await expect(dialog.getByText('Configuration enregistrée.', { exact: true })).toBeVisible();
@@ -333,7 +414,7 @@ test('restores expansion switches and Rascal scoring from a saved Skull King set
   await expect(dialog.getByRole('switch', { name: 'Cartes Butin', exact: true })).not.toBeChecked();
   for (const name of ['Alice', 'Bob', 'Cara'])
     await dialog.getByRole('checkbox', { name: `Sélectionner ${name}`, exact: true }).check();
-  await dialog.getByText('Configurations favorites', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Enregistrer la configuration', exact: true }).click();
   await dialog.getByLabel('Nom de la configuration', { exact: true }).fill('Rascal sans butin');
   await dialog.getByRole('button', { name: 'Enregistrer la configuration', exact: true }).click();
   await expect(dialog.getByText('Configuration enregistrée.', { exact: true })).toBeVisible();

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asset } from '$app/paths';
   import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import { messages, getLocale } from '#lib/i18n/index';
@@ -57,6 +58,9 @@
       rel="noopener noreferrer external"
       referrerpolicy="no-referrer"><Icon name="globe" />{messages.about.github}</a
     >
+    <a class="button secondary" href={asset('privacy.html')} data-sveltekit-reload
+      ><Icon name="globe" />{messages.backup.privacyPolicy}</a
+    >
   </div>
   <div class="about-section">
     <h3>{messages.about.technologies}</h3>
@@ -66,38 +70,41 @@
         </li>{/each}
     </ul>
   </div>
-  <div class="about-section">
-    <h3>{messages.about.releases}</h3>
-    <p class="field-hint">{messages.about.checkHint}</p>
-    <div class="about-actions">
-      <button class="button secondary" disabled={checking} onclick={check}
-        ><Icon name="replay" />{checking ? messages.about.checking : messages.about.check}</button
-      >
-    </div>
-    <div class="release-result" aria-live="polite" aria-atomic="true">
-      {#if result}
-        {#if result.status === 'none'}<p>{messages.about.noRelease}</p>{:else}
-          <p class:available={result.status === 'available'}>
-            {messages.about.results[result.status](result.release.tag)}
-          </p>
-          <p class="field-hint">
-            {messages.about.published(dateFormat.format(new Date(result.release.publishedAt)))}
-          </p>
-          <a
-            class="button secondary"
-            href={result.release.url}
-            target="_blank"
-            rel="noopener noreferrer external"
-            referrerpolicy="no-referrer"><Icon name="arrow-right" />{messages.about.viewRelease}</a
-          >
+  {#if import.meta.env.MODE !== 'mobile'}
+    <div class="about-section">
+      <h3>{messages.about.releases}</h3>
+      <p class="field-hint">{messages.about.checkHint}</p>
+      <div class="about-actions">
+        <button class="button secondary" disabled={checking} onclick={check}
+          ><Icon name="replay" />{checking ? messages.about.checking : messages.about.check}</button
+        >
+      </div>
+      <div class="release-result" aria-live="polite" aria-atomic="true">
+        {#if result}
+          {#if result.status === 'none'}<p>{messages.about.noRelease}</p>{:else}
+            <p class:available={result.status === 'available'}>
+              {messages.about.results[result.status](result.release.tag)}
+            </p>
+            <p class="field-hint">
+              {messages.about.published(dateFormat.format(new Date(result.release.publishedAt)))}
+            </p>
+            <a
+              class="button secondary"
+              href={result.release.url}
+              target="_blank"
+              rel="noopener noreferrer external"
+              referrerpolicy="no-referrer"
+              ><Icon name="arrow-right" />{messages.about.viewRelease}</a
+            >
+          {/if}
+          {#if checkedAt}<p class="field-hint">
+              {messages.about.checked(dateFormat.format(checkedAt))}
+            </p>{/if}
         {/if}
-        {#if checkedAt}<p class="field-hint">
-            {messages.about.checked(dateFormat.format(checkedAt))}
-          </p>{/if}
-      {/if}
+      </div>
+      {#if error}<p class="error" role="alert">{messages.about.errors[error]}</p>{/if}
     </div>
-    {#if error}<p class="error" role="alert">{messages.about.errors[error]}</p>{/if}
-  </div>
+  {/if}
 </section>
 
 <style>

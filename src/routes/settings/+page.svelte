@@ -67,13 +67,15 @@
     />
   </section>
   {#if database && !loading}<BackupSettings {database} bind:busy={transferBusy} />{/if}
-  <section class="panel settings-panel">
-    <h2>{messages.settings.installTitle}</h2>
-    <p>{messages.settings.install}</p>
-    <p>{messages.settings.installDetail}</p>
-    <p>{messages.settings.updates}</p>
-  </section>
-  <PwaUpdateSettings {database} {transferBusy} />
+  {#if import.meta.env.MODE !== 'mobile'}
+    <section class="panel settings-panel">
+      <h2>{messages.settings.installTitle}</h2>
+      <p>{messages.settings.install}</p>
+      <p>{messages.settings.installDetail}</p>
+      <p>{messages.settings.updates}</p>
+    </section>
+    <PwaUpdateSettings {database} {transferBusy} />
+  {/if}
   <AboutSettings />
 </fieldset>
 

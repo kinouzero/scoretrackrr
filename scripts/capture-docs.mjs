@@ -164,11 +164,12 @@ try {
   const setup = page.getByRole('dialog');
   for (const name of ['Alice · Démo', 'Lucas · Démo', 'Emma · Démo', 'Hugo · Démo'])
     await setup.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
-  await page.setViewportSize({ width: 390, height: 1000 });
+  await page.setViewportSize({ width: 390, height: 1450 });
   await capture('match-setup-mobile', 'dialog[open]');
-  await setup.getByText(label('play.presets'), { exact: true }).click();
+  await setup.getByRole('button', { name: label('play.savePreset'), exact: true }).click();
   await setup.getByLabel(label('play.presetName'), { exact: true }).fill('Weekend Yams');
   await setup.getByRole('button', { name: label('play.savePreset'), exact: true }).click();
+  await setup.getByText(label('play.presets'), { exact: true }).click();
   await capture('favorite-setup-mobile', '.setup-presets');
   await setup.getByText(label('play.presets'), { exact: true }).click();
   await setup.getByRole('button', { name: label('petanque.createDraft'), exact: true }).click();

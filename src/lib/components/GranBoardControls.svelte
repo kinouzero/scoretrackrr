@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { messages } from '#lib/i18n/index';
   import { bluetooth, bluetoothConnector } from '#lib/application/granboard/bluetooth';
+  import { nativeConnector } from '#lib/application/granboard/native';
   import { connectRelay, relayStatus } from '#lib/application/granboard/relay';
   import type { BoardHit } from '#lib/application/granboard/protocol';
   import { granBoard } from '../application/granboard/session.svelte';
@@ -34,6 +35,11 @@
   let secureContext = $state<boolean>();
   const connectionState = $derived(granBoard.matchId === matchId ? granBoard.status : undefined);
 
+  function connectDirect() {
+    const connector = import.meta.env.MODE === 'mobile' ? nativeConnector() : bluetoothConnector();
+    granBoard.start(matchId, connector, 60000);
+  }
+
   function disconnect() {
     granBoard.stop(matchId);
   }
@@ -64,8 +70,10 @@
 
   onMount(() => {
     const detach = granBoard.listen(matchId, onhit, onnext);
-    secureContext = window.isSecureContext;
-    direct = secureContext && typeof bluetooth()?.requestDevice === 'function';
+    secureContext = import.meta.env.MODE === 'mobile' || window.isSecureContext;
+    direct =
+      import.meta.env.MODE === 'mobile' ||
+      (secureContext && typeof bluetooth()?.requestDevice === 'function');
     return () => {
       relayProbe?.abort();
       detach();
@@ -113,11 +121,7 @@
           {messages.granboard.failed}
         </p>{/if}
       {#if direct}
-        <button
-          type="button"
-          class="button"
-          onclick={() => granBoard.start(matchId, bluetoothConnector(), 60000)}
-        >
+        <button type="button" class="button" onclick={connectDirect}>
           <Icon name="bluetooth" />{messages.granboard.bluetooth}
         </button>
       {:else}

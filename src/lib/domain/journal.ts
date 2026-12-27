@@ -6,7 +6,7 @@ import type {
   MatchStatus,
   ScoreEventRecord,
 } from './records';
-import { createGame } from './games/engine';
+import { createGame, matchEngineConfig } from './games/engine';
 import type { EngineState, ScoreCommand } from './engine/types';
 import { copyBoundedJson, immutable, parseCommand } from './engine/validation';
 import { assertPetanqueMatch, validatePetanqueCommand } from './games/petanque';
@@ -181,12 +181,7 @@ function replay(
     throw new JournalError('invalid_journal');
   const players = match.playersSnapshot.map((player) => player.id);
   const teams = match.teamsSnapshot.map((team) => team.id);
-  const config = game.validateConfig(
-    match.settingsSnapshot.engineConfig ?? {
-      mode: match.mode,
-      ownerIds: match.mode === 'teams' ? teams : players,
-    },
-  );
+  const config = game.validateConfig(matchEngineConfig(match));
   const corkWinner = match.settingsSnapshot.dartsCorkWinnerId;
   if (corkWinner !== undefined) {
     const series = match.settingsSnapshot.dartsMatch;

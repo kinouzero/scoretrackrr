@@ -24,6 +24,11 @@
       const text = await new BackupRepository(database).export(new Date().toISOString(), {
         includePhotos,
       });
+      if (import.meta.env.MODE === 'mobile') {
+        const { shareBackup } = await import('#lib/application/mobile-backup');
+        await shareBackup(text);
+        return;
+      }
       if (url) URL.revokeObjectURL(url);
       url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
       const link = document.createElement('a');

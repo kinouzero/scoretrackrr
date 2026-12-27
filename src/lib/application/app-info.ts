@@ -9,5 +9,5 @@ export const technologies = [
   'dexie',
   'vite',
   'icu',
-  'pwa',
+  import.meta.env.MODE === 'mobile' ? 'capacitor' : 'pwa',
 ] as const;

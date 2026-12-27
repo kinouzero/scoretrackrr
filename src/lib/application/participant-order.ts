@@ -1,8 +1,16 @@
-export function moveParticipant<T>(items: readonly T[], index: number, direction: -1 | 1): T[] {
+export function moveParticipant<T>(items: readonly T[], index: number, offset: number): T[] {
   const next = [...items];
-  const target = index + direction;
-  if (index < 0 || index >= next.length || target < 0 || target >= next.length) return next;
-  [next[index], next[target]] = [next[target]!, next[index]!];
+  const target = index + offset;
+  if (
+    !Number.isInteger(index) ||
+    !Number.isInteger(offset) ||
+    index < 0 ||
+    index >= next.length ||
+    target < 0 ||
+    target >= next.length
+  )
+    return next;
+  next.splice(target, 0, next.splice(index, 1)[0]!);
   return next;
 }
 export function shuffleParticipants<T>(items: readonly T[], random = Math.random): T[] {

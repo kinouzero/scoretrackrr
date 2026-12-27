@@ -9,6 +9,10 @@ export default ts.config(
     ignores: [
       '.svelte-kit/**',
       'build/**',
+      'build-ios/**',
+      'dist/**',
+      'ios/**',
+      'android/**',
       'coverage/**',
       'node_modules/**',
       'test-results/**',

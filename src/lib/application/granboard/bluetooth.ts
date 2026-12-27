@@ -1,5 +1,5 @@
 import type { BoardConnector, BoardReceiver } from './connection';
-import { notifyUuid, serviceUuid } from './protocol';
+import { lightUuid, notifyUuid, serviceUuid } from './protocol';
 
 interface Characteristic extends EventTarget {
   uuid: string;
@@ -67,9 +67,7 @@ async function connectBluetooth(device: Device, signal: AbortSignal, receiver: B
   );
   await characteristic.startNotifications();
   signal.throwIfAborted();
-  const output = characteristics.find(
-    (item) => item.uuid === '442f1572-8a00-9a28-cbe1-e1d4212d53eb',
-  );
+  const output = characteristics.find((item) => item.uuid === lightUuid);
   const write = output?.properties.writeWithoutResponse
     ? output.writeValueWithoutResponse
     : output?.properties.write

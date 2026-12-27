@@ -181,13 +181,26 @@ test('chooses four individuals and finishes an 11-point free-play match with two
     page.getByRole('form').getByRole('button', { name: '3 points', exact: true }),
   ).toHaveCount(0);
   await expect(page.getByRole('radio', { name: 'Cochonnet mort', exact: true })).toHaveCount(0);
-  await record(page, 'Alice', 2);
+  const form = page.getByRole('form', { name: 'Enregistrer la mène' });
+  const preview = form.getByRole('complementary', { name: 'Avant validation' });
+  await form.getByRole('radio', { name: 'Points pour Emma' }).check();
+  await expect(preview).toContainText('Complétez une saisie valide');
+  await form.getByRole('button', { name: '1 point', exact: true }).click();
+  await expect(preview).toContainText(/Emma\s*0 → 1/);
+  await form.getByRole('radio', { name: 'Points pour Alice' }).check();
+  await expect(preview).toContainText(/Alice\s*0 → 1/);
+  await form.getByRole('button', { name: '2 points' }).click();
+  await expect(preview).toContainText(/Alice\s*0 → 2/);
+  await expect(scores).toContainText('Alice0');
+  await form.getByRole('button', { name: 'Enregistrer la mène' }).click();
+  await expect(scores).toContainText('Alice2');
+  await expect(preview).toContainText('Complétez une saisie valide');
   await record(page, 'Emma', 1);
   for (let i = 0; i < 5; i++) await record(page, 'Hugo', 2);
   // The last point hides the entry form, so commit it without the helper's reset assertion.
-  const form = page.getByRole('form', { name: 'Enregistrer la mène' });
   await form.getByRole('radio', { name: 'Points pour Hugo', exact: true }).check();
   await form.getByRole('button', { name: '1 point', exact: true }).click();
+  await expect(preview).toContainText(/Hugo\s*10 → 11/);
   await form.getByRole('button', { name: 'Enregistrer la mène', exact: true }).click();
   await expect(scores).toContainText('Victoire : Hugo');
   await page.reload();
@@ -253,6 +266,9 @@ test('enters a dead jack explicitly and preserves score input after quota failur
   await form.getByRole('radio', { name: 'Cochonnet mort', exact: true }).check();
   await form.getByLabel('Boules restantes pour Bleus').selectOption('0');
   await form.getByLabel('Boules restantes pour Rouges').selectOption('4');
+  const preview = form.getByRole('complementary', { name: 'Avant validation' });
+  await expect(preview).toContainText(/Rouges\s*0 → 4/);
+  await expect(scores).toContainText('Rouges0');
   await form.getByRole('button', { name: 'Enregistrer la mène', exact: true }).click();
   await expect(scores).toContainText('Rouges4');
   await expect(
@@ -267,6 +283,7 @@ test('enters a dead jack explicitly and preserves score input after quota failur
   });
   await form.getByRole('radio', { name: 'Points pour Bleus', exact: true }).check();
   await form.getByRole('button', { name: '3 points', exact: true }).click();
+  await expect(preview).toContainText(/Bleus\s*0 → 3/);
   await form.getByRole('button', { name: 'Enregistrer la mène', exact: true }).click();
   await expect(
     page.getByRole('alert').filter({ hasText: 'Le stockage de cet appareil est plein' }),

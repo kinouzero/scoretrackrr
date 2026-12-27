@@ -3,7 +3,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   build: { sourcemap: process.env.COVERAGE === '1' },
   plugins: [
     {
@@ -24,7 +24,8 @@ export default defineConfig({
     },
     tailwindcss(),
     sveltekit({
-      adapter: adapter(),
+      adapter: adapter(mode === 'mobile' ? { pages: 'dist/mobile', assets: 'dist/mobile' } : {}),
+      serviceWorker: { register: mode !== 'mobile' },
       csp: {
         mode: 'hash',
         directives: {
@@ -35,4 +36,4 @@ export default defineConfig({
       },
     }),
   ],
-});
+}));

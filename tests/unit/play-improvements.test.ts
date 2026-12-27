@@ -27,6 +27,10 @@ it('moves participants without mutating the source and guards boundaries', () =>
   const items = ['a', 'b', 'c'];
   expect(moveParticipant(items, 1, -1)).toEqual(['b', 'a', 'c']);
   expect(moveParticipant(items, 1, 1)).toEqual(['a', 'c', 'b']);
+  expect(moveParticipant(items, 0, 2)).toEqual(['b', 'c', 'a']);
+  expect(moveParticipant(items, 2, -2)).toEqual(['c', 'a', 'b']);
+  expect(moveParticipant(items, 0, 3)).toEqual(items);
+  expect(moveParticipant(items, 0, 0.5)).toEqual(items);
   expect(moveParticipant(items, 0, -1)).toEqual(items);
   expect(moveParticipant(items, -1, 1)).toEqual(items);
   expect(items).toEqual(['a', 'b', 'c']);

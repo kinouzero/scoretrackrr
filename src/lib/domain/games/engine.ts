@@ -1,5 +1,5 @@
 import { createScoreSheetGame, isScoreSheet } from './score-sheets';
-import type { GameVersionRecord } from '../records';
+import type { GameVersionRecord, MatchRecord } from '../records';
 import { createDeclarativeGame } from '../engine/declarative';
 import { createDartsMatchGame } from './darts-match';
 import { createTimesUpGame } from './times-up';
@@ -12,6 +12,18 @@ import { createX01Game } from './darts';
 import { createFarkleGame } from './farkle';
 import { createFour21Game } from './four21';
 import { createYamsGame } from './yams';
+
+export function matchEngineConfig(match: MatchRecord) {
+  // Pétanque stores the scoring sides in the roster snapshots.
+  return (
+    match.settingsSnapshot.engineConfig ?? {
+      mode: match.mode,
+      ownerIds: (match.mode === 'teams' ? match.teamsSnapshot : match.playersSnapshot).map(
+        ({ id }) => id,
+      ),
+    }
+  );
+}
 
 // Only trusted built-in modules are dispatched here; definitions cannot load external code.
 export function createGame(version: GameVersionRecord, dartsMatch?: unknown) {

@@ -1,0 +1,6 @@
+{
+  "appId": "app.scoretrackrr.mobile",
+  "appName": "Scoretrackrr",
+  "webDir": "dist/mobile",
+  "ios": { "contentInset": "never" }
+}

@@ -29,6 +29,15 @@
   "backup.exported": {
     "defaultMessage": "Export JSON lancé."
   },
+  "backup.recoveryError": {
+    "defaultMessage": "Impossible d’ouvrir les données locales. La copie de secours est conservée. Déverrouillez votre appareil et réessayez."
+  },
+  "backup.copyError": {
+    "defaultMessage": "La copie de secours n’a pas pu être actualisée. Exportez vos données dans les réglages et vérifiez l’espace disponible."
+  },
+  "backup.privacyPolicy": {
+    "defaultMessage": "Politique de confidentialité"
+  },
   "backup.exportError": {
     "defaultMessage": "Impossible d’exporter vos données. Réessayez."
   },
@@ -3483,6 +3492,9 @@
   "about.stack.icu": {
     "defaultMessage": "IntlMessageFormat · ICU"
   },
+  "about.stack.capacitor": {
+    "defaultMessage": "Capacitor · Bluetooth LE"
+  },
   "about.stack.pwa": {
     "defaultMessage": "PWA · Service Worker"
   },
@@ -3595,16 +3607,13 @@
     "defaultMessage": "Ordre de jeu"
   },
   "play.orderHint": {
-    "defaultMessage": "Cet ordre définit les tours. Le cork et les règles de départ restent prioritaires."
+    "defaultMessage": "Faites glisser les poignées pour changer l’ordre de jeu."
   },
-  "play.moveUp": {
-    "defaultMessage": "Monter {name}"
-  },
-  "play.moveDown": {
-    "defaultMessage": "Descendre {name}"
+  "play.position": {
+    "defaultMessage": "Position de {name}"
   },
   "play.shuffle": {
-    "defaultMessage": "Tirer l’ordre au sort"
+    "defaultMessage": "Mélanger"
   },
   "play.presets": {
     "defaultMessage": "Configurations favorites"

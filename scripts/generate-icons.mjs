@@ -66,6 +66,24 @@ try {
   }
   await save('apple-touch-icon.png', await render(apple, 180));
 
+  const mobileIcon = (file, png) => writeFile(new URL('../' + file, import.meta.url), png);
+  const assets = 'ios/App/App/Assets.xcassets';
+  await mobileIcon(assets + '/AppIcon.appiconset/AppIcon-512@2x.png', await render(apple, 1024));
+  await mobileIcon(assets + '/Splash.imageset/splash.png', await render(rounded, 360));
+  const resources = 'android/app/src/main/res';
+  for (const [density, size] of Object.entries({
+    mdpi: 108,
+    hdpi: 162,
+    xhdpi: 216,
+    xxhdpi: 324,
+    xxxhdpi: 432,
+  })) {
+    await mobileIcon(
+      resources + '/mipmap-' + density + '/ic_launcher_foreground.png',
+      await render(maskable, size),
+    );
+  }
+
   const images = [];
   for (const size of [16, 24, 32, 48, 64, 128, 256]) {
     const png = await render(rounded, size);

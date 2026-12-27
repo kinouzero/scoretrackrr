@@ -1,10 +1,10 @@
-import { createGame } from '#lib/domain/games/engine';
+import { createGame, matchEngineConfig } from '#lib/domain/games/engine';
 import { validatePetanqueCommand } from '#lib/domain/games/petanque';
 import type { MatchRecord } from '#lib/domain/records';
 import type { EngineState, ScoreCommand } from '#lib/domain/engine/types';
 export function createScorePreview(match: MatchRecord) {
   const game = createGame(match.rulesSnapshot, match.settingsSnapshot.dartsMatch);
-  const config = game.validateConfig(match.settingsSnapshot.engineConfig);
+  const config = game.validateConfig(matchEngineConfig(match));
   return (state: EngineState, command: ScoreCommand) => {
     if (match.rulesSnapshot.gameId === 'petanque' && command.type === 'record')
       validatePetanqueCommand(match, command);

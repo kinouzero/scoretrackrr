@@ -8,6 +8,14 @@ Scoretrackrr keeps score for tabletop and outdoor games on one shared phone or t
 
 ![Scoretrackrr home screen](https://raw.githubusercontent.com/wiki/kinouzero/scoretrackrr/images/home-desktop.png)
 
+## iPhone and iPad
+
+You can [add the website to your Home Screen](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update). The native app includes the games and can connect directly to a GranBoard over Bluetooth.
+
+The website and the app have separate storage. To move your games, open **Settings** on the website, export a JSON backup, and save it in Files. Open **Settings** in the app and import that file.
+
+The mobile app keeps a private recovery copy on the device. It checks for missing local data before loading the game list and restores a valid copy if the database is empty. This also works offline. If you see a recovery warning, export your data and check available space. Always save a JSON backup outside the app before deleting it or changing devices. See the [privacy policy](static/privacy.html).
+
 ## Install the website
 
 First host Scoretrackrr at an HTTPS address your phone can reach. Download and extract the Compose bundle from the [latest GitHub release](https://github.com/kinouzero/scoretrackrr/releases/latest). In the extracted directory, run:
@@ -23,8 +31,8 @@ See [website installation](https://github.com/kinouzero/scoretrackrr/wiki/Hostin
 
 ## Start playing
 
-1. Open Scoretrackrr while connected to the internet and let it finish loading.
-2. Add it to your Home Screen if you want to use it like an app.
+1. Open Scoretrackrr. If you use the website, connect to the internet for the first visit.
+2. On the web, you can add Scoretrackrr to your Home Screen.
 3. Add your players, open **Games** and choose **Play**.
 4. Choose the settings and participants, then create and start the match.
 

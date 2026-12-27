@@ -37,6 +37,10 @@ test('shows app metadata offline without automatically requesting GitHub', async
   await about.getByRole('button', { name: 'Vérifier les mises à jour' }).click();
   await expect(about.getByRole('alert')).toBeVisible();
   expect(requests).toBe(0);
+  await about.getByRole('link', { name: 'Politique de confidentialité' }).click();
+  await expect(page.getByRole('heading', { name: 'Politique de confidentialité' })).toBeVisible();
+  await page.getByRole('link', { name: '← Réglages', exact: true }).click();
+  await expect(about).toBeVisible();
 });
 test.describe('mocked public GitHub API', () => {
   test.use({ serviceWorkers: 'block' });
@@ -87,6 +91,12 @@ test.describe('mocked public GitHub API', () => {
     invalid = true;
     await check.click();
     await expect(about.getByRole('alert')).toBeVisible();
-    await expect(about.getByRole('link')).toHaveCount(1);
+    await expect(about.getByRole('link')).toHaveCount(2);
+    await expect(about.locator('a[href^="https:"]')).toHaveCount(1);
+    await expect(about.locator('a[href^="https:"]')).toHaveAttribute(
+      'href',
+      'https://github.com/kinouzero/scoretrackrr',
+    );
+    await expect(about.getByRole('link', { name: 'Voir la release' })).toHaveCount(0);
   });
 });

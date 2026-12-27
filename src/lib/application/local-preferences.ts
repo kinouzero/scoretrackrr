@@ -18,11 +18,17 @@ export function readPreference<T>(
     return;
   }
 }
+function preferenceChanged(key: string) {
+  if (import.meta.env.MODE === 'mobile' && !key.startsWith('scoretrackrr.entry.'))
+    window.dispatchEvent(new Event('scoretrackrr:preference'));
+}
+
 export function writePreference(key: string, value: unknown, storage?: PreferenceStorage): boolean {
   try {
     const raw = JSON.stringify(value);
     if (raw.length > 100_000) return false;
     (storage ?? localStorage).setItem(key, raw);
+    if (!storage) preferenceChanged(key);
     return true;
   } catch {
     return false;
@@ -31,6 +37,7 @@ export function writePreference(key: string, value: unknown, storage?: Preferenc
 export function removePreference(key: string, storage?: PreferenceStorage) {
   try {
     (storage ?? localStorage).removeItem(key);
+    if (!storage) preferenceChanged(key);
   } catch {
     /* Gameplay remains available without optional storage. */
   }

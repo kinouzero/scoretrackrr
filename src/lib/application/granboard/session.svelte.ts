@@ -81,7 +81,7 @@ class GranBoardSession {
     let hasConnected = false;
     const connectAttempt = () => {
       const attempt = new AbortController();
-      const signal = AbortSignal.any([connection.signal, attempt.signal]);
+      const signal = attempt.signal;
       let retry: ReturnType<typeof setTimeout> | undefined;
       const cleanup = () => {
         clearTimeout(timeout);

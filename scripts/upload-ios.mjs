@@ -13,14 +13,12 @@ import { appId } from './apple-build.mjs';
  */
 export function uploadIos(env, run = execFileSync, phase = 'ci-upload') {
   if (phase !== 'ci-upload') throw new Error('Invalid iOS release phase. Expected ci-upload.');
-  const stable = `refs/tags/v${pkg.version}`;
   if (
     env.GITHUB_EVENT_NAME !== 'push' ||
-    (env.GITHUB_REF !== stable &&
-      env.GITHUB_REF !== `${stable}-testflight.${env.MOBILE_BUILD_NUMBER}`) ||
+    env.GITHUB_REF !== `refs/tags/v${pkg.version}` ||
     !/^\d+\.\d+\.\d+$/.test(pkg.version)
   ) {
-    throw new Error('iOS upload requires a matching release tag or numbered TestFlight tag.');
+    throw new Error('iOS upload requires a pushed stable tag matching package.json.');
   }
   if (!/^[A-Z0-9]{10}$/.test(env.APPLE_TEAM_ID ?? '')) {
     throw new Error('Set APPLE_TEAM_ID to the 10-character Apple Developer team ID.');

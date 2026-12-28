@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { submitReview } from '../../scripts/submit-ios.mts';
+import { publishProcessedBuild, submitReview } from '../../scripts/submit-ios.mts';
 import { appId } from '../../scripts/apple-build.mjs';
 import notes from '../../ios/AppStore/whats-new.json' with { type: 'json' };
 
@@ -172,6 +172,25 @@ it('recognizes the same build if Apple accepted a previous submission before a t
   const { api, submit } = fixture([valid], [appVersion('IN_REVIEW')], valid);
   expect(await submit()).toBe('Already submitted');
   expect(api.mock.calls.every(([method]) => method === 'GET')).toBe(true);
+});
+
+it.each(['WAITING_FOR_REVIEW', 'IN_REVIEW'])(
+  'keeps the previous review intact for a new TestFlight build during %s',
+  async (state) => {
+    const { api, wait } = fixture([valid], [appVersion(state, version, 'build-3')], {
+      id: 'build-3',
+    });
+    const outcome = await publishProcessedBuild(api, version, '4', wait);
+    expect(outcome).toMatch(/^::warning::Another build is in App Review/);
+    expect(api.mock.calls.every(([method]) => method === 'GET')).toBe(true);
+  },
+);
+
+it('still rejects an ambiguous submission instead of reporting TestFlight success', async () => {
+  const { api, wait } = fixture([valid], [appVersion('PREPARE_FOR_SUBMISSION')], [waiting]);
+  await expect(publishProcessedBuild(api, version, '4', wait)).rejects.toThrow(
+    /pending iOS submission/,
+  );
 });
 
 it.each([

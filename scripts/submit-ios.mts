@@ -18,6 +18,7 @@ type Version = {
 };
 const app = { data: { type: 'apps', id: appId } };
 const platform = 'IOS';
+class ReviewInProgress extends Error {}
 
 async function processedBuild(
   api: Api,
@@ -154,10 +155,15 @@ export async function submitReview(
         'PENDING_DEVELOPER_RELEASE',
         'PROCESSING_FOR_DISTRIBUTION',
         'READY_FOR_DISTRIBUTION',
-      ].includes(state) &&
-      (await selectedBuild(current.id)) === buildId
-    )
-      return 'Already submitted';
+      ].includes(state)
+    ) {
+      const selected = await selectedBuild(current.id);
+      if (selected === buildId) return 'Already submitted';
+      if (selected && (state === 'WAITING_FOR_REVIEW' || state === 'IN_REVIEW'))
+        throw new ReviewInProgress(
+          'Another build is in App Review. The new build is available for testing only.',
+        );
+    }
     throw new Error(
       `Version ${version} cannot be edited. Check its review status or publish a new version. Existing reviews are never withdrawn.`,
     );
@@ -238,6 +244,17 @@ export async function submitReview(
   return 'Submitted to App Review';
 }
 
+// A processed build can be tested while a previous build is still in review.
+// Keep all other review failures fatal, including ambiguous drafts.
+export async function publishProcessedBuild(...args: Parameters<typeof submitReview>) {
+  try {
+    return await submitReview(...args);
+  } catch (error) {
+    if (!(error instanceof ReviewInProgress)) throw error;
+    return '::warning::' + error.message;
+  }
+}
+
 if (import.meta.main) {
   if (
     process.env.GITHUB_EVENT_NAME !== 'push' ||
@@ -245,7 +262,7 @@ if (import.meta.main) {
   )
     throw new Error('App Review requires a pushed version tag matching package.json.');
   const number = process.env.MOBILE_BUILD_NUMBER ?? '';
-  const result = await submitReview(
+  const result = await publishProcessedBuild(
     appStoreClient(appleCredentials()),
     pkg.version,
     number,

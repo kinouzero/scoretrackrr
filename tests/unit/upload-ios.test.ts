@@ -56,15 +56,6 @@ it('gives ci-upload a private, short-lived key file and no other CI secrets', ()
   expect(existsSync(dirname(keyPath))).toBe(false);
 });
 
-it('uploads a TestFlight tag only with the exact requested build', () => {
-  const run = vi.fn();
-  const tagged = { ...release, GITHUB_REF: release.GITHUB_REF + '-testflight.123' };
-  expect(() => uploadIos({ ...tagged, MOBILE_BUILD_NUMBER: '124' }, run)).toThrow(/tag/);
-  expect(run).not.toHaveBeenCalled();
-  uploadIos(tagged, run);
-  expect(run).toHaveBeenCalledOnce();
-});
-
 it.each(['ci-sign', 'upload', ''])(
   'rejects the release phase "%s" before using credentials',
   (phase) => {

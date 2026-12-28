@@ -52,12 +52,6 @@ gh secret set ASC_PRIVATE_KEY --repo kinouzero/scoretrackrr --env testflight < /
 
 Renew the certificate and profile before they expire. When replacing the certificate, regenerate the profile with the new certificate and update all three signing secrets before the next release. Regenerate the profile whenever the app's capabilities change.
 
-## Send a build to TestFlight only
-
-Push a new annotated tag on a verified `master` commit using the form `v<version>-testflight.<build>`. For example, use `v0.2.0-testflight.6` when `package.json` contains `0.2.0` and Apple’s next available build number is 6. The pipeline checks the exact build number again before signing and uploading. It stops if the number is already taken. Never move a published tag.
-
-The same quality checks, iOS archive, signature and upload steps run. The job leaves the GitHub release, container images and App Review submission unchanged. Check TestFlight for processing and internal testing availability. A subsequent stable release uses the next available Apple build number for its version.
-
 ## Publish from a release tag
 
 1. Prepare the listing and review information above. Update the version and the French and English release notes in [whats-new.json](whats-new.json) alongside `package.json`. Check the text before tagging.
@@ -66,6 +60,8 @@ The same quality checks, iOS archive, signature and upload steps run. The job le
 4. Before [uploading with altool](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/), CI rechecks the remote tag, `master` history and available build number. It unpacks the IPA and verifies its signature, team, bundle ID, version, build number, iCloud entitlements and export declaration. TestFlight group membership stays unchanged.
 5. The iOS app includes the owner's [export compliance declaration](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption) in `ios/App/App/Info.plist`. The Boolean `ITSAppUsesNonExemptEncryption` is set to `false` for the current app and its libraries. If Apple returns `null` after processing, CI [applies the verified declaration](https://developer.apple.com/documentation/appstoreconnectapi/buildupdaterequest/data-data.dictionary/attributes-data.dictionary) once to that exact build. It polls every 30 seconds for up to about 40 minutes and stops if Apple reports a conflicting answer. Reassess this declaration whenever encryption use changes, including in dependencies. Update the plist, IPA verification and review automation together.
 6. The job creates the iOS version if necessary and fills missing **What's New** fields for updates. It enables [automatic release after approval](https://developer.apple.com/documentation/appstoreconnectapi/appstoreversionupdaterequest/data-data.dictionary/attributes-data.dictionary) for new versions and editable drafts. It preserves any scheduled release or earliest release date. Before submitting, CI checks that only this version and build are selected. Check the [review status](https://appstoreconnect.apple.com/apps/6852797924/distribution) after the job finishes.
+
+If another build of this version is already waiting for review or in review, the job reports a warning and leaves that submission intact. The new build stays in TestFlight. To submit it later, resolve the earlier review in App Store Connect and rerun only the review job.
 
 ### Recover a failed run
 

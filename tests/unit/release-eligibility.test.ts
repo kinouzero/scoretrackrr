@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -15,9 +15,8 @@ const git = (...args: string[]) =>
   }).trim();
 const run = (
   overrides: Partial<Record<'GITHUB_EVENT_NAME' | 'GITHUB_REF' | 'GITHUB_SHA', string>> = {},
-  apple = false,
 ) =>
-  spawnSync(process.execPath, apple ? [script, '--allow-testflight'] : [script], {
+  spawnSync(process.execPath, [script], {
     cwd,
     encoding: 'utf8',
     env: {
@@ -25,7 +24,6 @@ const run = (
       GITHUB_EVENT_NAME: 'push',
       GITHUB_REF: 'refs/tags/v1.2.3',
       GITHUB_SHA: commit,
-      GITHUB_OUTPUT: join(cwd, 'outputs'),
       ...overrides,
     },
   });
@@ -49,30 +47,6 @@ it('accepts a matching lightweight version tag on master', () => {
   const result = run();
   expect(result.status).toBe(0);
   expect(result.stdout).toContain('Eligible release v1.2.3');
-});
-
-it('routes only the matching numbered tag to TestFlight and rejects it for stable releases', () => {
-  const tag = 'v1.2.3-testflight.6';
-  git('tag', '-a', tag, '-m', 'TestFlight build');
-  const event = { GITHUB_REF: 'refs/tags/' + tag };
-  expect(run(event).status).toBe(1);
-  expect(run(event, true).status).toBe(0);
-  expect(readFileSync(join(cwd, 'outputs'), 'utf8')).toBe('publish=false\ntestflight_build=6\n');
-});
-
-it('keeps stable releases on the full publication path', () => {
-  expect(run({}, true).status).toBe(0);
-  expect(readFileSync(join(cwd, 'outputs'), 'utf8')).toBe('publish=true\ntestflight_build=\n');
-});
-
-it.each([
-  'v1.2.3-testflight.06',
-  'v1.2.3-testflight.0',
-  'v1.2.4-testflight.6',
-  'v1.2.3-testflight.6-rc',
-])('rejects invalid TestFlight tag %s', (tag) => {
-  git('tag', tag);
-  expect(run({ GITHUB_REF: 'refs/tags/' + tag }, true).status).toBe(1);
 });
 
 it('peels annotated tags to the checked-out commit', () => {

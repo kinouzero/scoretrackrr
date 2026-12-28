@@ -34,17 +34,16 @@ def check_archive(root, env, archive):
     version = json.loads((root / "package.json").read_text())["version"]
     bundle = json.loads((root / "capacitor.config.json").read_text())["appId"]
     build = required(env, "MOBILE_BUILD_NUMBER")
-    stable = f"refs/tags/v{version}"
     if (
         env.get("GITHUB_EVENT_NAME") != "push"
-        or env.get("GITHUB_REF") not in (stable, f"{stable}-testflight.{build}")
+        or env.get("GITHUB_REF") != f"refs/tags/v{version}"
         or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
-        or not re.fullmatch(r"[1-9][0-9]*", build)
     ):
-        raise RuntimeError("Signing requires a pushed release or TestFlight tag matching the version and build.")
+        raise RuntimeError("Signing requires a pushed stable tag matching package.json.")
     info = plistlib.loads((archive / "Products/Applications/App.app/Info.plist").read_bytes())
     if (
-        info.get("CFBundleVersion") != build
+        not re.fullmatch(r"[1-9][0-9]*", build)
+        or info.get("CFBundleVersion") != build
         or info.get("CFBundleIdentifier") != bundle
         or info.get("CFBundleShortVersionString") != version
         or info.get("ITSAppUsesNonExemptEncryption") is not False

@@ -41,6 +41,14 @@ it.each([
   },
 );
 
+it('aborts when another upload took the planned number during signing', async () => {
+  const { api } = fixture(
+    builds(['3']),
+    Response.json({ data: [{ attributes: { cfBundleVersion: '4' } }] }),
+  );
+  await expect(nextBuildNumber(api, '1.2.3', '4')).rejects.toThrow(/build number changed/);
+});
+
 it('keeps the original app, iOS and version filters and only forwards the pagination cursor', async () => {
   const { api, request } = fixture(
     builds(['2'], 'https://other.invalid/path?cursor=a%2Bb&filter[app]=other'),

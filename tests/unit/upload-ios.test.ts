@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import pkg from '../../package.json' with { type: 'json' };
@@ -20,30 +20,49 @@ const release = {
   ASC_KEY_PATH: '/untrusted/key.p8',
 };
 
-it('gives the upload script a private, short-lived key file and no CI secrets', () => {
-  let keyPath = '';
-  uploadIos(release, (command, args, { cwd, env }) => {
-    expect([command, ...args]).toEqual(['bash', 'scripts/build-ios.sh', 'upload']);
-    expect(cwd).toBe(resolve('.'));
-    expect(env).toMatchObject({
-      PATH: release.PATH,
-      DEVELOPER_DIR: release.DEVELOPER_DIR,
-      APPLE_TEAM_ID: release.APPLE_TEAM_ID,
-      ASC_KEY_ID: release.ASC_KEY_ID,
-      ASC_ISSUER_ID: release.ASC_ISSUER_ID,
-      MOBILE_BUILD_NUMBER: release.MOBILE_BUILD_NUMBER,
-    });
-    expect(env).not.toHaveProperty('ASC_PRIVATE_KEY');
-    expect(env).not.toHaveProperty('GITHUB_TOKEN');
-    keyPath = env.ASC_KEY_PATH ?? '';
-    expect(keyPath).not.toBe(release.ASC_KEY_PATH);
-    expect(keyPath).toMatch(/\.p8$/);
-    expect(statSync(dirname(keyPath)).mode & 0o777).toBe(0o700);
-    expect(statSync(keyPath).mode & 0o777).toBe(0o600);
-    expect(readFileSync(keyPath, 'utf8')).toBe(release.ASC_PRIVATE_KEY.trim());
-  });
-  expect(keyPath).not.toBe('');
-  expect(existsSync(dirname(keyPath))).toBe(false);
+it.each(['ci-sign', 'ci-upload'])(
+  'gives %s a private, short-lived key file and no CI secrets',
+  (phase) => {
+    let keyPath = '';
+    uploadIos(
+      release,
+      (command, args, { cwd, env, stdio }) => {
+        expect([command, ...args]).toEqual(['bash', 'scripts/build-ios.sh', phase]);
+        expect(stdio[0]).toBe('ignore');
+        expect(cwd).toBe(resolve('.'));
+        expect(env).toMatchObject({
+          PATH: release.PATH,
+          DEVELOPER_DIR: release.DEVELOPER_DIR,
+          APPLE_TEAM_ID: release.APPLE_TEAM_ID,
+          ASC_KEY_ID: release.ASC_KEY_ID,
+          ASC_ISSUER_ID: release.ASC_ISSUER_ID,
+          MOBILE_BUILD_NUMBER: release.MOBILE_BUILD_NUMBER,
+        });
+        expect(env).not.toHaveProperty('ASC_PRIVATE_KEY');
+        expect(env).not.toHaveProperty('GITHUB_TOKEN');
+        keyPath = env.ASC_KEY_PATH ?? '';
+        expect(keyPath).not.toBe(release.ASC_KEY_PATH);
+        expect(keyPath).toMatch(/\.p8$/);
+        expect(statSync(dirname(keyPath)).mode & 0o777).toBe(0o700);
+        const fd = openSync(keyPath, 'r');
+        try {
+          expect(fstatSync(fd).mode & 0o777).toBe(0o600);
+          expect(readFileSync(fd, 'utf8')).toBe(release.ASC_PRIVATE_KEY.trim());
+        } finally {
+          closeSync(fd);
+        }
+      },
+      phase,
+    );
+    expect(keyPath).not.toBe('');
+    expect(existsSync(dirname(keyPath))).toBe(false);
+  },
+);
+
+it('rejects attempts to sign and upload in a single unverified step', () => {
+  const run = vi.fn();
+  expect(() => uploadIos(release, run, 'upload')).toThrow(/phase/);
+  expect(run).not.toHaveBeenCalled();
 });
 
 it('removes the key and its directory even when the upload fails', () => {

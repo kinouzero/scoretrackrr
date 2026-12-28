@@ -56,7 +56,8 @@ for (const entry of scripts.values()) {
   const pathname = new URL(entry.url).pathname;
   let map;
   try {
-    map = JSON.parse(await readFile(resolve(`.svelte-kit/output/client${pathname}.map`), 'utf8'));
+    // Use the web assets Playwright actually loaded. A mobile build reuses SvelteKit's output directory.
+    map = JSON.parse(await readFile(resolve(`build${pathname}.map`), 'utf8'));
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     // Bundler-only helpers have no product source map. Product files remain in the all-source denominator.

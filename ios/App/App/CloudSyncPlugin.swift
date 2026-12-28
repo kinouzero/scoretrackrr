@@ -1,8 +1,8 @@
 import Capacitor
 import Foundation
 
-// Each installation only writes its own snapshot. iCloud can deliver other devices' changes
-// later without overwriting an offline edit or requiring a network connection to keep score.
+// Only an explicit upload replaces the shared library. Older app versions write
+// UUID-named files and cannot overwrite a manually selected copy.
 @objc(CloudSyncPlugin)
 final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "CloudSyncPlugin"
@@ -15,6 +15,7 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
     private let files = FileManager.default
     private let limit = 24 * 1024 * 1024
     private let container = "iCloud.app.scoretrackrr.mobile"
+    private let library = "Library.json"
     private enum Failure: Error { case unavailable, pending, invalid }
 
     private var settings: URL {
@@ -24,7 +25,6 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
 
     private struct Binding: Codable {
         let account: Data
-        let file: UUID
         var enabled: Bool
     }
 
@@ -34,7 +34,7 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func accountMatches(_ binding: Binding) throws -> Bool {
-        guard let token = files.ubiquityIdentityToken else { throw Failure.unavailable }
+        guard let token = files.ubiquityIdentityToken else { return false }
         let previous = try NSKeyedUnarchiver.unarchivedObject(
             ofClasses: [type(of: token), NSString.self, NSData.self, NSUUID.self],
             from: binding.account
@@ -55,7 +55,10 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func status(_ call: CAPPluginCall) {
-        perform(call) { ["enabled": try self.binding()?.enabled == true] }
+        perform(call) { [self] in
+            guard let value = try binding(), value.enabled else { return ["enabled": false] }
+            return ["enabled": try accountMatches(value)]
+        }
     }
 
     @objc func configure(_ call: CAPPluginCall) {
@@ -67,8 +70,7 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
                 guard files.url(forUbiquityContainerIdentifier: container) != nil else {
                     throw Failure.unavailable
                 }
-                let id = try value.flatMap { try accountMatches($0) ? $0.file : nil }
-                value = Binding(account: identity, file: id ?? UUID(), enabled: true)
+                value = Binding(account: identity, enabled: true)
             } else {
                 value?.enabled = false
             }
@@ -84,77 +86,95 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    private func location() throws -> (URL, URL) {
+    private func location() throws -> URL {
         guard let value = try binding(), value.enabled, try accountMatches(value),
               let root = files.url(forUbiquityContainerIdentifier: container) else {
             throw Failure.unavailable
         }
-        let directory = root.appendingPathComponent("Snapshots", isDirectory: true)
-        try files.createDirectory(at: directory, withIntermediateDirectories: true)
-        return (directory, directory.appendingPathComponent(value.file.uuidString + ".json"))
+        return root.appendingPathComponent("Snapshots", isDirectory: true)
     }
 
-    private func snapshot(_ url: URL) throws -> Data {
-        let state = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey,
+    private func checkAvailability(_ url: URL) throws {
+        let placeholder = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".icloud")
+        if files.fileExists(atPath: placeholder.path) {
+            try files.startDownloadingUbiquitousItem(at: url)
+            throw Failure.pending
+        }
+        guard files.fileExists(atPath: url.path) else { return }
+        let state = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey,
+                                                     .ubiquitousItemDownloadingStatusKey,
                                                      .ubiquitousItemHasUnresolvedConflictsKey])
+        guard state.ubiquitousItemHasUnresolvedConflicts != true else { throw Failure.invalid }
         if let status = state.ubiquitousItemDownloadingStatus, status != .current {
             try files.startDownloadingUbiquitousItem(at: url)
             throw Failure.pending
         }
-        guard state.ubiquitousItemHasUnresolvedConflicts != true else { throw Failure.invalid }
+        guard state.isRegularFile == true, state.isSymbolicLink != true else { throw Failure.invalid }
+    }
+
+    private func snapshot(_ url: URL, remainingBytes: inout Int) throws -> [String: String] {
+        try checkAvailability(url)
         var error: NSError?
-        var data: Data?
+        var result: Result<[String: String], Error>?
         NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { item in
-            guard let size = try? item.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                  size <= self.limit else { return }
-            data = try? Data(contentsOf: item)
+            result = Result {
+                try self.checkAvailability(item)
+                let metadata = try item.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                guard let size = metadata.fileSize, size > 0, size <= min(self.limit, remainingBytes),
+                      let date = metadata.contentModificationDate else { throw Failure.invalid }
+                let data = try Data(contentsOf: item)
+                guard data.count == size, let text = String(data: data, encoding: .utf8) else {
+                    throw Failure.invalid
+                }
+                remainingBytes -= size
+                return ["snapshot": text, "modifiedAt": ISO8601DateFormatter().string(from: date)]
+            }
         }
-        guard error == nil, let data, data.count <= limit else { throw Failure.invalid }
-        return data
+        guard error == nil, let result else { throw Failure.invalid }
+        return try result.get()
     }
 
     @objc func read(_ call: CAPPluginCall) {
         perform(call) { [self] in
-            let (folder, own) = try location()
-            var snapshots: [String] = []
-            var bytes = 0
-            let entries = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            for entry in entries {
-                var url = entry
-                if entry.pathExtension == "icloud" && entry.lastPathComponent.hasPrefix(".") {
-                    let name = String(entry.deletingPathExtension().lastPathComponent.dropFirst())
-                    url = folder.appendingPathComponent(name)
-                }
-                guard url.pathExtension == "json",
-                      UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil else { continue }
-                if entry != url {
-                    try files.startDownloadingUbiquitousItem(at: url)
-                    throw Failure.pending
-                }
-                let data = try snapshot(url)
-                bytes += data.count
-                guard bytes <= 3 * limit, let text = String(data: data, encoding: .utf8) else {
-                    throw Failure.invalid
-                }
-                snapshots.append(text)
+            let folder = try location()
+            guard files.fileExists(atPath: folder.path) else { return ["snapshots": []] }
+            let entries = try files.contentsOfDirectory(atPath: folder.path)
+            let names = Set(entries.map { name in
+                name.hasPrefix(".") && name.hasSuffix(".icloud")
+                    ? String(name.dropFirst().dropLast(".icloud".count)) : name
+            })
+            // A pending shared copy must take precedence over old per-device files.
+            let selected = names.contains(library) ? [library] : names.filter { name in
+                name.hasSuffix(".json") && UUID(uuidString: String(name.dropLast(".json".count))) != nil
+            }.sorted()
+            var remainingBytes = 3 * limit
+            let snapshots = try selected.map { name in
+                try snapshot(folder.appendingPathComponent(name), remainingBytes: &remainingBytes)
             }
-            guard try location().1 == own else { throw Failure.unavailable }
+            guard try location() == folder else { throw Failure.unavailable }
             return ["snapshots": snapshots]
         }
     }
 
     @objc func write(_ call: CAPPluginCall) {
         perform(call) { [self] in
-            let (_, own) = try location()
+            let folder = try location()
             guard let data = call.getString("snapshot")?.data(using: .utf8),
-                  data.count <= limit else { throw Failure.invalid }
-            if files.fileExists(atPath: own.path), try snapshot(own) == data { return [:] }
+                  !data.isEmpty, data.count <= limit else { throw Failure.invalid }
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            let destination = folder.appendingPathComponent(library)
+            try checkAvailability(destination)
             var error: NSError?
-            var written = false
-            NSFileCoordinator().coordinate(writingItemAt: own, options: .forReplacing, error: &error) { url in
-                written = (try? data.write(to: url, options: .atomic)) != nil
+            var result: Result<Void, Error>?
+            NSFileCoordinator().coordinate(writingItemAt: destination, options: .forReplacing, error: &error) { url in
+                result = Result {
+                    guard try self.location() == folder else { throw Failure.unavailable }
+                    try self.checkAvailability(url)
+                    try data.write(to: url, options: .atomic)
+                }
             }
-            guard error == nil, written else { throw Failure.unavailable }
+            guard error == nil, let result else { throw Failure.unavailable }
+            try result.get()
             return [:]
         }
     }

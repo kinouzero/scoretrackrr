@@ -59,7 +59,7 @@
     {/if}
   </div>
   <div class="settings-column">
-    {#if $cloudSync}<CloudSettings sync={$cloudSync} disabled={transferBusy} />{/if}
+    {#if $cloudSync}<CloudSettings sync={$cloudSync} bind:busy={transferBusy} />{/if}
     {#if database && !loading}<BackupSettings {database} bind:busy={transferBusy} />{/if}
     {#if import.meta.env.MODE !== 'mobile'}
       <section class="panel settings-panel" aria-labelledby="install-title">

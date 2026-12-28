@@ -80,7 +80,7 @@
   function remove() {
     if (disabled || busy) return;
     const next = items.filter((item) => item.id !== selected);
-    if (!savePresets(next, selected)) {
+    if (!savePresets(next)) {
       notice = messages.play.storageError;
       return;
     }

@@ -21,9 +21,23 @@ const fakeTools = `
     local IFS='|'
     echo "xcodebuild|$*"
   }
+  xcrun() {
+    local IFS='|'
+    echo "xcrun|$*"
+    [[ "$1" == altool && "$API_PRIVATE_KEYS_DIR" == "$PWD" ]]
+  }
+  ditto() {
+    [[ "$1" == -x && "$2" == -k && "$3" == "$PWD/build-ios/ci/export/App.ipa" ]] || return 1
+    mkdir -p "$4/Payload"
+    cp -R "$PWD/Payload/App.app" "$4/Payload"
+  }
   codesign() {
     case "$1" in
-      --verify) echo verified ;;
+      --verify)
+        if [[ "$2" != --deep ]]; then
+          [[ "$3" == "-R=anchor apple generic and certificate leaf[subject.OU] = \\"$FIXTURE_TEAM\\"" ]] || return 1
+        fi
+        echo verified ;;
       -d)
         [[ " $* " == *" --xml "* ]] || return 1
         echo "$SIGNED_ENTITLEMENTS" ;;
@@ -40,6 +54,16 @@ const fakeTools = `
           CFBundleSupportedPlatforms.0) echo iPhoneOS ;;
           UIDeviceFamily.0) echo 1 ;;
           UIDeviceFamily.1) echo 2 ;;
+          ITSAppUsesNonExemptEncryption)
+            [[ "$*" == *"/Scoretrackrr.xcarchive/Products/Applications/App.app/Info.plist" ||
+               "$*" == *"/Payload/App.app/Info.plist" ]] || return 1
+            case "$FIXTURE_ENCRYPTION" in
+              missing) return 1 ;;
+              string)
+                [[ "$4" == -expect && "$5" == bool ]] && return 1
+                echo false ;;
+              *) echo "$FIXTURE_ENCRYPTION" ;;
+            esac ;;
           NS*UsageDescription) echo allowed ;;
           *) return 1 ;;
         esac ;;
@@ -67,8 +91,19 @@ beforeEach(() => {
 
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
-function run(mode: 'check' | 'archive' | 'upload', overrides: Record<string, string> = {}) {
-  const app = join(cwd, 'build-ios', mode, 'Scoretrackrr.xcarchive/Products/Applications/App.app');
+function run(
+  mode: 'check' | 'archive' | 'upload' | 'ci-archive' | 'ci-sign' | 'ci-upload',
+  overrides: Record<string, string> = {},
+) {
+  const out = join(cwd, 'build-ios', mode.startsWith('ci-') ? 'ci' : mode);
+  const app =
+    mode === 'ci-upload'
+      ? join(cwd, 'Payload/App.app')
+      : join(out, 'Scoretrackrr.xcarchive/Products/Applications/App.app');
+  if (mode === 'ci-upload') {
+    mkdirSync(join(out, 'export'), { recursive: true });
+    writeFileSync(join(out, 'export/App.ipa'), 'fixture');
+  }
   for (const file of [
     'App',
     'Assets.car',
@@ -87,12 +122,72 @@ function run(mode: 'check' | 'archive' | 'upload', overrides: Record<string, str
       PATH: process.env.PATH,
       DEVELOPER_DIR: cwd,
       APPLE_TEAM_ID: team,
+      FIXTURE_TEAM: team,
       FIXTURE_BUILD: overrides.MOBILE_BUILD_NUMBER ?? '1',
+      FIXTURE_ENCRYPTION: 'false',
       SIGNED_ENTITLEMENTS: JSON.stringify(entitlements),
       ...overrides,
     },
   });
 }
+
+it('stages an archive without an Apple account and only provisions the App Store export', () => {
+  const staged = run('ci-archive');
+  expect(staged.status, staged.stderr).toBe(0);
+  expect(staged.stdout).toContain('CODE_SIGN_IDENTITY=-|AD_HOC_CODE_SIGNING_ALLOWED=YES');
+  expect(staged.stdout).not.toMatch(
+    /allowProvisioningUpdates|authenticationKey|exportArchive|altool/,
+  );
+
+  const signed = run('ci-sign', {
+    ASC_KEY_PATH: key,
+    ASC_KEY_ID: 'KEYID',
+    ASC_ISSUER_ID: 'ISSUER',
+  });
+  expect(signed.status, signed.stderr).toBe(0);
+  expect(signed.stdout).toContain('-exportArchive|');
+  expect(signed.stdout).toContain(`-authenticationKeyPath|${key}`);
+  expect(signed.stdout).toContain('destination -string export');
+  expect(signed.stdout).not.toMatch(/CODE_SIGN_IDENTITY|altool/);
+});
+
+it('delivers the exact signed IPA with the expected version and temporary key', () => {
+  const result = run('ci-upload', {
+    ASC_APP_ID: '12345',
+    ASC_KEY_PATH: key,
+    ASC_KEY_ID: 'KEYID',
+    ASC_ISSUER_ID: 'ISSUER',
+    MOBILE_BUILD_NUMBER: '12',
+  });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain('verified');
+  expect(result.stdout).not.toContain('xcodebuild');
+  expect(result.stdout).toContain(
+    `xcrun|altool|--upload-package|${cwd}/build-ios/ci/export/App.ipa`,
+  );
+  expect(result.stdout).toContain(
+    `--apple-id|12345|--bundle-id|${appId}|--bundle-version|12|--bundle-short-version-string|1.2.3`,
+  );
+  expect(result.stdout).toContain('--api-key|KEYID|--api-issuer|ISSUER');
+});
+
+it.each([
+  ['different build', 'FIXTURE_BUILD', '2'],
+  ['different signing team', 'FIXTURE_TEAM', 'not set'],
+  ['missing iCloud capabilities', 'SIGNED_ENTITLEMENTS', '{}'],
+  ['missing export declaration', 'FIXTURE_ENCRYPTION', 'missing'],
+  ['string instead of boolean', 'FIXTURE_ENCRYPTION', 'string'],
+])('never sends a signed IPA with %s', (_, name, value) => {
+  const result = run('ci-upload', {
+    ASC_APP_ID: '12345',
+    ASC_KEY_PATH: key,
+    ASC_KEY_ID: 'KEYID',
+    ASC_ISSUER_ID: 'ISSUER',
+    [name]: value,
+  });
+  expect(result.status).toBe(1);
+  expect(result.stdout).not.toContain('altool');
+});
 
 it('keeps the unsigned check independent of Apple credentials', () => {
   const result = run('check', { APPLE_TEAM_ID: '' });
@@ -149,6 +244,16 @@ it('refuses incomplete API authentication instead of falling back to a local acc
   expect(result.status).toBe(1);
   expect(result.stdout).not.toContain('xcodebuild');
 });
+
+it.each(['missing', 'string', 'true'])(
+  'blocks upload when the archived encryption declaration is %s',
+  (value) => {
+    const result = run('upload', { FIXTURE_ENCRYPTION: value });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('ITSAppUsesNonExemptEncryption');
+    expect(result.stdout).not.toContain('exportArchive');
+  },
+);
 
 it.each(Object.entries(entitlements))(
   'blocks upload when the signed %s entitlement is wrong',

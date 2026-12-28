@@ -7,7 +7,14 @@ import { appId, buildFilter } from './apple-build.mjs';
 type Api = ReturnType<typeof appStoreClient>;
 type Version = {
   id: string;
-  attributes: { versionString: string; appVersionState: string; platform: string };
+  attributes: {
+    versionString: string;
+    appVersionState: string;
+    platform: string;
+    releaseType: 'MANUAL' | 'AFTER_APPROVAL' | 'SCHEDULED' | null;
+    earliestReleaseDate?: string | null;
+  };
+  relationships?: { build?: { data?: { id: string } | null } };
 };
 const app = { data: { type: 'apps', id: appId } };
 const platform = 'IOS';
@@ -17,8 +24,9 @@ async function processedBuild(
   version: string,
   number: string,
   wait: () => Promise<void>,
+  verifiedExemption: boolean,
 ) {
-  let waitingForCompliance = false;
+  let pendingDeclaration: string | undefined;
   for (let attempt = 0; attempt < 80; attempt++) {
     if (attempt) await wait();
     const matches = await api('GET', 'builds', {
@@ -27,23 +35,42 @@ async function processedBuild(
     });
     if (!matches.length) continue;
     const [build] = matches;
-    if (matches.length !== 1 || build.attributes.version !== number || !build.id)
+    if (
+      matches.length !== 1 ||
+      build.attributes.version !== number ||
+      typeof build.id !== 'string' ||
+      !/^[a-zA-Z0-9_-]+$/.test(build.id) ||
+      (pendingDeclaration && build.id !== pendingDeclaration)
+    )
       throw new Error('Apple did not return exactly the requested build.');
     const { processingState, expired, usesNonExemptEncryption } = build.attributes;
     if (processingState === 'PROCESSING') continue;
-    if (processingState !== 'VALID' || expired)
+    if (processingState !== 'VALID' || expired !== false)
       throw new Error('The uploaded build is invalid or expired. Check Apple processing errors.');
-    if (usesNonExemptEncryption == null) {
-      if (!waitingForCompliance)
-        console.warn(
-          '::warning::Waiting for export compliance. Answer the questions for this build in App Store Connect.',
+    if (usesNonExemptEncryption === false) return build.id as string;
+    if (usesNonExemptEncryption !== null)
+      throw new Error(
+        'Unexpected Apple export compliance response. Check the build before retrying.',
+      );
+    if (!pendingDeclaration) {
+      pendingDeclaration = build.id;
+      if (verifiedExemption) {
+        console.log(
+          'Applying the verified IPA export declaration and waiting for Apple confirmation.',
         );
-      waitingForCompliance = true;
-      continue;
+        await api('PATCH', `builds/${build.id}`, {
+          type: 'builds',
+          id: build.id,
+          attributes: { usesNonExemptEncryption: false },
+        });
+      } else {
+        console.warn(
+          '::warning::No verified IPA declaration. Check export compliance in App Store Connect.',
+        );
+      }
     }
-    return build.id as string;
   }
-  if (waitingForCompliance)
+  if (pendingDeclaration)
     throw new Error('Complete export compliance in App Store Connect and rerun the review job.');
   throw new Error('Build processing has not finished. Rerun the review job after Apple finishes.');
 }
@@ -92,12 +119,17 @@ export async function submitReview(
   version: string,
   number: string,
   wait: () => Promise<void> = () => sleep(30000),
+  verifiedExemption = false,
 ) {
   if (!/^[1-9]\d*$/.test(number))
     throw new Error('The uploaded build number is missing or invalid.');
-  const buildId = await processedBuild(api, version, number, wait);
+  const buildId = await processedBuild(api, version, number, wait, verifiedExemption);
   const versions: Version[] = await api('GET', `apps/${appId}/appStoreVersions`, {
     'filter[platform]': platform,
+    include: 'build',
+    'fields[appStoreVersions]':
+      'appVersionState,build,earliestReleaseDate,platform,releaseType,versionString',
+    'fields[builds]': 'version',
     limit: '200',
   });
   const current = versions.find(({ attributes }) => attributes.versionString === version);
@@ -117,8 +149,10 @@ export async function submitReview(
       [
         'WAITING_FOR_REVIEW',
         'IN_REVIEW',
+        'ACCEPTED',
         'PENDING_APPLE_RELEASE',
         'PENDING_DEVELOPER_RELEASE',
+        'PROCESSING_FOR_DISTRIBUTION',
         'READY_FOR_DISTRIBUTION',
       ].includes(state) &&
       (await selectedBuild(current.id)) === buildId
@@ -147,13 +181,25 @@ export async function submitReview(
     }));
   if (target.attributes.versionString !== version || target.attributes.platform !== platform)
     throw new Error('Unexpected Apple version or platform.');
-  const selected = await selectedBuild(target.id);
-  if (attached && selected !== buildId)
+  // An editable version may have no build yet. Read the included relationship instead
+  // of requesting a separate linkage resource that might not exist at this point.
+  const selected = current?.relationships?.build?.data?.id;
+  if ((attached || state === 'READY_FOR_REVIEW') && selected !== buildId)
     throw new Error(
       'The existing review draft is for another build. Check the draft before retrying.',
     );
   if (versions.some(({ attributes }) => attributes.appVersionState === 'READY_FOR_DISTRIBUTION'))
     await prepareNotes(api, target);
+  const { releaseType, earliestReleaseDate } = target.attributes;
+  if (current && !earliestReleaseDate && (releaseType === 'MANUAL' || releaseType === null)) {
+    const updated = await api('PATCH', `appStoreVersions/${target.id}`, {
+      type: 'appStoreVersions',
+      id: target.id,
+      attributes: { releaseType: 'AFTER_APPROVAL' },
+    });
+    if (updated?.id !== target.id || updated.attributes?.releaseType !== 'AFTER_APPROVAL')
+      throw new Error('Apple did not confirm automatic release after approval.');
+  }
   if (selected !== buildId)
     await api('PATCH', `appStoreVersions/${target.id}/relationships/build`, {
       type: 'builds',
@@ -199,6 +245,12 @@ if (import.meta.main) {
   )
     throw new Error('App Review requires a pushed version tag matching package.json.');
   const number = process.env.MOBILE_BUILD_NUMBER ?? '';
-  const result = await submitReview(appStoreClient(appleCredentials()), pkg.version, number);
+  const result = await submitReview(
+    appStoreClient(appleCredentials()),
+    pkg.version,
+    number,
+    undefined,
+    process.env.IPA_USES_NON_EXEMPT_ENCRYPTION === 'false',
+  );
   console.log(`${result} — Scoretrackrr ${pkg.version} (${number})`);
 }

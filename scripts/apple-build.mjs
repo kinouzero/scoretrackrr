@@ -16,8 +16,9 @@ export function buildFilter(version) {
 /**
  * @param {ReturnType<typeof appStoreClient>} api
  * @param {string} version
+ * @param {string} [expected] Previously allocated build number to recheck before upload.
  */
-export async function nextBuildNumber(api, version) {
+export async function nextBuildNumber(api, version, expected) {
   const builds = await api('GET', 'builds', { ...buildFilter(version), limit: '200' });
   // An upload may already occupy a number before it appears in the processed builds list.
   const uploads = await api('GET', `apps/${appId}/buildUploads`, {
@@ -33,11 +34,17 @@ export async function nextBuildNumber(api, version) {
     maximum = Math.max(maximum, Number(value.split('.')[0]));
   }
   if (!Number.isSafeInteger(maximum + 1)) throw new Error('Apple build number is out of range.');
+  if (expected !== undefined && String(maximum + 1) !== expected)
+    throw new Error('The available iOS build number changed. Check Apple uploads before retrying.');
   return maximum + 1;
 }
 
 if (import.meta.main) {
-  const number = await nextBuildNumber(appStoreClient(appleCredentials()), pkg.version);
+  const number = await nextBuildNumber(
+    appStoreClient(appleCredentials()),
+    pkg.version,
+    process.env.MOBILE_BUILD_NUMBER,
+  );
   console.log(`Apple build ${pkg.version} (${number})`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `number=${number}\n`);
 }

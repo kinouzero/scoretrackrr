@@ -1,27 +1,51 @@
 {
   "cloud.enable": {
-    "defaultMessage": "Sync with iCloud"
+    "defaultMessage": "Use iCloud Drive"
   },
   "cloud.hint": {
-    "defaultMessage": "Enable this on both devices with the same Apple Account and iCloud Drive. Profiles, photos, email addresses, teams, favorite games, saved setups and matches are copied to your iCloud. Play each match on one device at a time. Turning this off keeps existing copies."
+    "defaultMessage": "Use the same Apple Account on both devices. Choose when to transfer profiles, photos, email addresses, teams, favorites, setups and matches. Nothing is merged automatically."
   },
-  "cloud.sync": {
-    "defaultMessage": "Sync now"
+  "cloud.push": {
+    "defaultMessage": "Send to iCloud"
+  },
+  "cloud.pull": {
+    "defaultMessage": "Retrieve from iCloud"
+  },
+  "cloud.replaceCloud": {
+    "defaultMessage": "This copy from your device will replace the entire Scoretrackrr library in iCloud. Other devices keep their data until you retrieve it."
+  },
+  "cloud.replaceDevice": {
+    "defaultMessage": "This copy from iCloud will replace all Scoretrackrr data on this device, including unsaved scores. Your device settings will stay the same."
+  },
+  "cloud.choose": {
+    "defaultMessage": "Choose a copy"
   },
   "cloud.busy": {
-    "defaultMessage": "Syncing…"
+    "defaultMessage": "Transfer in progress…"
   },
-  "cloud.ready": {
-    "defaultMessage": "Up to date on this device. iCloud Drive may take a moment to transfer changes."
+  "cloud.sent": {
+    "defaultMessage": "Copy saved to iCloud Drive. Allow time for it to appear on your other device."
+  },
+  "cloud.received": {
+    "defaultMessage": "This device now has the selected copy."
   },
   "cloud.pending": {
-    "defaultMessage": "Downloading from iCloud. The app will retry automatically."
+    "defaultMessage": "iCloud Drive is downloading the file. Try again in a moment."
   },
-  "cloud.conflict": {
-    "defaultMessage": "A match has conflicting histories. Each device keeps its copy. Export both backups before continuing."
+  "cloud.active": {
+    "defaultMessage": "Pause or finish the current match before retrieving your data."
+  },
+  "cloud.empty": {
+    "defaultMessage": "There is nothing to send from this device. Your iCloud copy is unchanged."
+  },
+  "cloud.missing": {
+    "defaultMessage": "No copy found. Send your data from the other device first, then try again."
+  },
+  "cloud.invalid": {
+    "defaultMessage": "No usable copy found in iCloud. This device has not been changed."
   },
   "cloud.error": {
-    "defaultMessage": "Unable to sync. Check your Apple Account, iCloud Drive and available storage. You can still use your local data."
+    "defaultMessage": "Transfer unavailable. Check your Apple Account, iCloud Drive and available storage."
   },
   "backup.exportedWithoutPhotos": {
     "defaultMessage": "JSON backup exported without profile or match photos."

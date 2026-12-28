@@ -4,12 +4,15 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import pkg from '../package.json' with { type: 'json' };
 import { appleCredentials } from './app-store-connect.mjs';
+import { appId } from './apple-build.mjs';
 
 /**
  * @param {NodeJS.ProcessEnv} env
- * @param {(command: string, args: string[], options: {cwd: string, env: NodeJS.ProcessEnv, stdio: 'inherit'}) => void} run
+ * @param {(command: string, args: string[], options: {cwd: string, env: NodeJS.ProcessEnv, stdio: ['ignore', 'inherit', 'inherit']}) => void} run
+ * @param {string} phase
  */
-export function uploadIos(env, run = execFileSync) {
+export function uploadIos(env, run = execFileSync, phase = 'ci-upload') {
+  if (phase !== 'ci-sign' && phase !== 'ci-upload') throw new Error('Invalid iOS release phase.');
   if (
     env.GITHUB_EVENT_NAME !== 'push' ||
     env.GITHUB_REF !== `refs/tags/v${pkg.version}` ||
@@ -32,10 +35,11 @@ export function uploadIos(env, run = execFileSync) {
 
     // Keep the PEM and all unrelated CI credentials out of Bash, Xcode and build phases.
     const { PATH, HOME, USER, LOGNAME, TMPDIR, LANG, LC_ALL, DEVELOPER_DIR } = env;
-    run('bash', ['scripts/build-ios.sh', 'upload'], {
+    run('bash', ['scripts/build-ios.sh', phase], {
       cwd: resolve(import.meta.dirname, '..'),
-      stdio: 'inherit',
+      stdio: ['ignore', 'inherit', 'inherit'],
       env: {
+        CI: 'true',
         PATH,
         HOME,
         USER,
@@ -45,6 +49,7 @@ export function uploadIos(env, run = execFileSync) {
         LC_ALL,
         DEVELOPER_DIR,
         ASC_KEY_PATH: keyPath,
+        ASC_APP_ID: appId,
         ASC_KEY_ID: keyId,
         ASC_ISSUER_ID: issuerId,
         APPLE_TEAM_ID: env.APPLE_TEAM_ID,
@@ -58,7 +63,7 @@ export function uploadIos(env, run = execFileSync) {
 
 if (import.meta.main) {
   try {
-    uploadIos(process.env);
+    uploadIos(process.env, execFileSync, process.argv[2] ?? '');
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'iOS upload failed.');
     process.exitCode = 1;

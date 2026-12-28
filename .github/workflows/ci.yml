@@ -310,14 +310,16 @@ jobs:
     if: github.event_name == 'push' && needs.verify.outputs.publish == 'true'
     runs-on: macos-26-intel
     environment: testflight
-    timeout-minutes: 45
+    timeout-minutes: 55
     permissions:
+      actions: read
       contents: read
     concurrency:
       group: scoretrackrr-apple-upload
       cancel-in-progress: false
     outputs:
       build: ${{ steps.build.outputs.number }}
+      encryption: ${{ steps.delivery.outputs.encryption }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -335,21 +337,55 @@ jobs:
         run: |
           git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
           node scripts/release-eligibility.mjs
+      - name: Keep the original build number after an attempted delivery
+        if: github.run_attempt != '1'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
+            --jq '.jobs[].steps[]? | select(.conclusion != null and .conclusion != "skipped") | .name' |
+            sed -nE 's/^Verify and upload iOS build ([1-9][0-9]*)$/\1/p' | sort -u)
+          if [[ -n "$number" ]]; then
+            [[ "$number" =~ ^[1-9][0-9]*$ ]] || exit 1
+            echo "MOBILE_BUILD_NUMBER=$number" >> "$GITHUB_ENV"
+          fi
       - name: Determine the next build for this iOS version
         id: build
+        timeout-minutes: 3
         env:
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: node scripts/apple-build.mjs
-      - name: Sign and upload to App Store Connect
+      - name: Stage the Release archive without Apple credentials
+        timeout-minutes: 20
         env:
+          MOBILE_BUILD_NUMBER: ${{ steps.build.outputs.number }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: bash scripts/build-ios.sh ci-archive
+      - name: Export a cloud-signed App Store IPA
+        timeout-minutes: 10
+        env: &apple_build
           MOBILE_BUILD_NUMBER: ${{ steps.build.outputs.number }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: node scripts/upload-ios.mjs
+        run: node scripts/upload-ios.mjs ci-sign
+      - name: Recheck the remote tag and master before upload
+        run: |
+          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
+          node scripts/release-eligibility.mjs
+      # The retry guard above reads this stable step name from earlier job attempts.
+      - name: Verify and upload iOS build ${{ steps.build.outputs.number }}
+        id: delivery
+        timeout-minutes: 15
+        env: *apple_build
+        run: |
+          node scripts/apple-build.mjs
+          node scripts/upload-ios.mjs ci-upload
+          echo 'encryption=false' >> "$GITHUB_OUTPUT"
 
   app-review:
     name: Submit the processed build to App Review
@@ -378,6 +414,7 @@ jobs:
       - name: Wait for Apple processing and submit the exact uploaded build
         env:
           MOBILE_BUILD_NUMBER: ${{ needs.testflight.outputs.build }}
+          IPA_USES_NON_EXEMPT_ENCRYPTION: ${{ needs.testflight.outputs.encryption }}
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}

@@ -6,17 +6,6 @@ export interface SetupPreset {
   options: Record<string, unknown>;
 }
 const key = 'scoretrackrr.setup-presets.v1';
-export const removedPresetsKey = 'scoretrackrr.removed-presets.v1';
-export function validRemovedPresets(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.length <= 5000 &&
-    value.every((id) => typeof id === 'string' && id.length <= 128)
-  );
-}
-export function readRemovedPresets() {
-  return readPreference(removedPresetsKey, validRemovedPresets) ?? [];
-}
 export function isSetupPresets(value: unknown): value is SetupPreset[] {
   return (
     Array.isArray(value) &&
@@ -47,13 +36,6 @@ export function readPresets(): SetupPreset[] {
       : preset;
   });
 }
-export function savePresets(items: SetupPreset[], removed?: string): boolean {
-  if (!isSetupPresets(items)) return false;
-  if (
-    removed &&
-    import.meta.env.MODE === 'mobile' &&
-    !writePreference(removedPresetsKey, [...readRemovedPresets(), removed])
-  )
-    return false;
-  return writePreference(key, items);
+export function savePresets(items: SetupPreset[]): boolean {
+  return isSetupPresets(items) && writePreference(key, items);
 }

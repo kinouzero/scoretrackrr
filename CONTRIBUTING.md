@@ -70,7 +70,7 @@ You need Playwright Chromium, Python 3 and free ports 4178 and 4179. Run the cap
 
 The script walks through a first Pétanque match in an empty browser, then uses a synthetic backup for the other examples. It captures the production build locally, including a new Yams grid and an update staged with two compiled service workers. It leaves personal browser data and the deployed site untouched.
 
-Review the 25 screenshots and their manifest in `docs/images/`. These files stay outside the PWA. Follow [wiki maintenance](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Wiki-Maintenance) to publish them with the guide.
+Review the screenshots listed in `docs/images/manifest.json`, including the favorites filter, paused match, player statistics and Settings. These files stay outside the PWA. Follow [wiki maintenance](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Wiki-Maintenance) to publish them with the guide.
 
 ## Delivery scope
 

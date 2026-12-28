@@ -133,6 +133,7 @@ try {
     first.getByRole('button', { name: label('matches.open'), exact: true }),
   ).toBeVisible();
   await capture('first-resume', '.match-card', first);
+  await capture('matches-mobile', undefined, first);
   await first.close();
 
   async function open(path) {
@@ -153,6 +154,17 @@ try {
     page.getByRole('article', { name: 'Yams', exact: true }).getByRole('link'),
   ).toBeVisible();
   await capture('games-desktop');
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const name of ['Pétanque', 'Yams']) {
+    const star = page.getByRole('article', { name, exact: true }).locator('.favorite-button');
+    if ((await star.getAttribute('aria-pressed')) !== 'true') await star.click();
+    await expect(star).toHaveAttribute('aria-pressed', 'true');
+  }
+  await page.getByRole('button', { name: label('games.favorites'), exact: true }).click();
+  await expect(page.getByRole('article', { name: '421', exact: true })).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await capture('favorites-mobile');
+  await page.setViewportSize({ width: 1440, height: 1100 });
   await open('/players/');
   await expect(page.locator('.profile-card').first()).toBeVisible();
   await capture('players-desktop');
@@ -162,6 +174,11 @@ try {
   await open('/stats/');
   await expect(page.getByRole('table', { name: label('stats.ranking') })).toBeVisible();
   await capture('stats-desktop');
+  await page.setViewportSize({ width: 390, height: 1050 });
+  await page.locator('#stats-player').selectOption({ label: 'Alice · Démo' });
+  await expect(page.getByRole('table', { name: label('stats.duels') })).toBeVisible();
+  await capture('stats-player-mobile', '.records');
+  await page.setViewportSize({ width: 1440, height: 1100 });
   await open('/games/');
   await page.getByRole('article', { name: 'Yams', exact: true }).getByRole('link').click();
   const setup = page.getByRole('dialog');
@@ -244,6 +261,8 @@ try {
   }
   await page.setViewportSize({ width: 1200, height: 1000 });
   await open('/settings/');
+  await expect(page.locator('#language-choice')).toBeVisible();
+  await capture('settings-desktop');
   await capture('json-backup', 'section[aria-labelledby="backup-title"]');
   const updates = page.getByRole('region', { name: label('pwaUpdate.title'), exact: true });
   await context.request.post(`${origin}/__test__/pwa-version`, { data: { id, version: 'docs-b' } });

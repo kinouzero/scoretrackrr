@@ -35,11 +35,12 @@ See [website installation](https://github.com/kinouzero/scoretrackrr/wiki/Hostin
 
 1. Open Scoretrackrr. If you use the website, connect to the internet for the first visit.
 2. On the web, you can add Scoretrackrr to your Home Screen.
-3. Open **Players** to add people or switch to **Teams** to set up a team. Then open **Games** and choose **Play**.
-4. Choose the settings and participants, then create and start the match.
-5. After a match, open **Stats** to compare results across games. Tap a player or team to see their win rate, recent results and head-to-head record.
+3. Open **Players** to add people. To create a team, choose the **Teams** tab on the same page.
+4. Open **Games** and tap the play button on a card. Choose the settings and participants, drag the names into playing order, then tap **Create match** and **Start match**.
+5. In turn-based games, confirm a score to move to the next player. **Matches** takes you back to the current game. Tap **Pause** to see your match list.
+6. After a match, open [Stats](https://github.com/kinouzero/scoretrackrr/wiki/Stats). Tap a player or team to see their win rate, recent results and head-to-head record.
 
-Use your own dice, cards, darts or outdoor equipment. The app records results; it does not replace the physical game.
+Use your own dice, cards, darts or outdoor equipment. Scoretrackrr records the results. [Follow a first match with pictures](https://github.com/kinouzero/scoretrackrr/wiki/First-Match).
 
 ## Supported games
 
@@ -49,20 +50,20 @@ Skyjo · Belote / Coinche · Tarot · Rummy · UNO / UNO Flip · Scrabble · 7 W
 
 Each game has its own score-entry screen and a rules section. Compare player counts in the [game catalog](https://github.com/kinouzero/scoretrackrr/wiki/Game-Catalog).
 
-X01 and Cricket can receive GranBoard 3s hits via Bluetooth in Chrome on Android or through an [optional Linux Compose relay for iPhone](https://github.com/kinouzero/scoretrackrr/wiki/Hosting#optional-granboard-relay-for-iphone).
+In X01 and Cricket, tap **GranBoard** to connect a GranBoard 3s. The board starts scoring as soon as it connects. The native iPhone and iPad app and Chrome on Android support direct Bluetooth. For an iPhone or iPad browser, use the [optional Linux relay](https://github.com/kinouzero/scoretrackrr/wiki/Hosting#optional-granboard-relay-for-iphone).
 
 ## Your games, on your device
 
 Once the app has downloaded, scoring and saved matches work offline. You can correct an entry, pause or cancel a match, review earlier results and take a rematch. Language and appearance follow your device by default, with French and English available.
 
-Keep a JSON backup from **Settings**: clearing browser data or changing the app's address can make local records unavailable. The website and Android app store data locally. On iPhone and iPad, the native app offers optional [iCloud sync](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#sync-an-iphone-and-ipad).
+Save a JSON backup in **Settings** before clearing browser data or changing the website address. The website and Android app store data locally. On iPhone and iPad, the native app offers optional [iCloud sync](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#sync-an-iphone-and-ipad).
 
 ## Help
 
-- [User manual](https://github.com/kinouzero/scoretrackrr/wiki/Home).
-- [Try a first match with pictures](https://github.com/kinouzero/scoretrackrr/wiki/First-Match).
+- [User manual and menu guide](https://github.com/kinouzero/scoretrackrr/wiki/Home#find-your-way-around).
 - [Install on a phone](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update).
 - [Players, teams and matches](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide).
+- [Standings, win rates and head-to-head results](https://github.com/kinouzero/scoretrackrr/wiki/Stats).
 - [Game-by-game instructions](https://github.com/kinouzero/scoretrackrr/wiki/Games).
 - [Save and restore a backup](https://github.com/kinouzero/scoretrackrr/wiki/Backups).
 - [Privacy](https://github.com/kinouzero/scoretrackrr/wiki/Privacy).

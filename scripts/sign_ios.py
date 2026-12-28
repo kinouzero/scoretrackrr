@@ -2,13 +2,13 @@
 
 import base64
 import binascii
-import hashlib
 import json
 import os
 import plistlib
 import re
 import secrets
 import shlex
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -132,14 +132,14 @@ def sign(root, env):
         security("set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", key, chain)
         security("list-keychains", "-d", "user", "-s", chain, *original)
         identities = security("find-identity", "-v", "-p", "codesigning", chain).decode()
-        # Xcode and security identify a signing certificate by its SHA-1 fingerprint.
-        valid = set(re.findall(r'\b([A-F0-9]{40}) "Apple Distribution:', identities))
-        matching = valid.intersection(
-            hashlib.sha1(cert, usedforsecurity=False).hexdigest().upper()
-            for cert in profile.get("DeveloperCertificates", [])
-        )
-        if len(matching) != 1:
-            raise RuntimeError("Expected one valid Apple Distribution identity matching the App Store profile.")
+        valid = re.findall(r'\b([A-F0-9]{40}) "Apple Distribution:', identities)
+        if len(valid) != 1:
+            raise RuntimeError("Expected one valid Apple Distribution identity in the temporary keychain.")
+        # Match the complete certificate. Only Xcode needs the identity selector from macOS.
+        pem = security("find-certificate", "-a", "-c", "Apple Distribution:", "-p", chain).decode()
+        if (pem.count("-----BEGIN CERTIFICATE-----") != 1
+                or ssl.PEM_cert_to_DER_cert(pem.strip()) not in profile.get("DeveloperCertificates", [])):
+            raise RuntimeError("The distribution certificate does not match the App Store profile.")
 
         profiles = Path(env["HOME"]) / "Library/Developer/Xcode/UserData/Provisioning Profiles"
         profiles.mkdir(parents=True, exist_ok=True)
@@ -150,7 +150,7 @@ def sign(root, env):
         options = temp / "ExportOptions.plist"
         options.write_bytes(plistlib.dumps({
             "teamID": team, "method": "app-store-connect", "destination": "export",
-            "signingStyle": "manual", "signingCertificate": matching.pop(),
+            "signingStyle": "manual", "signingCertificate": valid[0],
             "provisioningProfiles": {bundle: profile["UUID"]},
             "iCloudContainerEnvironment": "Production",
             "manageAppVersionAndBuildNumber": False, "testFlightInternalTestingOnly": False,

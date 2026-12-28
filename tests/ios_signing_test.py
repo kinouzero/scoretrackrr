@@ -1,7 +1,7 @@
 import base64
-import hashlib
 import json
 import plistlib
+import ssl
 import subprocess
 import tempfile
 import unittest
@@ -16,7 +16,7 @@ TEAM = "AB12345678"
 BUNDLE = "app.scoretrackrr.mobile"
 PROFILE_ID = "789D1411-BB7E-4F62-B97A-4CC4DC5B95B2"
 CERTIFICATE = b"fixture distribution certificate"
-FINGERPRINT = hashlib.sha1(CERTIFICATE, usedforsecurity=False).hexdigest().upper()
+IDENTITY_SELECTOR = "ABCD" * 10
 
 
 class SigningTest(unittest.TestCase):
@@ -72,6 +72,7 @@ class SigningTest(unittest.TestCase):
         self.options = None
         self.export_status = 0
         self.import_status = 0
+        self.certificates = [CERTIFICATE]
         tools = patch("subprocess.run", side_effect=self.run_tool)
         tools.start()
         self.addCleanup(tools.stop)
@@ -93,7 +94,10 @@ class SigningTest(unittest.TestCase):
                 self.assertEqual(args[-1], self.chain)
                 self.chain = None
             elif args[1] == "find-identity":
-                output = f'  1) {FINGERPRINT} "Apple Distribution: Fixture ({TEAM})"\n'.encode()
+                output = f'  1) {IDENTITY_SELECTOR} "Apple Distribution: Fixture ({TEAM})"\n'.encode()
+            elif args[1] == "find-certificate":
+                self.assertEqual(args[-1], self.chain)
+                output = "".join(ssl.DER_cert_to_PEM_cert(c) for c in self.certificates).encode()
             elif args[1] == "list-keychains":
                 if "-s" in args:
                     self.keychains = args[args.index("-s") + 1:]
@@ -129,7 +133,7 @@ class SigningTest(unittest.TestCase):
         self.assertEqual(self.options["teamID"], TEAM)
         self.assertEqual(self.options["iCloudContainerEnvironment"], "Production")
         self.assertEqual(self.options["signingStyle"], "manual")
-        self.assertEqual(self.options["signingCertificate"], FINGERPRINT)
+        self.assertEqual(self.options["signingCertificate"], IDENTITY_SELECTOR)
         self.assertEqual(self.options["provisioningProfiles"], {BUNDLE: PROFILE_ID})
         self.assertIs(self.options["manageAppVersionAndBuildNumber"], False)
         self.assertIs(self.options["testFlightInternalTestingOnly"], False)
@@ -186,6 +190,13 @@ class SigningTest(unittest.TestCase):
 
     def test_rejects_a_profile_for_another_certificate_before_export(self):
         self.profile["DeveloperCertificates"] = [b"other certificate"]
+        with self.assertRaises(RuntimeError):
+            sign_ios.sign(self.root, self.env)
+        self.assertIsNone(self.options)
+        self.assert_restored()
+
+    def test_rejects_ambiguous_distribution_certificates(self):
+        self.certificates.append(b"second certificate")
         with self.assertRaises(RuntimeError):
             sign_ios.sign(self.root, self.env)
         self.assertIsNone(self.options)

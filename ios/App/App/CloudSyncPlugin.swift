@@ -1,8 +1,9 @@
 import Capacitor
+import CryptoKit
 import Foundation
 
-// Only an explicit upload replaces the shared library. Older app versions write
-// UUID-named files and cannot overwrite a manually selected copy.
+// Automatic transfers only use the shared library. UUID-named legacy files
+// remain available for the initial manual selection.
 @objc(CloudSyncPlugin)
 final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "CloudSyncPlugin"
@@ -16,7 +17,7 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
     private let limit = 24 * 1024 * 1024
     private let container = "iCloud.app.scoretrackrr.mobile"
     private let library = "Library.json"
-    private enum Failure: Error { case unavailable, pending, invalid }
+    private enum Failure: Error { case unavailable, pending, invalid, conflict, unresolved }
 
     private var settings: URL {
         files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -26,11 +27,34 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
     private struct Binding: Codable {
         let account: Data
         var enabled: Bool
+        var id: UUID?
     }
 
     private func binding() throws -> Binding? {
         guard files.fileExists(atPath: settings.path) else { return nil }
         return try PropertyListDecoder().decode(Binding.self, from: Data(contentsOf: settings))
+    }
+
+    private func save(_ value: Binding) throws {
+        try files.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try PropertyListEncoder().encode(value).write(to: settings, options: .atomic)
+        var local = settings
+        var attributes = URLResourceValues()
+        attributes.isExcludedFromBackup = true
+        try local.setResourceValues(attributes)
+    }
+
+    private func status(of binding: Binding?) throws -> [String: Any] {
+        guard var value = binding, value.enabled, try accountMatches(value) else {
+            return ["enabled": false]
+        }
+        // Migrate existing bindings without exposing the Apple identity to the web view.
+        let id = value.id ?? UUID()
+        if value.id == nil {
+            value.id = id
+            try save(value)
+        }
+        return ["enabled": true, "bindingId": id.uuidString]
     }
 
     private func accountMatches(_ binding: Binding) throws -> Bool {
@@ -48,6 +72,10 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve(try operation())
             } catch Failure.pending {
                 call.reject("Waiting for iCloud Drive", "PENDING")
+            } catch Failure.conflict {
+                call.reject("The iCloud copy has changed", "CONFLICT")
+            } catch Failure.unresolved {
+                call.reject("iCloud Drive has unresolved file versions", "UNRESOLVED")
             } catch {
                 call.reject("Cannot access Scoretrackrr in iCloud Drive", "UNAVAILABLE")
             }
@@ -56,33 +84,32 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func status(_ call: CAPPluginCall) {
         perform(call) { [self] in
-            guard let value = try binding(), value.enabled else { return ["enabled": false] }
-            return ["enabled": try accountMatches(value)]
+            try status(of: binding())
         }
     }
 
     @objc func configure(_ call: CAPPluginCall) {
         perform(call) { [self] in
-            var value = try binding()
+            let previous = try binding()
             if call.getBool("enabled") == true {
                 guard let token = files.ubiquityIdentityToken else { throw Failure.unavailable }
-                let identity = try NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true)
                 guard files.url(forUbiquityContainerIdentifier: container) != nil else {
                     throw Failure.unavailable
                 }
-                value = Binding(account: identity, enabled: true)
-            } else {
-                value?.enabled = false
+                if let previous, previous.enabled, try accountMatches(previous) {
+                    return try status(of: previous)
+                }
+                let identity = try NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true)
+                let value = Binding(account: identity, enabled: true, id: UUID())
+                try save(value)
+                return try status(of: value)
             }
-            if let value {
-                try files.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try PropertyListEncoder().encode(value).write(to: settings, options: .atomic)
-                var local = settings
-                var attributes = URLResourceValues()
-                attributes.isExcludedFromBackup = true
-                try local.setResourceValues(attributes)
+            if var value = previous {
+                value.enabled = false
+                value.id = nil
+                try save(value)
             }
-            return ["enabled": value?.enabled == true]
+            return ["enabled": false]
         }
     }
 
@@ -94,40 +121,57 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
         return root.appendingPathComponent("Snapshots", isDirectory: true)
     }
 
-    private func checkAvailability(_ url: URL) throws {
+    @discardableResult
+    private func checkAvailability(_ url: URL) throws -> Bool {
         let placeholder = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".icloud")
         if files.fileExists(atPath: placeholder.path) {
             try files.startDownloadingUbiquitousItem(at: url)
             throw Failure.pending
         }
-        guard files.fileExists(atPath: url.path) else { return }
+        guard files.fileExists(atPath: url.path) else { return false }
         let state = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey,
                                                      .ubiquitousItemDownloadingStatusKey,
                                                      .ubiquitousItemHasUnresolvedConflictsKey])
-        guard state.ubiquitousItemHasUnresolvedConflicts != true else { throw Failure.invalid }
+        guard state.ubiquitousItemHasUnresolvedConflicts != true else { throw Failure.unresolved }
         if let status = state.ubiquitousItemDownloadingStatus, status != .current {
             try files.startDownloadingUbiquitousItem(at: url)
             throw Failure.pending
         }
         guard state.isRegularFile == true, state.isSymbolicLink != true else { throw Failure.invalid }
+        return true
     }
 
-    private func snapshot(_ url: URL, remainingBytes: inout Int) throws -> [String: String] {
-        try checkAvailability(url)
+    private func revision(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func contents(_ url: URL, remainingBytes: Int) throws -> Data {
+        let metadata = try url.resourceValues(forKeys: [.fileSizeKey])
+        guard let size = metadata.fileSize, size > 0, size <= min(limit, remainingBytes) else {
+            throw Failure.invalid
+        }
+        let data = try Data(contentsOf: url)
+        guard data.count == size else { throw Failure.invalid }
+        return data
+    }
+
+    private func snapshot(_ url: URL, remainingBytes: inout Int,
+                          knownRevision: String? = nil) throws -> (copy: [String: String]?, revision: String?) {
+        guard try checkAvailability(url) else { return (nil, nil) }
         var error: NSError?
-        var result: Result<[String: String], Error>?
+        var result: Result<([String: String]?, String?), Error>?
         NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { item in
             result = Result {
-                try self.checkAvailability(item)
-                let metadata = try item.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-                guard let size = metadata.fileSize, size > 0, size <= min(self.limit, remainingBytes),
-                      let date = metadata.contentModificationDate else { throw Failure.invalid }
-                let data = try Data(contentsOf: item)
-                guard data.count == size, let text = String(data: data, encoding: .utf8) else {
-                    throw Failure.invalid
-                }
-                remainingBytes -= size
-                return ["snapshot": text, "modifiedAt": ISO8601DateFormatter().string(from: date)]
+                guard try self.checkAvailability(item) else { throw Failure.pending }
+                let data = try self.contents(item, remainingBytes: remainingBytes)
+                remainingBytes -= data.count
+                let revision = url.lastPathComponent == self.library ? self.revision(data) : nil
+                // Skip UTF-8 conversion and the bridge payload on unchanged foreground checks.
+                if let knownRevision, revision == knownRevision { return (nil, revision) }
+                guard let text = String(data: data, encoding: .utf8),
+                      let date = try item.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                else { throw Failure.invalid }
+                return (["snapshot": text, "modifiedAt": ISO8601DateFormatter().string(from: date)], revision)
             }
         }
         guard error == nil, let result else { throw Failure.invalid }
@@ -138,18 +182,25 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
         perform(call) { [self] in
             let folder = try location()
             guard files.fileExists(atPath: folder.path) else { return ["snapshots": []] }
+            let knownRevision = call.getString("knownRevision")
+            let shared = folder.appendingPathComponent(library)
+            var remainingBytes = 3 * limit
+            // A pending shared copy must take precedence over old per-device files.
+            let current = try snapshot(shared, remainingBytes: &remainingBytes, knownRevision: knownRevision)
+            if let revision = current.revision {
+                guard try location() == folder else { throw Failure.unavailable }
+                return ["snapshots": current.copy.map { [$0] } ?? [], "revision": revision]
+            }
+            guard knownRevision == nil else { return ["snapshots": []] }
             let entries = try files.contentsOfDirectory(atPath: folder.path)
             let names = Set(entries.map { name in
                 name.hasPrefix(".") && name.hasSuffix(".icloud")
                     ? String(name.dropFirst().dropLast(".icloud".count)) : name
             })
-            // A pending shared copy must take precedence over old per-device files.
-            let selected = names.contains(library) ? [library] : names.filter { name in
-                name.hasSuffix(".json") && UUID(uuidString: String(name.dropLast(".json".count))) != nil
-            }.sorted()
-            var remainingBytes = 3 * limit
-            let snapshots = try selected.map { name in
-                try snapshot(folder.appendingPathComponent(name), remainingBytes: &remainingBytes)
+            let snapshots = try names.sorted().compactMap { name -> [String: String]? in
+                guard name.hasSuffix(".json"), UUID(uuidString: String(name.dropLast(".json".count))) != nil
+                else { return nil }
+                return try snapshot(folder.appendingPathComponent(name), remainingBytes: &remainingBytes).copy
             }
             guard try location() == folder else { throw Failure.unavailable }
             return ["snapshots": snapshots]
@@ -161,6 +212,7 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
             let folder = try location()
             guard let data = call.getString("snapshot")?.data(using: .utf8),
                   !data.isEmpty, data.count <= limit else { throw Failure.invalid }
+            let expected = call.getString("expectedRevision")
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
             let destination = folder.appendingPathComponent(library)
             try checkAvailability(destination)
@@ -169,13 +221,19 @@ final class CloudSyncPlugin: CAPPlugin, CAPBridgedPlugin {
             NSFileCoordinator().coordinate(writingItemAt: destination, options: .forReplacing, error: &error) { url in
                 result = Result {
                     guard try self.location() == folder else { throw Failure.unavailable }
-                    try self.checkAvailability(url)
+                    let present = try self.checkAvailability(url)
+                    // Recheck the exact bytes under the write lock, even after a successful read.
+                    if let expected {
+                        let current = present
+                            ? try self.revision(self.contents(url, remainingBytes: self.limit)) : "missing"
+                        guard current == expected else { throw Failure.conflict }
+                    }
                     try data.write(to: url, options: .atomic)
                 }
             }
             guard error == nil, let result else { throw Failure.unavailable }
             try result.get()
-            return [:]
+            return ["revision": revision(data)]
         }
     }
 }

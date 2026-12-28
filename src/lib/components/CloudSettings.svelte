@@ -69,11 +69,24 @@
   <h2 id="cloud-title"><Icon name="transfer" />iCloud</h2>
   <SettingToggle
     label={messages.cloud.enable}
-    hint={messages.cloud.hint}
+    hint={$sync.automatic ? messages.cloud.automatic : messages.cloud.hint}
     checked={requested ?? $sync.enabled}
     {disabled}
     onchange={configure}
   />
+  {#if $sync.enabled && !$sync.automatic}
+    <p>{messages.cloud.firstTransfer}</p>
+  {/if}
+  {#if $sync.status !== 'idle'}
+    <p
+      role="status"
+      class:error={['error', 'invalid', 'conflict', 'unresolved'].includes($sync.status)}
+    >
+      {$sync.status === 'active' && $sync.automatic
+        ? messages.cloud.afterMatch
+        : messages.cloud[$sync.status]}
+    </p>
+  {/if}
   {#if $sync.enabled}
     <div class="form-actions">
       <button class="button secondary" type="button" {disabled} onclick={() => transfer('pull')}>
@@ -83,11 +96,6 @@
         <Icon name="upload" />{messages.cloud.push}
       </button>
     </div>
-  {/if}
-  {#if $sync.status !== 'idle'}
-    <p role="status" class:error={['error', 'invalid'].includes($sync.status)}>
-      {messages.cloud[$sync.status]}
-    </p>
   {/if}
 </section>
 
@@ -101,6 +109,7 @@
     <h2 id="cloud-confirm">{messages.cloud[direction]}</h2>
     <p id="cloud-warning">
       {direction === 'push' ? messages.cloud.replaceCloud : messages.cloud.replaceDevice}
+      {#if !$sync.automatic}{messages.cloud.automatic}{/if}
     </p>
     {#if copies.length > 1}
       <label

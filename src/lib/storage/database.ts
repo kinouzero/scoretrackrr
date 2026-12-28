@@ -25,7 +25,7 @@ import { restoreLegacyPlayer } from '#lib/domain/players';
 import { makeTeamReusable, restoreLegacyTeam } from '#lib/domain/teams';
 
 interface DeviceSetting {
-  key: 'deviceName' | 'deviceId' | 'theme' | 'language';
+  key: 'deviceName' | 'deviceId' | 'theme' | 'language' | 'cloudCheckpoint';
   value: string;
 }
 

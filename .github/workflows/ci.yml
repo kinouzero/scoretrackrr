@@ -39,6 +39,7 @@ jobs:
         shell: bash
     outputs:
       publish: ${{ steps.eligibility.outputs.publish }}
+      testflight_build: ${{ steps.eligibility.outputs.testflight_build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,8 +55,7 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" == 'push' && "$GITHUB_REF" == refs/tags/* ]]; then
             git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master
-            node scripts/release-eligibility.mjs
-            echo 'publish=true' >> "$GITHUB_OUTPUT"
+            node scripts/release-eligibility.mjs --allow-testflight
           else
             echo 'publish=false' >> "$GITHUB_OUTPUT"
           fi
@@ -99,7 +99,7 @@ jobs:
   ios:
     name: Verify iPhone and iPad archive
     needs: [verify, proxy]
-    if: ${{ needs.verify.outputs.publish == 'true' }}
+    if: ${{ needs.verify.outputs.publish == 'true' || needs.verify.outputs.testflight_build != '' }}
     runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
@@ -306,8 +306,12 @@ jobs:
 
   testflight:
     name: Sign and upload the tagged iPhone and iPad build
-    needs: [verify, publish]
-    if: github.event_name == 'push' && needs.verify.outputs.publish == 'true'
+    needs: [verify, proxy, ios, publish]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.verify.result == 'success' &&
+      needs.proxy.result == 'success' && needs.ios.result == 'success' &&
+      ((needs.verify.outputs.publish == 'true' && needs.publish.result == 'success') ||
+      (needs.verify.outputs.testflight_build != '' && needs.publish.result == 'skipped')) }}
     runs-on: macos-26-intel
     environment: testflight
     timeout-minutes: 55
@@ -334,9 +338,14 @@ jobs:
       - run: pnpm mobile:build
       - run: pnpm exec cap sync ios
       - name: Recheck the remote tag and master before signing
+        env:
+          TESTFLIGHT_BUILD: ${{ needs.verify.outputs.testflight_build }}
         run: |
           git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
-          node scripts/release-eligibility.mjs
+          node scripts/release-eligibility.mjs --allow-testflight
+          if [[ -n "$TESTFLIGHT_BUILD" ]]; then
+            echo "MOBILE_BUILD_NUMBER=$TESTFLIGHT_BUILD" >> "$GITHUB_ENV"
+          fi
       - name: Keep the original build number after an attempted delivery
         if: github.run_attempt != '1'
         shell: bash
@@ -376,7 +385,7 @@ jobs:
       - name: Recheck the remote tag and master before upload
         run: |
           git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
-          node scripts/release-eligibility.mjs
+          node scripts/release-eligibility.mjs --allow-testflight
       # The retry guard above reads this stable step name from earlier job attempts.
       - name: Verify and upload iOS build ${{ steps.build.outputs.number }}
         id: delivery
@@ -394,8 +403,8 @@ jobs:
 
   app-review:
     name: Submit the processed build to App Review
-    needs: testflight
-    if: github.event_name == 'push' && needs.testflight.outputs.build != ''
+    needs: [verify, testflight]
+    if: github.event_name == 'push' && needs.verify.outputs.publish == 'true' && needs.testflight.outputs.build != ''
     runs-on: ubuntu-24.04
     environment: testflight
     timeout-minutes: 50

@@ -56,17 +56,39 @@ const localPhoto = 'data:image/jpeg;base64,/9j/AA==';
 const accept = async () => 0;
 
 function bridge(snapshots: CloudFile[] = []) {
+  let bindingId: string | undefined = crypto.randomUUID();
+  let revision: string | undefined;
   return {
-    status: vi.fn(async () => ({ enabled: true })),
-    configure: vi.fn(async ({ enabled }: { enabled: boolean }) => ({ enabled })),
-    read: vi.fn(async () => ({ snapshots })),
-    write: vi.fn(async ({ snapshot }: { snapshot: string }) => {
-      snapshots.splice(0, snapshots.length, { snapshot, modifiedAt: timestamp });
+    status: vi.fn(async (): Promise<{ enabled: boolean; bindingId?: string }> => ({
+      enabled: !!bindingId,
+      bindingId,
+    })),
+    configure: vi.fn(async ({ enabled }: { enabled: boolean }) => {
+      bindingId = enabled ? (bindingId ?? crypto.randomUUID()) : undefined;
+      return { enabled, bindingId };
     }),
+    read: vi.fn(
+      async (options?: {
+        knownRevision: string;
+      }): Promise<{ snapshots: CloudFile[]; revision?: string }> => ({
+        snapshots:
+          options && (!revision || options.knownRevision === revision) ? [] : [...snapshots],
+        revision,
+      }),
+    ),
+    write: vi.fn(
+      async ({ snapshot, expectedRevision }: { snapshot: string; expectedRevision?: string }) => {
+        if (expectedRevision && expectedRevision !== (revision ?? 'missing'))
+          throw { code: 'CONFLICT' };
+        snapshots.splice(0, snapshots.length, { snapshot, modifiedAt: timestamp });
+        revision = crypto.randomUUID().replaceAll('-', '').repeat(2);
+        return { revision };
+      },
+    ),
   };
 }
 
-it('never transfers on startup, configuration, local edits, reconnection or foreground', async () => {
+it('waits for a successful initial transfer before reacting to edits, reconnection or foreground', async () => {
   const db = database();
   const api = bridge();
   vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
@@ -76,22 +98,26 @@ it('never transfers on startup, configuration, local edits, reconnection or fore
   expect(startCloudSync(db)).toBeUndefined();
   expect(capacitor.registerPlugin).not.toHaveBeenCalled();
   const sync = startCloudSync(db)!;
-  await vi.waitFor(() => expect(get(sync)).toEqual({ enabled: true, status: 'idle' }));
-  await sync.configure(false);
-  await sync.transfer('pull', accept);
-  api.configure.mockRejectedValueOnce(new Error('iCloud Drive unavailable'));
-  await sync.configure(true);
-  expect(get(sync)).toEqual({ enabled: false, status: 'error' });
-  await sync.configure(true);
-  await seedJournal(db);
-  vi.useFakeTimers();
-  window.dispatchEvent(new Event('online'));
-  window.dispatchEvent(new Event('scoretrackrr:preference'));
-  document.dispatchEvent(new Event('visibilitychange'));
-  await vi.advanceTimersByTimeAsync(65000);
-  expect(get(sync).enabled).toBe(true);
-  expect(api.read).not.toHaveBeenCalled();
-  expect(api.write).not.toHaveBeenCalled();
+  try {
+    await vi.waitFor(() => expect(get(sync)).toEqual({ enabled: true, status: 'idle' }));
+    await sync.configure(false);
+    await sync.transfer('pull', accept);
+    api.configure.mockRejectedValueOnce(new Error('iCloud Drive unavailable'));
+    await sync.configure(true);
+    expect(get(sync)).toEqual({ enabled: false, status: 'error' });
+    await sync.configure(true);
+    await seedJournal(db);
+    vi.useFakeTimers();
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('scoretrackrr:preference'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(65000);
+    expect(get(sync).enabled).toBe(true);
+    expect(api.read).not.toHaveBeenCalled();
+    expect(api.write).not.toHaveBeenCalled();
+  } finally {
+    sync.stop();
+  }
 });
 
 it('previews and pushes only the local copy, then replaces the other library without merging or changing device preferences', async () => {
@@ -282,4 +308,271 @@ it('rolls back the entire library if saved setups cannot be written', async () =
   expect(readPresets()).toEqual([]);
   expect(entries.get('scoretrackrr.entry.match')).toBe('pending');
   expect(api.write).not.toHaveBeenCalled();
+});
+
+async function linkedDevices() {
+  const phone = database(),
+    pad = database(),
+    api = bridge();
+  const first = new CloudSync(phone, api),
+    second = new CloudSync(pad, api);
+  await seedJournal(phone);
+  await first.configure();
+  await first.transfer('push', accept);
+  await second.configure();
+  await second.transfer('pull', accept);
+  expect(get(first).automatic).toBe(true);
+  expect(get(second).automatic).toBe(true);
+  return { phone, pad, api, first, second };
+}
+
+it('syncs both ways after confirmation, resumes on launch and never echoes a received library', async () => {
+  const { phone, pad, api, first, second } = await linkedDevices();
+  await pad.saveTheme('dark');
+  await first.refresh();
+  await second.refresh();
+  expect(api.write).toHaveBeenCalledOnce();
+  await phone.players.update('alice', { displayName: 'Alice Phone' });
+  await first.refresh();
+  expect(api.write.mock.calls[1]?.[0].expectedRevision).toMatch(/^[a-f0-9]{64}$/);
+  const reopened = new CloudSync(pad, api);
+  await reopened.configure();
+  expect(get(reopened).status).toBe('received');
+  expect((await pad.players.get('alice'))?.displayName).toBe('Alice Phone');
+  expect(await pad.readTheme()).toBe('dark');
+  await reopened.refresh();
+  expect(api.write).toHaveBeenCalledTimes(2);
+  await pad.players.update('alice', { displayName: 'Alice Pad' });
+  await reopened.refresh();
+  await first.refresh(false);
+  expect((await phone.players.get('alice'))?.displayName).toBe('Alice Pad');
+  await first.refresh();
+  expect(get(first).status).toBe('synced');
+  expect(api.write).toHaveBeenCalledTimes(3);
+  expect(api.write.mock.calls[2]![0].snapshot).not.toContain('cloudCheckpoint');
+});
+
+it('preserves independent edits until the user chooses the source and then resumes', async () => {
+  const { phone, pad, api, first, second } = await linkedDevices();
+  await phone.players.update('alice', { displayName: 'Phone' });
+  await pad.players.update('alice', { displayName: 'Pad' });
+  await first.refresh();
+  await second.refresh();
+  expect(get(second).status).toBe('conflict');
+  expect((await pad.players.get('alice'))?.displayName).toBe('Pad');
+  expect(api.write).toHaveBeenCalledTimes(2);
+  const restarted = new CloudSync(pad, api);
+  await restarted.configure();
+  expect(get(restarted).status).toBe('conflict');
+  await restarted.transfer('push', accept);
+  await first.refresh();
+  expect((await phone.players.get('alice'))?.displayName).toBe('Pad');
+  await phone.players.update('lucas', { displayName: 'Next' });
+  await first.refresh();
+  await restarted.refresh();
+  expect((await pad.players.get('lucas'))?.displayName).toBe('Next');
+});
+
+it('suspends sync during play and only replaces a paused library without a local draft', async () => {
+  const { phone, pad, api, first, second } = await linkedDevices();
+  await send(phone, 'phone');
+  await first.refresh();
+  expect(get(first).status).toBe('active');
+  expect(api.write).toHaveBeenCalledOnce();
+  await send(phone, 'phone', 1);
+  await first.refresh();
+  expect(get(first).status).toBe('sent');
+  entries.set('scoretrackrr.entry.match', 'score not committed');
+  await second.refresh();
+  expect(get(second).status).toBe('draft');
+  expect(entries.get('scoretrackrr.entry.match')).toBe('score not committed');
+  expect(await pad.scoreEvents.count()).toBe(0);
+  entries.delete('scoretrackrr.entry.match');
+  await second.refresh(false);
+  expect((await pad.matchProjections.get('match'))?.status).toBe('paused');
+  expect(await pad.scoreEvents.count()).toBe(2);
+});
+
+it('retries pending downloads and failed uploads without overwriting a missing or invalid file', async () => {
+  const { phone, pad, api, first, second } = await linkedDevices();
+  await phone.players.update('alice', { displayName: 'Offline' });
+  api.read.mockResolvedValueOnce({ snapshots: [] });
+  await first.refresh();
+  expect(get(first).status).toBe('missing');
+  api.read.mockResolvedValueOnce({
+    snapshots: [{ snapshot: 'broken', modifiedAt: timestamp }],
+    revision: 'a'.repeat(64),
+  });
+  await first.refresh(false);
+  expect(get(first).status).toBe('invalid');
+  expect(api.write).toHaveBeenCalledOnce();
+  api.write.mockRejectedValueOnce({ code: 'CONFLICT' });
+  await first.refresh(false);
+  expect(get(first).status).toBe('conflict');
+  api.write.mockRejectedValueOnce({ code: 'UNRESOLVED' });
+  await first.refresh(false);
+  expect(get(first).status).toBe('unresolved');
+  api.write.mockRejectedValueOnce(new Error('offline'));
+  await first.refresh(false);
+  expect(get(first).status).toBe('error');
+  await first.refresh(false);
+  expect(get(first).status).toBe('sent');
+  api.read.mockRejectedValueOnce({ code: 'PENDING' });
+  await second.refresh(false);
+  expect(get(second).status).toBe('pending');
+  await second.refresh(false);
+  expect((await pad.players.get('alice'))?.displayName).toBe('Offline');
+});
+
+it('does not continue syncing after disabling, switching accounts or cancelling the first transfer', async () => {
+  const { phone, api, first } = await linkedDevices();
+  await first.configure(false);
+  await phone.players.update('alice', { displayName: 'Local' });
+  await first.configure(true);
+  await first.transfer('push', async () => undefined);
+  await first.refresh();
+  expect(get(first).automatic).toBeUndefined();
+  expect(api.write).toHaveBeenCalledOnce();
+  await first.transfer('push', accept);
+  api.status.mockResolvedValueOnce({ enabled: true, bindingId: crypto.randomUUID() });
+  await first.refresh();
+  expect(get(first)).toEqual({ status: 'error', enabled: false });
+  const other = bridge();
+  const reopened = new CloudSync(phone, other);
+  await reopened.configure();
+  expect(get(reopened).automatic).toBeUndefined();
+  expect(other.read).not.toHaveBeenCalled();
+  expect(other.write).not.toHaveBeenCalled();
+});
+
+it('detects changes committed locally while the shared file was being downloaded', async () => {
+  const { phone, pad, api, first, second } = await linkedDevices();
+  await phone.players.update('alice', { displayName: 'Phone' });
+  await first.refresh();
+  const remote = await api.read();
+  api.read.mockImplementationOnce(async () => {
+    await pad.players.update('alice', { displayName: 'Local change' });
+    return remote;
+  });
+  await second.refresh(false);
+  expect(get(second).status).toBe('conflict');
+  expect((await pad.players.get('alice'))?.displayName).toBe('Local change');
+  await second.transfer('pull', accept);
+  expect((await pad.players.get('alice'))?.displayName).toBe('Phone');
+});
+
+it('propagates the last deletion only after an initial nonempty transfer', async () => {
+  const phone = database(),
+    pad = database(),
+    api = bridge();
+  await new CatalogRepository(phone).initialize(timestamp);
+  const sync = new CloudSync(phone, api);
+  await sync.configure();
+  await sync.transfer('push', accept);
+  expect(get(sync).status).toBe('empty');
+  expect(get(sync).automatic).toBeUndefined();
+  await new CatalogRepository(phone).setFavorite('petanque', true);
+  await sync.transfer('push', accept);
+  const receive = new CloudSync(pad, api);
+  await receive.configure();
+  await receive.transfer('pull', accept);
+  await new CatalogRepository(phone).setFavorite('petanque', false);
+  await sync.refresh();
+  await receive.refresh();
+  expect(get(receive).status).toBe('received');
+  expect((await pad.games.get('petanque'))?.favorite).toBe(false);
+});
+
+it('coalesces committed edits from another Dexie connection and retries on reconnect', async () => {
+  const { phone, api, first } = await linkedDevices();
+  const ui = new LocalDatabase(phone.name);
+  const network = { onLine: false };
+  vi.stubGlobal('navigator', network);
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
+  vi.stubGlobal('window', new EventTarget());
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  first.listen();
+  try {
+    await ui.players.update('alice', { displayName: 'Alice offline' });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(get(first).status).toBe('offline');
+    expect(api.write).toHaveBeenCalledOnce();
+    network.onLine = true;
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(api.write).toHaveBeenCalledTimes(2));
+    await ui.players.update('alice', { displayName: 'Alice 1' });
+    await ui.players.update('alice', { displayName: 'Alice 2' });
+    savePresets([setup]);
+    window.dispatchEvent(new Event('scoretrackrr:preference'));
+    await vi.advanceTimersByTimeAsync(1500);
+    await vi.waitFor(() => expect(api.write).toHaveBeenCalledTimes(3));
+    const uploaded = JSON.parse(api.write.mock.calls[2]![0].snapshot);
+    expect(uploaded.backup).toContain('Alice 2');
+    expect(uploaded.presets).toEqual([setup]);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(api.write).toHaveBeenCalledTimes(3);
+  } finally {
+    first.stop();
+    ui.close();
+  }
+});
+
+it('receives changes while visible and on foreground, and stops polling when disabled', async () => {
+  const { phone, pad, api, first, second } = await linkedDevices();
+  const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  vi.stubGlobal('document', page);
+  vi.stubGlobal('window', new EventTarget());
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  second.listen();
+  try {
+    await phone.players.update('alice', { displayName: 'Alice first' });
+    await first.refresh();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.waitFor(async () =>
+      expect((await pad.players.get('alice'))?.displayName).toBe('Alice first'),
+    );
+    page.visibilityState = 'hidden';
+    page.dispatchEvent(new Event('visibilitychange'));
+    await phone.players.update('alice', { displayName: 'Alice second' });
+    await first.refresh();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect((await pad.players.get('alice'))?.displayName).toBe('Alice first');
+    page.visibilityState = 'visible';
+    page.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(async () =>
+      expect((await pad.players.get('alice'))?.displayName).toBe('Alice second'),
+    );
+    await second.configure(false);
+    api.read.mockClear();
+    await vi.advanceTimersByTimeAsync(40_000);
+    window.dispatchEvent(new Event('online'));
+    expect(api.read).not.toHaveBeenCalled();
+  } finally {
+    second.stop();
+  }
+});
+
+it('recovers a completed upload after an interruption without duplicating it or discarding a draft', async () => {
+  const { phone, api } = await linkedDevices();
+  await phone.players.update('alice', { displayName: 'Already uploaded' });
+  await api.write({ snapshot: (await prepareUpload(phone)).snapshot });
+  entries.set('scoretrackrr.entry.match', 'uncommitted draft');
+  const restarted = new CloudSync(phone, api);
+  await restarted.configure();
+  await restarted.refresh();
+  expect(get(restarted).status).toBe('synced');
+  expect(api.write).toHaveBeenCalledTimes(2);
+  expect(entries.get('scoretrackrr.entry.match')).toBe('uncommitted draft');
+});
+
+it('requires a new initial choice if the stored checkpoint is damaged', async () => {
+  const { phone, api } = await linkedDevices();
+  await phone.deviceSettings.put({ key: 'cloudCheckpoint', value: 'incomplete' });
+  api.read.mockClear();
+  const restarted = new CloudSync(phone, api);
+  await restarted.configure();
+  await restarted.refresh();
+  expect(get(restarted).automatic).toBeUndefined();
+  expect(api.read).not.toHaveBeenCalled();
+  expect(api.write).toHaveBeenCalledOnce();
 });

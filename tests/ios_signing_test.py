@@ -145,6 +145,26 @@ class SigningTest(unittest.TestCase):
                 sign_ios.sign(self.root, {**self.env, field: value})
         self.assertIsNone(self.options)
 
+    def test_exports_the_exact_testflight_build(self):
+        sign_ios.sign(self.root, {**self.env, "GITHUB_REF": "refs/tags/v1.2.3-testflight.6"})
+        self.assertEqual(self.options["destination"], "export")
+        self.assertIs(self.options["manageAppVersionAndBuildNumber"], False)
+        self.assert_restored()
+
+    def test_rejects_invalid_testflight_tags_before_keychain_access(self):
+        for tag, build in (
+            ("v1.2.4-testflight.6", "6"),
+            ("v1.2.3-testflight.7", "6"),
+            ("v1.2.3-testflight.06", "06"),
+            ("v1.2.3-testflight.0", "0"),
+            ("v1.2.3-testflight.6.extra", "6"),
+            ("v1.2.3-beta.6", "6"),
+        ):
+            env = {**self.env, "GITHUB_REF": f"refs/tags/{tag}", "MOBILE_BUILD_NUMBER": build}
+            with self.subTest(tag=tag), self.assertRaisesRegex(RuntimeError, "pushed release"):
+                sign_ios.sign(self.root, env)
+        subprocess.run.assert_not_called()
+
     def test_missing_signing_secrets_fail_before_keychain_access(self):
         for field in ("APPLE_DISTRIBUTION_P12_BASE64", "APPLE_DISTRIBUTION_P12_PASSWORD",
                       "APPLE_APP_STORE_PROFILE_BASE64"):

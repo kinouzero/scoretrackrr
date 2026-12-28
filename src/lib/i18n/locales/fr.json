@@ -3,7 +3,13 @@
     "defaultMessage": "Utiliser iCloud Drive"
   },
   "cloud.hint": {
-    "defaultMessage": "Utilisez le même compte Apple sur les deux appareils. Vous choisissez quand transférer les profils, photos, e-mails, équipes, favoris, configurations et parties. Aucune fusion automatique."
+    "defaultMessage": "Utilisez le même compte Apple sur vos appareils pour synchroniser les profils, photos, adresses e-mail, équipes, favoris, configurations et parties."
+  },
+  "cloud.firstTransfer": {
+    "defaultMessage": "Envoyez la copie à conserver, puis récupérez-la sur l’autre appareil. La synchronisation devient automatique après le premier transfert confirmé sur chaque appareil."
+  },
+  "cloud.automatic": {
+    "defaultMessage": "Vos données se synchronisent automatiquement pendant l’utilisation de l’app et à chaque retour au premier plan."
   },
   "cloud.push": {
     "defaultMessage": "Envoyer vers iCloud"
@@ -12,7 +18,7 @@
     "defaultMessage": "Récupérer depuis iCloud"
   },
   "cloud.replaceCloud": {
-    "defaultMessage": "Cette copie de l’appareil remplacera toutes les données Scoretrackrr dans iCloud. Les autres appareils garderont leurs données jusqu’à la prochaine récupération."
+    "defaultMessage": "Les données de cet appareil remplaceront toute la copie iCloud et seront transmises aux autres appareils synchronisés."
   },
   "cloud.replaceDevice": {
     "defaultMessage": "Cette copie iCloud remplacera toutes les données Scoretrackrr de cet appareil, y compris les saisies en attente. Vos réglages resteront inchangés."
@@ -29,11 +35,29 @@
   "cloud.received": {
     "defaultMessage": "La copie choisie a été restaurée sur cet appareil."
   },
+  "cloud.synced": {
+    "defaultMessage": "Vos données sont à jour."
+  },
+  "cloud.offline": {
+    "defaultMessage": "Vous êtes hors ligne. La synchronisation reprendra dès que la connexion sera rétablie."
+  },
   "cloud.pending": {
-    "defaultMessage": "iCloud Drive télécharge le fichier. Réessayez dans quelques instants."
+    "defaultMessage": "iCloud Drive télécharge la copie. Si le transfert ne reprend pas, réessayez dans quelques instants."
   },
   "cloud.active": {
     "defaultMessage": "Mettez la partie en pause ou terminez-la avant de récupérer vos données."
+  },
+  "cloud.afterMatch": {
+    "defaultMessage": "La synchronisation reprendra à la pause ou à la fin de la partie."
+  },
+  "cloud.draft": {
+    "defaultMessage": "Validez ou effacez votre saisie en attente pour reprendre la synchronisation."
+  },
+  "cloud.conflict": {
+    "defaultMessage": "Les deux copies ont changé. Pour garder celle de cet appareil, envoyez-la vers iCloud. Pour garder celle d’iCloud, récupérez-la. Les copies ne seront pas fusionnées."
+  },
+  "cloud.unresolved": {
+    "defaultMessage": "iCloud Drive signale un conflit de versions. La synchronisation est suspendue. Exportez une sauvegarde JSON avant de résoudre le conflit."
   },
   "cloud.empty": {
     "defaultMessage": "Cet appareil ne contient rien à envoyer. La copie iCloud est inchangée."

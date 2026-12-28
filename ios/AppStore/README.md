@@ -12,7 +12,12 @@ The web and Android builds do not require an Apple account. The App Store versio
 
 ## Check iCloud and photos
 
-Associate the iCloud Documents container `iCloud.app.scoretrackrr.mobile` with the explicit app ID before creating the distribution profile. Verify the signed entitlements. Test with synthetic profiles on an iPhone and iPad using the same iCloud account. Push data from the iPhone, then pull it on the iPad. Check that opening the app or editing a score offline never merges data. Cancel each replacement once and verify that the destination stays unchanged. Check the camera and library choices in the native image picker.
+Associate the iCloud Documents container `iCloud.app.scoretrackrr.mobile` with the explicit app ID before creating the distribution profile. Verify the signed entitlements. Test with synthetic profiles on an iPhone and iPad using the same Apple Account.
+
+1. Enable iCloud Drive on both devices. Cancel the first send and retrieval once each. Verify that neither enabling sync nor canceling a transfer changes the destination.
+2. Send the iPhone library to iCloud, then retrieve it on the iPad. Make a change on each device in turn. Verify that the other device picks it up automatically while open and after returning to the foreground. Check that local preferences stay unchanged.
+3. Check that sync waits for an active match to pause or finish and protects unsaved scores. Edit both libraries offline, reconnect and verify that sync pauses until you choose a copy. Check both choices with separate test data.
+4. Disable sync, make another change and reenable it. Verify that sync waits for a new confirmed transfer. Check the camera and library choices in the native image picker.
 
 ## Configure GitHub Actions
 
@@ -47,6 +52,12 @@ gh secret set ASC_PRIVATE_KEY --repo kinouzero/scoretrackrr --env testflight < /
 
 Renew the certificate and profile before they expire. When replacing the certificate, regenerate the profile with the new certificate and update all three signing secrets before the next release. Regenerate the profile whenever the app's capabilities change.
 
+## Send a build to TestFlight only
+
+Push a new annotated tag on a verified `master` commit using the form `v<version>-testflight.<build>`. For example, use `v0.2.0-testflight.6` when `package.json` contains `0.2.0` and Apple’s next available build number is 6. The pipeline checks the exact build number again before signing and uploading. It stops if the number is already taken. Never move a published tag.
+
+The same quality checks, iOS archive, signature and upload steps run. The job leaves the GitHub release, container images and App Review submission unchanged. Check TestFlight for processing and internal testing availability. A subsequent stable release uses the next available Apple build number for its version.
+
 ## Publish from a release tag
 
 1. Prepare the listing and review information above. Update the version and the French and English release notes in [whats-new.json](whats-new.json) alongside `package.json`. Check the text before tagging.
@@ -75,4 +86,4 @@ After processing, test the uploaded build on an iPhone and iPad through TestFlig
 
 ## Review notes
 
-No login, subscription, server, or external accessory is required to score a game. Select Games, choose a game, add two players and start scoring. For darts, choose X01 or Cricket and enter scores manually. The optional Bluetooth control pairs with a GranBoard 3s for automatic input. Settings contains JSON backup, restore, appearance, language and privacy information. On iOS you can also explicitly send or retrieve your data using your own iCloud account.
+No login, subscription, server, or external accessory is required to score a game. Select Games, choose a game, add two players and start scoring. For darts, choose X01 or Cricket and enter scores manually. The optional Bluetooth control pairs with a GranBoard 3s for automatic input. Settings contains JSON backup, restore, appearance, language and privacy information. Optional iCloud sync starts on each iPhone or iPad after you enable it and confirm the first send or retrieval. If both copies change independently, you choose which library to keep.

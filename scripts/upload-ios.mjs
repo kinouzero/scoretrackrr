@@ -12,7 +12,7 @@ import { appId } from './apple-build.mjs';
  * @param {string} phase
  */
 export function uploadIos(env, run = execFileSync, phase = 'ci-upload') {
-  if (phase !== 'ci-sign' && phase !== 'ci-upload') throw new Error('Invalid iOS release phase.');
+  if (phase !== 'ci-upload') throw new Error('Invalid iOS release phase. Expected ci-upload.');
   if (
     env.GITHUB_EVENT_NAME !== 'push' ||
     env.GITHUB_REF !== `refs/tags/v${pkg.version}` ||
@@ -33,7 +33,7 @@ export function uploadIos(env, run = execFileSync, phase = 'ci-upload') {
     const keyPath = join(directory, `AuthKey_${keyId}.p8`);
     writeFileSync(keyPath, privateKey, { flag: 'wx', mode: 0o600 });
 
-    // Keep the PEM and all unrelated CI credentials out of Bash, Xcode and build phases.
+    // Keep the PEM and unrelated CI credentials out of the upload process.
     const { PATH, HOME, USER, LOGNAME, TMPDIR, LANG, LC_ALL, DEVELOPER_DIR } = env;
     run('bash', ['scripts/build-ios.sh', phase], {
       cwd: resolve(import.meta.dirname, '..'),
@@ -63,7 +63,7 @@ export function uploadIos(env, run = execFileSync, phase = 'ci-upload') {
 
 if (import.meta.main) {
   try {
-    uploadIos(process.env, execFileSync, process.argv[2] ?? '');
+    uploadIos(process.env, execFileSync, process.argv.length === 3 ? process.argv[2] : '');
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'iOS upload failed.');
     process.exitCode = 1;

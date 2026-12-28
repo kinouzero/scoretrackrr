@@ -12,38 +12,54 @@ The web and Android builds do not require an Apple account. The App Store versio
 
 ## Check iCloud and photos
 
-Associate the iCloud Documents container `iCloud.app.scoretrackrr.mobile` with the explicit app ID. Use automatic provisioning and verify the signed entitlements. Test with synthetic profiles on an iPhone and iPad using the same iCloud account. Push data from the iPhone, then pull it on the iPad. Check that opening the app or editing a score offline never merges data. Cancel each replacement once and verify that the destination stays unchanged. Check the camera and library choices in the native image picker.
+Associate the iCloud Documents container `iCloud.app.scoretrackrr.mobile` with the explicit app ID before creating the distribution profile. Verify the signed entitlements. Test with synthetic profiles on an iPhone and iPad using the same iCloud account. Push data from the iPhone, then pull it on the iPad. Check that opening the app or editing a score offline never merges data. Cancel each replacement once and verify that the destination stays unchanged. Check the camera and library choices in the native image picker.
 
 ## Configure GitHub Actions
 
 Use **Settings → Environments → testflight** in the [Scoretrackrr repository](https://github.com/kinouzero/scoretrackrr/settings/environments). Restrict deployments to selected tags matching `v*.*.*`. Limit who can create and move release tags. The workflow also verifies the tag, source commit, version and remote `master` history before each Apple job.
 
-Create a dedicated [App Store Connect team API key](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/) under **Users and Access → Integrations → App Store Connect API → Team Keys**. Use an account with App Manager access for submission and the permissions required for automatic provisioning and [cloud signing](https://developer.apple.com/help/account/certificates/cloud-managed-certificates/). Team keys can affect other apps on the same team. Keep the downloaded file in secure storage. Apple only allows one download.
+### Prepare the signing identity and API key
+
+1. On a trusted Mac, create a dedicated **Apple Distribution** certificate for the paid team. In Keychain Access, export the certificate and its private key together as a password-protected PKCS#12 (`.p12`) file.
+2. In Apple Developer, [create an App Store Connect distribution profile](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/). Select `app.scoretrackrr.mobile` and the certificate from step 1. Download the `.mobileprovision` file. It must authorize iCloud Documents and the `iCloud.app.scoretrackrr.mobile` container.
+3. Under **Users and Access → Integrations → App Store Connect API → Team Keys**, create a dedicated [team API key](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/) with the App Manager role. CI uses this key only to check build numbers, upload the signed IPA and submit it for review. Team keys can affect other apps on the same team. Apple allows one download of the `.p8` file.
+
+Store these files and the export password securely outside the repository. Set the following values in the `testflight` environment.
 
 | Environment setting | Name | Value |
 | --- | --- | --- |
+| Secret | `APPLE_DISTRIBUTION_P12_BASE64` | Base64-encoded `.p12` containing the distribution certificate and private key |
+| Secret | `APPLE_DISTRIBUTION_P12_PASSWORD` | Password used to export the `.p12` |
+| Secret | `APPLE_APP_STORE_PROFILE_BASE64` | Base64-encoded App Store Connect `.mobileprovision` file |
 | Secret | `ASC_PRIVATE_KEY` | Full contents of the downloaded `.p8`, including both PEM delimiters and line breaks |
 | Variable | `ASC_KEY_ID` | Key ID in Team Keys |
 | Variable | `ASC_ISSUER_ID` | Issuer ID in Team Keys |
 | Variable | `APPLE_TEAM_ID` | Ten-character team ID from the Apple Developer membership |
 
-Upload the file to the environment secret directly from a trusted Mac if you prefer the GitHub CLI. Replace the example path with the private file's location.
+With the GitHub CLI on macOS, replace the example paths and enter the export password at the hidden prompt. Keep the encoded values out of logs and shell history.
 
 ```sh
+base64 -i /path/to/Distribution.p12 | gh secret set APPLE_DISTRIBUTION_P12_BASE64 --repo kinouzero/scoretrackrr --env testflight
+gh secret set APPLE_DISTRIBUTION_P12_PASSWORD --repo kinouzero/scoretrackrr --env testflight
+base64 -i /path/to/Scoretrackrr.mobileprovision | gh secret set APPLE_APP_STORE_PROFILE_BASE64 --repo kinouzero/scoretrackrr --env testflight
 gh secret set ASC_PRIVATE_KEY --repo kinouzero/scoretrackrr --env testflight < /path/to/AuthKey_KEYID.p8
 ```
+
+Renew the certificate and profile before they expire. When replacing the certificate, regenerate the profile with the new certificate and update all three signing secrets before the next release. Regenerate the profile whenever the app's capabilities change.
 
 ## Publish from a release tag
 
 1. Prepare the listing and review information above. Update the version and the French and English release notes in [whats-new.json](whats-new.json) alongside `package.json`. Check the text before tagging.
 2. Follow the [release procedure](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Releases). After the GitHub release and images succeed, the macOS job checks Apple's iOS builds and uploads for that version. It starts at 1 or adds one to the highest used number, including uploads that are still processing. Version 0.2.0 build 3 is followed by 0.2.0 build 4. Version 0.3.0 starts at 1. Avoid simultaneous uploads from Organizer.
-3. The macOS runner stages a Release archive without Apple credentials. Xcode then exports an App Store IPA with automatic cloud signing. Before [uploading with altool](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/), CI rechecks the tag and available build number, unpacks the IPA and verifies its signature, team, bundle, version, iCloud entitlements and export declaration. The key files are temporary. TestFlight group membership stays unchanged.
-4. The iOS app includes the owner's [export compliance declaration](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption) in `ios/App/App/Info.plist`. The Boolean `ITSAppUsesNonExemptEncryption` is set to `false` for the current app and its libraries. If Apple returns `null` after processing, CI [applies the verified declaration](https://developer.apple.com/documentation/appstoreconnectapi/buildupdaterequest/data-data.dictionary/attributes-data.dictionary) once to that exact build. It polls every 30 seconds for up to about 40 minutes and stops if Apple reports a conflicting answer. Reassess this declaration whenever encryption use changes, including in dependencies. Update the plist, IPA verification and review automation together.
-5. The job creates the iOS version if necessary and fills missing **What's New** fields for updates. It enables [automatic release after approval](https://developer.apple.com/documentation/appstoreconnectapi/appstoreversionupdaterequest/data-data.dictionary/attributes-data.dictionary) for new versions and editable drafts. It preserves any scheduled release or earliest release date. Before submitting, CI checks that only this version and build are selected. Check the [review status](https://appstoreconnect.apple.com/apps/6852797924/distribution) after the job finishes.
+3. The macOS runner stages a Release archive without Apple credentials. It imports the signing identity into a temporary, isolated keychain and installs the matching profile. Xcode exports the App Store IPA offline with manual signing. This step requires neither cloud signing nor automatic provisioning.
+4. Before [uploading with altool](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/), CI rechecks the remote tag, `master` history and available build number. It unpacks the IPA and verifies its signature, team, bundle ID, version, build number, iCloud entitlements and export declaration. TestFlight group membership stays unchanged.
+5. The iOS app includes the owner's [export compliance declaration](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption) in `ios/App/App/Info.plist`. The Boolean `ITSAppUsesNonExemptEncryption` is set to `false` for the current app and its libraries. If Apple returns `null` after processing, CI [applies the verified declaration](https://developer.apple.com/documentation/appstoreconnectapi/buildupdaterequest/data-data.dictionary/attributes-data.dictionary) once to that exact build. It polls every 30 seconds for up to about 40 minutes and stops if Apple reports a conflicting answer. Reassess this declaration whenever encryption use changes, including in dependencies. Update the plist, IPA verification and review automation together.
+6. The job creates the iOS version if necessary and fills missing **What's New** fields for updates. It enables [automatic release after approval](https://developer.apple.com/documentation/appstoreconnectapi/appstoreversionupdaterequest/data-data.dictionary/attributes-data.dictionary) for new versions and editable drafts. It preserves any scheduled release or earliest release date. Before submitting, CI checks that only this version and build are selected. Check the [review status](https://appstoreconnect.apple.com/apps/6852797924/distribution) after the job finishes.
 
 ### Recover a failed run
 
-- The archive, cloud signing and upload steps have separate time limits of 20, 10 and 15 minutes. If signing fails, check the team, key permissions, iCloud container and Apple agreements. If upload times out, check App Store Connect for the build number in the log before retrying.
+- If signing fails, check the `.p12` password and private key, the validity dates of both the certificate and profile, and the certificate selected for the profile. Confirm the team ID, bundle ID and iCloud container match the app.
+- If an API request fails, check the team key, issuer ID, App Manager role and pending Apple agreements. If upload times out, check App Store Connect for the build number in the log before retrying.
 - If upload succeeded, fix missing metadata, compliance answers or review issues in App Store Connect. In GitHub Actions, rerun only the **Submit the processed build to App Review** job to reuse that exact build. After a delivery attempt, the same workflow run refuses to allocate a different build number. A new tag push starts a new workflow run.
 - CI leaves an in-progress review, a draft with other items and a different build already prepared for review untouched. Resolve any conflict in App Store Connect and rerun the review job. If the owner [withdraws the old submission](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/remove-a-submission-from-review/), wait for **Developer Rejected** before retrying. Use a new version for an app that has already shipped.
 

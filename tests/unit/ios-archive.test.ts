@@ -28,6 +28,10 @@ const fakeTools = `
   }
   ditto() {
     [[ "$1" == -x && "$2" == -k && "$3" == "$PWD/build-ios/ci/export/App.ipa" ]] || return 1
+    if env | grep -Eq '^(ASC_|API_PRIVATE_KEYS_DIR=)'; then
+      echo 'Unexpected API credentials while unpacking the IPA.' >&2
+      return 1
+    fi
     mkdir -p "$4/Payload"
     cp -R "$PWD/Payload/App.app" "$4/Payload"
   }
@@ -131,28 +135,29 @@ function run(
   });
 }
 
-it('stages an archive without an Apple account and only provisions the App Store export', () => {
+it('stages an archive without an Apple account or provisioning updates', () => {
   const staged = run('ci-archive');
   expect(staged.status, staged.stderr).toBe(0);
   expect(staged.stdout).toContain('CODE_SIGN_IDENTITY=-|AD_HOC_CODE_SIGNING_ALLOWED=YES');
   expect(staged.stdout).not.toMatch(
     /allowProvisioningUpdates|authenticationKey|exportArchive|altool/,
   );
+});
 
+it('rejects the obsolete cloud signing step even with API credentials', () => {
   const signed = run('ci-sign', {
     ASC_KEY_PATH: key,
     ASC_KEY_ID: 'KEYID',
     ASC_ISSUER_ID: 'ISSUER',
   });
-  expect(signed.status, signed.stderr).toBe(0);
-  expect(signed.stdout).toContain('-exportArchive|');
-  expect(signed.stdout).toContain(`-authenticationKeyPath|${key}`);
-  expect(signed.stdout).toContain('destination -string export');
-  expect(signed.stdout).not.toMatch(/CODE_SIGN_IDENTITY|altool/);
+  expect(signed.status).toBe(1);
+  expect(signed.stderr).toContain('Expected check');
+  expect(signed.stdout).not.toMatch(/xcodebuild|altool/);
 });
 
 it('delivers the exact signed IPA with the expected version and temporary key', () => {
   const result = run('ci-upload', {
+    API_PRIVATE_KEYS_DIR: '/untrusted',
     ASC_APP_ID: '12345',
     ASC_KEY_PATH: key,
     ASC_KEY_ID: 'KEYID',
@@ -161,7 +166,7 @@ it('delivers the exact signed IPA with the expected version and temporary key', 
   });
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toContain('verified');
-  expect(result.stdout).not.toContain('xcodebuild');
+  expect(result.stdout).not.toMatch(/xcodebuild|allowProvisioningUpdates|authenticationKey/);
   expect(result.stdout).toContain(
     `xcrun|altool|--upload-package|${cwd}/build-ios/ci/export/App.ipa`,
   );
@@ -172,6 +177,8 @@ it('delivers the exact signed IPA with the expected version and temporary key', 
 });
 
 it.each([
+  ['missing API key file', 'ASC_KEY_PATH', ''],
+  ['missing App Store ID', 'ASC_APP_ID', ''],
   ['different build', 'FIXTURE_BUILD', '2'],
   ['different signing team', 'FIXTURE_TEAM', 'not set'],
   ['missing iCloud capabilities', 'SIGNED_ENTITLEMENTS', '{}'],

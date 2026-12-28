@@ -34,7 +34,7 @@ it.each([
   'numbers builds after processed %j and processing %j',
   async (versions, pending, expected) => {
     const uploads = pending.map((cfBundleVersion) => ({
-      attributes: { cfBundleVersion, state: 'PROCESSING' },
+      attributes: { cfBundleVersion, state: { state: 'PROCESSING' } },
     }));
     const { api } = fixture(builds(versions), Response.json({ data: uploads }));
     await expect(nextBuildNumber(api, '1.2.3')).resolves.toBe(expected);
@@ -47,6 +47,29 @@ it('aborts when another upload took the planned number during signing', async ()
     Response.json({ data: [{ attributes: { cfBundleVersion: '4' } }] }),
   );
   await expect(nextBuildNumber(api, '1.2.3', '4')).rejects.toThrow(/build number changed/);
+});
+
+it('blocks redelivery of an Apple reservation even before the binary arrives', async () => {
+  const reservation = {
+    type: 'buildUploads',
+    id: 'reserved-build',
+    attributes: {
+      platform: 'IOS',
+      cfBundleShortVersionString: '0.2.0',
+      cfBundleVersion: '5',
+      state: { state: 'AWAITING_UPLOAD' },
+      uploadedDate: null,
+    },
+  };
+  const { api } = fixture(
+    builds(['4']),
+    Response.json({ data: [reservation] }),
+    builds(['4']),
+    Response.json({ data: [reservation] }),
+  );
+  // A retry is pinned to the original build. Only a new release run may advance it.
+  await expect(nextBuildNumber(api, '0.2.0', '5')).rejects.toThrow(/build number changed/);
+  await expect(nextBuildNumber(api, '0.2.0')).resolves.toBe(6);
 });
 
 it('keeps the original app, iOS and version filters and only forwards the pagination cursor', async () => {

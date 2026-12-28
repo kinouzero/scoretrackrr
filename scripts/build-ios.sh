@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # The default archive is for offline validation. Only upload and ci-upload deliver a build.
 set -euo pipefail
-cd "$(dirname "$0")/.."
 mode=${1:-check}
+if [[ "$mode" == ci-upload ]]; then
+  # Only altool needs the API credentials. Keep them out of IPA verification tools.
+  unset ASC_PRIVATE_KEY API_PRIVATE_KEYS_DIR
+  export -n ASC_KEY_PATH ASC_KEY_ID ASC_ISSUER_ID ASC_APP_ID
+fi
+cd "$(dirname "$0")/.."
 build_number=${MOBILE_BUILD_NUMBER:-1}
 team=${APPLE_TEAM_ID:-}
 if [[ ! "$build_number" =~ ^[1-9][0-9]*$ ]]; then
@@ -15,43 +20,48 @@ export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer
 out="$PWD/build-ios/$mode"
 signing=()
 provisioning=()
+require_api_key() {
+  if [[ ! -f "${ASC_KEY_PATH:-}" || ! -r "${ASC_KEY_PATH:-}" ]]; then
+    echo 'Set ASC_KEY_PATH to a readable App Store Connect key file.' >&2
+    exit 1
+  fi
+  : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}"
+}
 case "$mode" in
   check) signing+=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO) ;;
-  archive|upload|ci-archive|ci-sign|ci-upload)
+  archive|upload|ci-archive|ci-upload)
     if [[ ! "$team" =~ ^[A-Z0-9]{10}$ ]]; then
       echo 'Set APPLE_TEAM_ID to the 10-character Apple Developer team ID.' >&2
       exit 1
     fi
     if [[ "$mode" == ci-* ]]; then out="$PWD/build-ios/ci"; fi
-    signing+=("DEVELOPMENT_TEAM=$team" CODE_SIGN_STYLE=Automatic)
-    if [[ "$mode" == ci-archive ]]; then
+    if [[ "$mode" == ci-upload ]]; then
+      require_api_key
+      : "${ASC_APP_ID:?}"
+    elif [[ "$mode" == ci-archive ]]; then
       # Preserve capabilities without requesting a development identity on a fresh runner.
       # Only the subsequent App Store export can produce the distributable signature.
+      signing+=("DEVELOPMENT_TEAM=$team" CODE_SIGN_STYLE=Automatic)
       signing+=(CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES)
     else
+      signing+=("DEVELOPMENT_TEAM=$team" CODE_SIGN_STYLE=Automatic)
       provisioning+=(-allowProvisioningUpdates)
-      if [[ "$mode" == ci-* || -n "${ASC_KEY_PATH:-}${ASC_KEY_ID:-}${ASC_ISSUER_ID:-}" ]]; then
-        if [[ ! -f "${ASC_KEY_PATH:-}" || ! -r "${ASC_KEY_PATH:-}" ]]; then
-          echo 'Set ASC_KEY_PATH to a readable App Store Connect key file.' >&2
-          exit 1
-        fi
+      if [[ -n "${ASC_KEY_PATH:-}${ASC_KEY_ID:-}${ASC_ISSUER_ID:-}" ]]; then
+        require_api_key
         provisioning+=(
           -authenticationKeyPath "$ASC_KEY_PATH"
-          -authenticationKeyID "${ASC_KEY_ID:?}"
-          -authenticationKeyIssuerID "${ASC_ISSUER_ID:?}"
+          -authenticationKeyID "$ASC_KEY_ID"
+          -authenticationKeyIssuerID "$ASC_ISSUER_ID"
         )
       fi
       signing+=("${provisioning[@]}")
     fi
     ;;
-  *) echo 'Expected check, archive, upload, ci-archive, ci-sign or ci-upload.' >&2; exit 1 ;;
+  *) echo 'Expected check, archive, upload, ci-archive or ci-upload.' >&2; exit 1 ;;
 esac
 archive="$out/Scoretrackrr.xcarchive"
 app="$archive/Products/Applications/App.app"
 case "$mode" in
-  ci-sign)
-    test -d "$archive" || { echo 'Missing staged iOS archive.' >&2; exit 1; }
-    ;;
   ci-upload)
     packages=("$out/export/"*.ipa)
     if [[ ${#packages[@]} != 1 || ! -s "${packages[0]}" ]]; then
@@ -135,15 +145,13 @@ if [[ "$mode" == archive || "$mode" == upload || "$mode" == ci-upload ]]; then
   ' "$team" "$bundle_id"
 fi
 printf 'Verified Scoretrackrr %s (%s) [%s]\n' "$version" "$build_number" "$mode"
-if [[ "$mode" == upload || "$mode" == ci-sign ]]; then
-  destination=upload
-  if [[ "$mode" == ci-sign ]]; then destination='export'; fi
-  printf 'Signing for App Store Connect [%s]\n' "$destination"
+if [[ "$mode" == upload ]]; then
+  printf 'Signing for App Store Connect [upload]\n'
   options="$out/ExportOptions.plist"
   plutil -create xml1 "$options"
   plutil -insert teamID -string "$team" "$options"
   plutil -insert method -string app-store-connect "$options"
-  plutil -insert destination -string "$destination" "$options"
+  plutil -insert destination -string upload "$options"
   plutil -insert signingStyle -string automatic "$options"
   plutil -insert manageAppVersionAndBuildNumber -bool NO "$options"
   plutil -insert testFlightInternalTestingOnly -bool NO "$options"
@@ -152,10 +160,9 @@ if [[ "$mode" == upload || "$mode" == ci-sign ]]; then
     -exportOptionsPlist "$options" "${provisioning[@]}"
 elif [[ "$mode" == ci-upload ]]; then
   printf 'Uploading the verified App Store IPA\n'
-  API_PRIVATE_KEYS_DIR=$(dirname "$ASC_KEY_PATH")
-  export API_PRIVATE_KEYS_DIR
-  xcrun altool --upload-package "$ipa" --platform ios \
-    --apple-id "${ASC_APP_ID:?}" --bundle-id "$bundle_id" \
+  key_directory=$(dirname "$ASC_KEY_PATH")
+  API_PRIVATE_KEYS_DIR="$key_directory" xcrun altool --upload-package "$ipa" --platform ios \
+    --apple-id "$ASC_APP_ID" --bundle-id "$bundle_id" \
     --bundle-version "$build_number" --bundle-short-version-string "$version" \
     --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID"
 fi

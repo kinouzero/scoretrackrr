@@ -28,25 +28,59 @@ async function createMatch(page: Page, variant: string, series?: 'legs' | 'sets'
   await setup.getByRole('button', { name: 'Créer la partie', exact: true }).click();
   await page.getByRole('button', { name: 'Démarrer la partie', exact: true }).click();
   const actions = page.getByRole('group', { name: 'Actions de la partie', exact: true });
-  await actions.getByText('GranBoard', { exact: true }).click();
+  await expect(actions.getByRole('button', { name: 'GranBoard', exact: true })).toBeVisible();
 }
 
-const arm = (page: Page) =>
-  page.getByRole('button', { name: 'Activer la cible pour ce tour', exact: true });
+const boardButton = (page: Page) => page.getByRole('button', { name: 'GranBoard', exact: true });
 
-test('explains why GranBoard pairing is unavailable without hiding the section', async ({
-  page,
-}) => {
+async function expectRecording(page: Page) {
+  await expect(boardButton(page)).toHaveAccessibleDescription(
+    /Impacts enregistrés pour ce tour.*Déconnecter la cible/,
+  );
+  await expect(boardButton(page)).toHaveAttribute('aria-pressed', 'true');
+}
+
+test('explains why GranBoard is disabled outside a secure context', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'isSecureContext', { value: false });
   });
   await createMatch(page, '301 · sortie double');
-  await expect(
-    page.getByText('Ouvre Scoretrackrr avec une adresse HTTPS pour connecter une GranBoard.'),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Connecter en Bluetooth', exact: true }),
-  ).toHaveCount(0);
+  await expect(boardButton(page)).toBeDisabled();
+  await expect(page.getByRole('alert')).toHaveText(
+    'Ouvre Scoretrackrr avec une adresse HTTPS pour connecter une GranBoard.',
+  );
+  await expect(page.getByLabel('Secteur touché')).toBeVisible();
+});
+
+test('one GranBoard button starts and cancels a pending relay probe without opening a stream', async ({
+  page,
+}) => {
+  await mockRelay(page);
+  await createMatch(page, '301 · sortie double');
+  await page.evaluate(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = (resource, options) => {
+      if (resource !== '/api/granboard/status') return fetch(resource, options);
+      window.fetch = fetch;
+      return new Promise<Response>((resolve) => {
+        options?.signal?.addEventListener('abort', () => {
+          document.documentElement.dataset.probeAborted = 'true';
+          resolve(Response.json({ protocol: 'granboard-v2' }));
+        });
+      });
+    };
+  });
+  const button = boardButton(page);
+  await expect(button).toHaveAccessibleDescription('Connecter via le relais');
+  await button.press('Enter');
+  await expect(button).toHaveAccessibleDescription(/Vérification du relais.*Annuler/);
+  await button.press('Space');
+  await expect(page.locator('html')).toHaveAttribute('data-probe-aborted', 'true');
+  await expect(button).toHaveAccessibleDescription('Connecter via le relais');
+  await expect(page.locator('html')).not.toHaveAttribute('data-board-streams');
+  await button.click();
+  await expectRecording(page);
+  await expect(page.locator('html')).toHaveAttribute('data-board-streams', '1');
 });
 
 for (const [status, message] of [
@@ -57,27 +91,30 @@ for (const [status, message] of [
   test(`keeps relay connect visible after an unsuccessful probe (${status})`, async ({ page }) => {
     await mockRelay(page, status);
     await createMatch(page, '301 · sortie double');
-    const connect = page.getByRole('button', { name: 'Connecter via le relais', exact: true });
+    const connect = boardButton(page);
     await expect(connect).toBeEnabled();
     await connect.click();
     await expect(page.getByRole('alert')).toContainText(message);
     await expect(connect).toBeEnabled();
     await expect(page.locator('html')).not.toHaveAttribute('data-board-streams');
     await connect.click();
-    await expect(arm(page)).toBeEnabled();
-    await expect(
-      page.getByRole('button', { name: 'Connecter en Bluetooth', exact: true }),
-    ).toHaveCount(0);
+    await expectRecording(page);
+    await expect(page.getByRole('alert')).toHaveCount(0);
   });
 }
 
-async function mockAudio(page: Page) {
-  await page.addInitScript(() => {
+async function mockAudio(page: Page, requireGesture = false) {
+  await page.addInitScript((requireGesture) => {
+    let inClick = false;
+    window.addEventListener('click', () => (inClick = true), true);
+    window.addEventListener('click', () => (inClick = false));
     let sounds = 0;
     class MockAudio {
       state = 'suspended';
       currentTime = 0;
       resume = async () => {
+        if (requireGesture && !inClick)
+          throw new DOMException('Gesture required', 'NotAllowedError');
         this.state = 'running';
       };
       createGain = () => ({
@@ -98,19 +135,21 @@ async function mockAudio(page: Page) {
           setPeriodicWave() {},
           start() {
             document.documentElement.dataset.boardSounds = String(++sounds);
-            document.documentElement.dataset.lastBoardCue = notes.join(',');
+            const data = document.documentElement.dataset;
+            data.previousBoardCue = data.lastBoardCue;
+            data.lastBoardCue = notes.join(',');
           },
           stop() {},
         };
       };
     }
     Object.defineProperty(window, 'AudioContext', { value: MockAudio });
-  });
+  }, requireGesture);
 }
 
-async function mockBluetooth(page: Page) {
+async function mockBluetooth(page: Page, failFirst = false) {
   await mockAudio(page);
-  await page.addInitScript(() => {
+  await page.addInitScript((failFirst) => {
     const characteristic = Object.assign(new EventTarget(), {
       uuid: '442f1571-8a00-9a28-cbe1-e1d4212d53eb',
       properties: { notify: true },
@@ -151,6 +190,12 @@ async function mockBluetooth(page: Page) {
       value: {
         requestDevice: async () => {
           document.documentElement.dataset.boardPairings = String(++pairings);
+          if (failFirst && pairings === 1) {
+            await new Promise<void>((resolve) =>
+              window.addEventListener('test-picking', () => resolve(), { once: true }),
+            );
+            throw new Error('No board available');
+          }
           return device;
         },
       },
@@ -164,8 +209,23 @@ async function mockBluetooth(page: Page) {
         characteristic.dispatchEvent(new Event('characteristicvaluechanged'));
       }
     });
-  });
+  }, failFirst);
 }
+
+test('retries a failed Bluetooth scan from the same toolbar button', async ({ page }) => {
+  await mockBluetooth(page, true);
+  await createMatch(page, '301 · sortie double');
+  const button = boardButton(page);
+  await button.click();
+  await expect(button).toHaveAccessibleDescription(/Connexion à la cible.*Annuler/);
+  await page.evaluate(() => window.dispatchEvent(new Event('test-picking')));
+  await expect(button).toHaveAccessibleDescription(/Connexion impossible/);
+  await expect(page.getByLabel('Secteur touché')).toBeVisible();
+  await button.click();
+  await expectRecording(page);
+  await expect(page.locator('html')).toHaveAttribute('data-board-pairings', '2');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
 
 test('direct Bluetooth survives a pause and leg change, then closes on cancellation', async ({
   page,
@@ -182,9 +242,8 @@ test('direct Bluetooth survives a pause and leg change, then closes on cancellat
     };
   });
   await createMatch(page, '301 · sortie double', 'legs');
-  await expect(
-    page.getByRole('button', { name: 'Connecter via le relais', exact: true }),
-  ).toHaveCount(0);
+  await expect(boardButton(page)).toHaveAccessibleDescription('Connecter en Bluetooth');
+  await expect(page.locator('html')).not.toHaveAttribute('data-board-pairings');
   await expect(page.locator('html')).not.toHaveAttribute('data-relay-probed', 'true');
   const emit = (...frames: string[]) =>
     page.evaluate(
@@ -192,10 +251,15 @@ test('direct Bluetooth survives a pause and leg change, then closes on cancellat
       frames,
     );
   const scores = page.getByRole('region', { name: 'Scores', exact: true });
-  await page.getByRole('button', { name: 'Connecter en Bluetooth', exact: true }).click();
-  await expect(arm(page)).toBeEnabled();
-  await emit('4.0@');
-  await arm(page).click();
+  const entry = page.getByRole('region', { name: 'Saisie des scores', exact: true });
+  await expect(entry.getByLabel('Secteur touché')).toBeVisible();
+  await boardButton(page).click();
+  await expectRecording(page);
+  await expect(entry).toHaveCount(0);
+  await expect(page.getByLabel('Secteur touché')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Activer la cible pour ce tour' })).toHaveCount(0);
+  await expect(page.locator('html')).toHaveAttribute('data-board-pairings', '1');
+  await expect(page.locator('html')).not.toHaveAttribute('data-relay-probed', 'true');
   await emit('3.4@', '3.4@', '3.4@', '4.0@');
   await expect(page.getByRole('heading', { name: 'Volée terminée · Alice' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Enregistrer la fléchette' })).toHaveCount(0);
@@ -206,22 +270,23 @@ test('direct Bluetooth survives a pause and leg change, then closes on cancellat
   await expect(scores).toContainText(/Bob\s*301/);
   await emit('4.0@');
   await expect(scores).toContainText(/Bob\s*251/);
+  await expectRecording(page);
   await page.getByRole('button', { name: 'Annuler la dernière saisie' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirmer', exact: true }).click();
   await expect(scores).toContainText(/Bob\s*301/);
-  await expect(page.getByText('Impacts enregistrés pour ce tour', { exact: true })).toBeVisible();
+  await expectRecording(page);
   const browserState = page.locator('html');
   await page.getByRole('button', { name: 'Mettre en pause', exact: true }).click();
   await expect(page.locator('.match-card .match-status')).toHaveText('En pause');
+  await expect(browserState).toHaveAttribute('data-board-effects', /0{20}$/);
   await emit('4.0@');
   await page.getByRole('link', { name: 'Joueurs', exact: true }).click();
   await page.getByRole('link', { name: 'Parties', exact: true }).click();
   await page.getByRole('button', { name: 'Reprendre', exact: true }).click();
-  await expect(page.getByText('Cible connectée', { exact: true })).toBeVisible();
+  await expectRecording(page);
   await expect(scores).toContainText(/Bob\s*301/);
   await expect(browserState).not.toHaveAttribute('data-board-disconnections');
   await expect(browserState).toHaveAttribute('data-board-connections', '1');
-  await arm(page).click();
   await emit('3.4@', '3.4@', '3.4@');
   await expect(page.getByRole('heading', { name: 'Volée terminée · Bob' })).toBeVisible();
   await page.getByRole('button', { name: 'Joueur suivant', exact: true }).click();
@@ -229,19 +294,23 @@ test('direct Bluetooth survives a pause and leg change, then closes on cancellat
   await emit('3.4@', '3.1@', '6.6@');
   const nextLeg = page.getByRole('button', { name: 'Démarrer le leg 2', exact: true });
   await expect(nextLeg).toBeVisible();
-  await expect(page.getByText('Cible connectée', { exact: true })).toBeVisible();
-  await expect(arm(page)).toBeDisabled();
+  await expect(boardButton(page)).toHaveAccessibleDescription(
+    /^Cible connectée.*Déconnecter la cible/,
+  );
   await nextLeg.click();
   await expect(nextLeg).toHaveCount(0);
-  await expect(arm(page)).toBeDisabled();
+  await expectRecording(page);
   await emit('4.0@');
   await expect(scores).toContainText(/Bob\s*251/);
   await expect(browserState).toHaveAttribute('data-board-connections', '1');
   await page.evaluate(() => window.dispatchEvent(new Event('test-board-loss')));
-  await expect(page.getByText(/Reconnexion en cours/)).toBeVisible();
-  await expect(arm(page)).toBeEnabled();
+  await expect(boardButton(page)).toHaveAccessibleDescription(/Reconnexion en cours.*Annuler/);
+  await expectRecording(page);
   await expect(browserState).toHaveAttribute('data-board-pairings', '1');
   await expect(browserState).toHaveAttribute('data-board-connections', '2');
+  await expect(entry).toHaveCount(0);
+  await emit('3.4@');
+  await expect(scores).toContainText(/Bob\s*191/);
   await page.getByRole('button', { name: 'Mettre en pause', exact: true }).click();
   await page.locator('.match-card').getByRole('button', { name: 'Annuler', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirmer', exact: true }).click();
@@ -254,17 +323,18 @@ test('the physical button hands over the visit and accepted hits play sound and 
 }) => {
   await mockBluetooth(page);
   await createMatch(page, '301 · sortie double');
+  const mode = page.getByLabel('Mode de saisie', { exact: true });
+  await mode.selectOption('visit');
   await page.clock.install();
-  await page.getByRole('button', { name: 'Connecter en Bluetooth', exact: true }).click();
-  await expect(arm(page)).toBeEnabled();
+  await boardButton(page).click();
+  await expectRecording(page);
+  await expect(mode).toHaveCount(0);
+  await expect(page.getByLabel(/^Total des /)).toHaveCount(0);
   const emit = (...frames: string[]) =>
     page.evaluate(
       (detail) => window.dispatchEvent(new CustomEvent('test-board', { detail })),
       frames,
     );
-  await emit('BTN@');
-  await expect(arm(page)).toBeDisabled();
-  await page.clock.fastForward(500);
   await emit('3.4@', 'BTN@', 'BTN@', '4.0@');
   await expect(page.getByRole('heading', { name: 'Au tour de Bob', exact: true })).toBeVisible();
   const scores = page.getByRole('region', { name: 'Scores', exact: true });
@@ -274,8 +344,9 @@ test('the physical button hands over the visit and accepted hits play sound and 
     'data-board-effects',
     /(?:^|,)10004000000000000003(?:,|$)/,
   );
-  await expect(page.locator('html')).toHaveAttribute('data-board-sounds', '1');
-  await expect(page.locator('html')).toHaveAttribute('data-last-board-cue', '760,760,760');
+  await expect(page.locator('html')).toHaveAttribute('data-board-sounds', '2');
+  await expect(page.locator('html')).toHaveAttribute('data-previous-board-cue', '760,760,760');
+  await expect(page.locator('html')).toHaveAttribute('data-last-board-cue', '590,420');
   const settings = await context.newPage();
   await settings.goto('/settings/');
   const sounds = settings.getByRole('switch', { name: 'Sons des fléchettes', exact: true });
@@ -286,13 +357,17 @@ test('the physical button hands over the visit and accepted hits play sound and 
   await page.bringToFront();
   await emit('4.0@');
   await expect(scores).toContainText(/Bob\s*251/);
-  await expect(page.locator('html')).toHaveAttribute('data-board-sounds', '1');
+  await expect(page.locator('html')).toHaveAttribute('data-board-sounds', '2');
   await sounds.check();
   await settings.close();
   await page.bringToFront();
+  await expect(page.getByLabel('Secteur touché')).toHaveCount(0);
+  await boardButton(page).click();
+  await expect(mode).toHaveValue('visit');
+  await mode.selectOption('dart');
   await page.getByLabel('Secteur touché', { exact: true }).selectOption('0');
   await page.getByRole('button', { name: 'Enregistrer la fléchette', exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-board-sounds', '2');
+  await expect(page.locator('html')).toHaveAttribute('data-board-sounds', '3');
   await expect(page.locator('html')).toHaveAttribute('data-last-board-cue', '350');
 });
 
@@ -301,8 +376,8 @@ test('a detected miss uses its own cue and a winning double bull plays the victo
 }) => {
   await mockBluetooth(page);
   await createMatch(page, '101 · sortie simple');
-  await page.getByRole('button', { name: 'Connecter en Bluetooth', exact: true }).click();
-  await arm(page).click();
+  await boardButton(page).click();
+  await expectRecording(page);
   const state = page.locator('html');
   await expect(state).toHaveAttribute('data-board-effects', /(?:^|,)44444444444444444444(?:,|$)/);
   const emit = (...frames: string[]) =>
@@ -327,8 +402,8 @@ for (const points of [true, false]) {
   }) => {
     await mockBluetooth(page);
     await createMatch(page, points ? 'Cricket · points classiques' : 'Cricket · sans points');
-    await page.getByRole('button', { name: 'Connecter en Bluetooth', exact: true }).click();
-    await arm(page).click();
+    await boardButton(page).click();
+    await expectRecording(page);
     const state = page.locator('html');
     const emit = (frame: string) =>
       page.evaluate(
@@ -342,8 +417,10 @@ for (const points of [true, false]) {
       'data-board-effects',
       new RegExp(`(?:^|,)0{14}4{5}${points ? '3' : '0'}$`),
     );
+    await expect(state).toHaveAttribute('data-last-board-cue', '450,980');
     await emit('2.6@'); // D1 is outside Cricket's playable targets.
     await expect(state).toHaveAttribute('data-board-effects', /(?:^|,)10{19}(?:,|$)/);
+    await expect(state).toHaveAttribute('data-last-board-cue', '205');
 
     await emit('BTN@');
     await expect(page.getByRole('heading', { name: 'Au tour de Bob', exact: true })).toBeVisible();
@@ -351,60 +428,67 @@ for (const points of [true, false]) {
   });
 }
 
-async function mockRelay(page: Page, initialStatus?: number) {
-  await page.addInitScript((initialStatus: number | undefined) => {
-    Object.defineProperty(navigator, 'bluetooth', { value: undefined });
-    const fetch = window.fetch.bind(window);
-    let streams = 0;
-    window.fetch = async (resource, options) => {
-      if (resource === '/api/granboard/status') {
-        if (initialStatus !== undefined) {
-          const status = initialStatus;
-          initialStatus = undefined;
-          return status === 200
-            ? Response.json({ protocol: 'granboard-v1' })
-            : new Response(null, { status });
+async function mockRelay(page: Page, initialStatus?: number, firstFrame?: string) {
+  await page.addInitScript(
+    ({ initialStatus, firstFrame }) => {
+      Object.defineProperty(navigator, 'bluetooth', { value: undefined });
+      const fetch = window.fetch.bind(window);
+      let streams = 0;
+      window.fetch = async (resource, options) => {
+        if (resource === '/api/granboard/status') {
+          if (initialStatus !== undefined) {
+            const status = initialStatus;
+            initialStatus = undefined;
+            return status === 200
+              ? Response.json({ protocol: 'granboard-v1' })
+              : new Response(null, { status });
+          }
+          return Response.json({ protocol: 'granboard-v2' });
         }
-        return Response.json({ protocol: 'granboard-v2' });
-      }
-      if (resource === '/api/granboard/session') {
-        return new Response(null, {
-          status: options?.method === 'POST' && options.body === '{}' ? 204 : 403,
-        });
-      }
-      if (resource === '/api/granboard/lights') {
-        if (options?.method !== 'POST' || !(options.body instanceof Uint8Array))
-          return new Response(null, { status: 400 });
-        const element = document.documentElement;
-        element.dataset.relayLights = [element.dataset.relayLights, options.body[0]]
-          .filter(Boolean)
-          .join(',');
-        return new Response(null, { status: 204 });
-      }
-      return fetch(resource, options);
-    };
-    class BoardStream extends EventTarget {
-      onerror: (() => void) | null = null;
-      constructor(url: string) {
-        super();
-        if (url !== '/api/granboard/events') throw new Error('Events path');
-        document.documentElement.dataset.boardStreams = String(++streams);
-        window.addEventListener('test-relay', this.relay);
-        queueMicrotask(() => this.send({ type: 'ready', lights: true, lightPatterns: true }));
-      }
-      send(data: unknown) {
-        this.dispatchEvent(new MessageEvent('board', { data: JSON.stringify(data) }));
-      }
-      relay = (event: Event) => {
-        const detail = (event as CustomEvent<{ sequence: number; frame: string }>).detail;
-        this.send({ type: 'hit', ...detail });
+        if (resource === '/api/granboard/session') {
+          return new Response(null, {
+            status: options?.method === 'POST' && options.body === '{}' ? 204 : 403,
+          });
+        }
+        if (resource === '/api/granboard/lights') {
+          if (options?.method !== 'POST' || !(options.body instanceof Uint8Array))
+            return new Response(null, { status: 400 });
+          const element = document.documentElement;
+          element.dataset.relayFrame = options.body.join('');
+          element.dataset.relayLights = [element.dataset.relayLights, options.body[0]]
+            .filter((value) => value !== undefined)
+            .join(',');
+          return new Response(null, { status: 204 });
+        }
+        return fetch(resource, options);
       };
-      close() {
-        window.removeEventListener('test-relay', this.relay);
+      class BoardStream extends EventTarget {
+        onerror: (() => void) | null = null;
+        constructor(url: string) {
+          super();
+          if (url !== '/api/granboard/events') throw new Error('Events path');
+          document.documentElement.dataset.boardStreams = String(++streams);
+          window.addEventListener('test-relay', this.relay);
+          queueMicrotask(() => {
+            this.send({ type: 'ready', lights: true, lightPatterns: true });
+            if (firstFrame) this.send({ type: 'hit', sequence: 1, frame: firstFrame });
+          });
+        }
+        send(data: unknown) {
+          this.dispatchEvent(new MessageEvent('board', { data: JSON.stringify(data) }));
+        }
+        relay = (event: Event) => {
+          const detail = (event as CustomEvent<{ sequence: number; frame: string }>).detail;
+          this.send({ type: 'hit', ...detail });
+        };
+        close() {
+          window.removeEventListener('test-relay', this.relay);
+        }
       }
-    }
-    Object.defineProperty(window, 'EventSource', { value: BoardStream });
-  }, initialStatus);
+      Object.defineProperty(window, 'EventSource', { value: BoardStream });
+    },
+    { initialStatus, firstFrame },
+  );
 }
 
 for (const transport of ['Bluetooth', 'relay'] as const) {
@@ -414,13 +498,8 @@ for (const transport of ['Bluetooth', 'relay'] as const) {
     const relay = transport === 'relay';
     await (relay ? mockRelay(page) : mockBluetooth(page));
     await createMatch(page, '301 · sortie double');
-    await page
-      .getByRole('button', {
-        name: relay ? 'Connecter via le relais' : 'Connecter en Bluetooth',
-        exact: true,
-      })
-      .click();
-    await arm(page).click();
+    await boardButton(page).click();
+    await expectRecording(page);
     let sequence = 0;
     const emit = (frame: string) =>
       page.evaluate(
@@ -436,7 +515,6 @@ for (const transport of ['Bluetooth', 'relay'] as const) {
     const scores = page.getByRole('region', { name: 'Scores', exact: true });
     const undo = page.getByRole('button', { name: 'Annuler la dernière saisie', exact: true });
     const dialog = page.getByRole('dialog');
-    const armed = page.getByText('Impacts enregistrés pour ce tour', { exact: true });
 
     await emit('3.4@');
     await expect(scores).toContainText(/Alice\s*241/);
@@ -444,12 +522,12 @@ for (const transport of ['Bluetooth', 'relay'] as const) {
     await emit('4.0@');
     await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
     await expect(scores).toContainText(/Alice\s*241/);
-    await expect(armed).toBeVisible();
+    await expectRecording(page);
 
     await undo.click();
     await dialog.getByRole('button', { name: 'Confirmer', exact: true }).click();
     await expect(scores).toContainText(/Alice\s*301/);
-    await expect(armed).toBeVisible();
+    await expectRecording(page);
     await emit('4.0@');
     await expect(scores).toContainText(/Alice\s*251/);
     await emit('3.4@');
@@ -463,7 +541,7 @@ for (const transport of ['Bluetooth', 'relay'] as const) {
       page.getByRole('heading', { name: 'Au tour de Alice', exact: true }),
     ).toBeVisible();
     await expect(scores).toContainText(/Alice\s*191/);
-    await expect(armed).toBeVisible();
+    await expectRecording(page);
     await emit('4.0@');
     await expect(page.getByRole('heading', { name: 'Volée terminée · Alice' })).toBeVisible();
     await expect(scores).toContainText(/Alice\s*141/);
@@ -483,8 +561,8 @@ test('relay advances legs and sets without a new stream or an extra activation',
   await page.clock.install();
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
   await expect(page.locator('html')).not.toHaveAttribute('data-board-streams');
-  await page.getByRole('button', { name: 'Connecter via le relais', exact: true }).click();
-  await arm(page).click();
+  await boardButton(page).click();
+  await expectRecording(page);
   let sequence = 0;
   async function emit(frame: string) {
     await page.evaluate(
@@ -523,16 +601,16 @@ test('relay advances legs and sets without a new stream or an extra activation',
   await expect(page.locator('html')).toHaveAttribute('data-board-streams', '1');
 });
 
-test('relay restores the connection without replaying hits or rearming the visit', async ({
+test('relay resumes the current Cricket visit automatically and ignores duplicate hits', async ({
   page,
 }) => {
   await mockRelay(page);
   await createMatch(page, 'Cricket · points classiques');
-  await expect(
-    page.getByRole('button', { name: 'Connecter en Bluetooth', exact: true }),
-  ).toHaveCount(0);
-  await page.getByRole('button', { name: 'Connecter via le relais', exact: true }).click();
-  await arm(page).click();
+  await expect(boardButton(page)).toHaveAccessibleDescription('Connecter via le relais');
+  await boardButton(page).click();
+  const entry = page.getByRole('region', { name: 'Saisie des scores', exact: true });
+  await expectRecording(page);
+  await expect(entry).toHaveCount(0);
   const emit = (sequence: number, frame = '4.0@') =>
     page.evaluate((detail) => window.dispatchEvent(new CustomEvent('test-relay', { detail })), {
       sequence,
@@ -544,18 +622,193 @@ test('relay restores the connection without replaying hits or rearming the visit
   await expect(grid.getByLabel('Alice · bull : 2 marque(s) sur 3', { exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-relay-lights', /(?:^|,)31(?:,|$)/);
   await emit(3);
-  await expect(page.getByText(/Reconnexion en cours/)).toBeVisible();
-  await expect(arm(page)).toBeEnabled();
+  await expect(boardButton(page)).toHaveAccessibleDescription(/Reconnexion en cours.*Annuler/);
+  await expectRecording(page);
   await expect(page.locator('html')).toHaveAttribute('data-board-streams', '2');
   await emit(1);
-  await expect(grid.getByLabel('Alice · bull : 2 marque(s) sur 3', { exact: true })).toBeVisible();
-  await arm(page).click();
-  await emit(2);
+  await emit(1);
   await expect(
     grid.getByLabel('Alice · bull : 3 marque(s) sur 3 · fermé', { exact: true }),
   ).toBeVisible();
-  await emit(3, 'BTN@');
+  await expectRecording(page);
+  await emit(2, 'BTN@');
   await expect(page.getByRole('heading', { name: 'Au tour de Bob', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Déconnecter la cible', exact: true }).click();
-  await expect(arm(page)).toHaveCount(0);
+  await boardButton(page).click();
+  await expect(boardButton(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(entry.getByLabel('Secteur touché')).toBeVisible();
+  await expect(grid).toBeVisible();
+});
+
+test('a Hat Trick stops at handoff and never triggers a fourth dart or a premature change', async ({
+  page,
+}) => {
+  await mockBluetooth(page);
+  await createMatch(page, '301 · sortie double');
+  await boardButton(page).click();
+  await expectRecording(page);
+  const emit = (...frames: string[]) =>
+    page.evaluate(
+      (detail) => window.dispatchEvent(new CustomEvent('test-board', { detail })),
+      frames,
+    );
+  await emit('8.0@', '4.0@', '8.0@', '3.4@');
+  const award = page.getByText('Alice · Hat Trick', { exact: true });
+  await expect(award).toBeVisible();
+  const state = page.locator('html');
+  await expect(state).toHaveAttribute('data-last-board-cue', /^1560,115,/);
+  await expect(state).toHaveAttribute('data-board-effects', /(?:^|,)0010{17}(?:,|$)/);
+  await expect(page.getByRole('region', { name: 'Scores', exact: true })).toContainText(
+    /Bob\s*301/,
+  );
+  await emit('BTN@');
+  await expect(award).toHaveCount(0);
+  await expect(state).toHaveAttribute('data-last-board-cue', '590,420');
+  await expect(state).toHaveAttribute('data-board-effects', /4{20}$/);
+  await emit('3.3@');
+  await expect(page.getByRole('region', { name: 'Scores', exact: true })).toContainText(
+    /Bob\s*281/,
+  );
+});
+
+test('the relay celebrates three fresh Cricket triples and the button restores the guide', async ({
+  page,
+}) => {
+  await mockAudio(page, true);
+  await mockRelay(page);
+  await createMatch(page, 'Cricket · sans points');
+  await boardButton(page).click();
+  await expectRecording(page);
+  const emit = (sequence: number, frame: string) =>
+    page.evaluate((detail) => window.dispatchEvent(new CustomEvent('test-relay', { detail })), {
+      sequence,
+      frame,
+    });
+  await emit(1, '3.4@');
+  await emit(2, '6.0@');
+  await emit(3, '1.4@');
+  const award = page.getByText('Alice · White Horse', { exact: true });
+  await expect(award).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-relay-lights', /(?:^|,)5(?:,|$)/);
+  await expect(page.locator('html')).toHaveAttribute('data-last-board-cue', /^1420,320,/);
+  await emit(4, 'BTN@');
+  await expect(award).toHaveCount(0);
+  await expect(page.locator('html')).toHaveAttribute('data-relay-frame', /^0{14}4{6}$/);
+});
+
+test('saved feedback settings change colors and silence celebrations and handoffs independently', async ({
+  page,
+}) => {
+  await mockBluetooth(page);
+  await page.goto('/settings/');
+  const palette = page.getByLabel('GranBoard · Impacts et guidage');
+  await palette.selectOption('yellow');
+  await page.getByLabel('Style sonore').selectOption('classic');
+  await page.getByRole('button', { name: 'Écouter un triple' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-last-board-cue', '760,760,760');
+  await page.getByRole('switch', { name: 'Célébrer les exploits' }).uncheck();
+  await page.getByRole('switch', { name: 'Son au changement de joueur' }).uncheck();
+  await page.reload();
+  await expect(palette).toHaveValue('yellow');
+  await expect(page.getByLabel('Style sonore')).toHaveValue('classic');
+  await createMatch(page, '301 · sortie double');
+  await boardButton(page).click();
+  await expectRecording(page);
+  const state = page.locator('html');
+  await expect(state).toHaveAttribute('data-board-effects', /3{20}$/);
+  const emit = (...frames: string[]) =>
+    page.evaluate(
+      (detail) => window.dispatchEvent(new CustomEvent('test-board', { detail })),
+      frames,
+    );
+  await emit('3.4@', '3.4@', '3.4@');
+  await expect(state).toHaveAttribute('data-board-sounds', '3');
+  await expect(state).toHaveAttribute('data-last-board-cue', '760,760,760');
+  await expect(page.getByText('Alice · 180', { exact: true })).toHaveCount(0);
+  await emit('BTN@');
+  await expect(page.getByRole('heading', { name: 'Au tour de Bob', exact: true })).toBeVisible();
+  await expect(state).toHaveAttribute('data-board-sounds', '3');
+});
+
+test('replaying rules detaches scoring and returning automatically resumes the same board', async ({
+  page,
+}) => {
+  await mockBluetooth(page);
+  await createMatch(page, '301 · sortie double');
+  await boardButton(page).click();
+  await expectRecording(page);
+  await page.getByRole('link', { name: 'Rejouer avec ces règles' }).click();
+  await expect(page).toHaveURL(/new=declarative/);
+  const emit = (...frames: string[]) =>
+    page.evaluate(
+      (detail) => window.dispatchEvent(new CustomEvent('test-board', { detail })),
+      frames,
+    );
+  await emit('3.4@', 'BTN@');
+  await page.goBack();
+  await expectRecording(page);
+  const scores = page.getByRole('region', { name: 'Scores', exact: true });
+  await expect(scores).toContainText(/Alice\s*301/);
+  await expect(page.locator('html')).toHaveAttribute('data-board-connections', '1');
+  await emit('3.4@');
+  await expect(scores).toContainText(/Alice\s*241/);
+});
+
+test('records an immediate relay hit and resumes the same visit after backgrounding', async ({
+  page,
+}) => {
+  await mockRelay(page, undefined, '3.4@');
+  await createMatch(page, '301 · sortie double');
+  await boardButton(page).click();
+  await expect(page.getByRole('region', { name: 'Scores', exact: true })).toContainText(
+    /Alice\s*241/,
+  );
+  await expect(page.getByText(/^Fléchette 2 sur 3/)).toBeVisible();
+  await page.evaluate(() => {
+    const setHidden = (value: boolean) => {
+      Object.defineProperty(document, 'hidden', { value, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const emit = (sequence: number, frame: string) =>
+      window.dispatchEvent(new CustomEvent('test-relay', { detail: { sequence, frame } }));
+    setHidden(true);
+    emit(2, '4.0@');
+    setHidden(false);
+    emit(3, '3.4@');
+  });
+  await expect(page.getByText(/^Fléchette 3 sur 3/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Scores', exact: true })).toContainText(
+    /Alice\s*181/,
+  );
+});
+
+test('a bust still waits for the board button across reconnection and pause', async ({ page }) => {
+  await mockBluetooth(page);
+  await createMatch(page, '101 · sortie simple');
+  await boardButton(page).click();
+  await expectRecording(page);
+  const scores = page.getByRole('region', { name: 'Scores', exact: true });
+  const waiting = page.getByRole('heading', { name: 'Volée terminée · Alice' });
+  const emit = (...frames: string[]) =>
+    page.evaluate(
+      (detail) => window.dispatchEvent(new CustomEvent('test-board', { detail })),
+      frames,
+    );
+  await emit('3.4@', '3.4@');
+  await expect(waiting).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('test-board-loss')));
+  await expect(boardButton(page)).toHaveAccessibleDescription(/Reconnexion en cours.*Annuler/);
+  await expect(boardButton(page)).toHaveAccessibleDescription(
+    /^Cible connectée.*Déconnecter la cible/,
+  );
+  await emit('4.0@');
+  await expect(waiting).toBeVisible();
+  await page.getByRole('button', { name: 'Mettre en pause', exact: true }).click();
+  await expect(page.locator('.match-card .match-status')).toHaveText('En pause');
+  await page.getByRole('button', { name: 'Reprendre', exact: true }).click();
+  await expect(waiting).toBeVisible();
+  await emit('3.4@', 'BTN@');
+  await expectRecording(page);
+  await expect(scores).toContainText(/Bob\s*101/);
+  await emit('4.0@');
+  await expect(scores).toContainText(/Bob\s*51/);
 });

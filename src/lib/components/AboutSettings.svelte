@@ -47,75 +47,111 @@
 </script>
 
 <section class="panel settings-panel" aria-labelledby="about-title">
-  <h2 id="about-title">{messages.about.title}</h2>
-  <p>{messages.about.intro}</p>
-  <p><span class="badge">{messages.about.version(appVersion)}</span></p>
-  <div class="about-actions">
-    <a
-      class="button secondary"
-      href={repositoryUrl}
-      target="_blank"
-      rel="noopener noreferrer external"
-      referrerpolicy="no-referrer"><Icon name="globe" />{messages.about.github}</a
-    >
-    <a class="button secondary" href={asset('privacy.html')} data-sveltekit-reload
-      ><Icon name="globe" />{messages.backup.privacyPolicy}</a
-    >
-  </div>
-  <div class="about-section">
-    <h3>{messages.about.technologies}</h3>
-    <ul class="about-technologies" aria-label={messages.about.technologies}>
-      {#each technologies as technology (technology)}<li class="badge">
-          {messages.about.stack[technology]}
-        </li>{/each}
-    </ul>
-  </div>
-  {#if import.meta.env.MODE !== 'mobile'}
+  <header>
+    <h2 id="about-title"><Icon name="sparkle" />{messages.about.title}</h2>
+    <span class="badge">{messages.about.version(appVersion)}</span>
+  </header>
+  <div class="about-content">
     <div class="about-section">
-      <h3>{messages.about.releases}</h3>
-      <p class="field-hint">{messages.about.checkHint}</p>
+      <p>{messages.about.intro}</p>
       <div class="about-actions">
-        <button class="button secondary" disabled={checking} onclick={check}
-          ><Icon name="replay" />{checking ? messages.about.checking : messages.about.check}</button
+        <a
+          class="button secondary"
+          href={repositoryUrl}
+          target="_blank"
+          rel="noopener noreferrer external"
+          referrerpolicy="no-referrer"><Icon name="globe" />{messages.about.github}</a
+        >
+        <a class="button secondary" href={asset('privacy.html')} data-sveltekit-reload
+          ><Icon name="globe" />{messages.backup.privacyPolicy}</a
         >
       </div>
-      <div class="release-result" aria-live="polite" aria-atomic="true">
-        {#if result}
-          {#if result.status === 'none'}<p>{messages.about.noRelease}</p>{:else}
-            <p class:available={result.status === 'available'}>
-              {messages.about.results[result.status](result.release.tag)}
-            </p>
-            <p class="field-hint">
-              {messages.about.published(dateFormat.format(new Date(result.release.publishedAt)))}
-            </p>
-            <a
-              class="button secondary"
-              href={result.release.url}
-              target="_blank"
-              rel="noopener noreferrer external"
-              referrerpolicy="no-referrer"
-              ><Icon name="arrow-right" />{messages.about.viewRelease}</a
-            >
-          {/if}
-          {#if checkedAt}<p class="field-hint">
-              {messages.about.checked(dateFormat.format(checkedAt))}
-            </p>{/if}
-        {/if}
-      </div>
-      {#if error}<p class="error" role="alert">{messages.about.errors[error]}</p>{/if}
+      <h3>{messages.about.technologies}</h3>
+      <ul class="about-technologies" aria-label={messages.about.technologies}>
+        {#each technologies as technology (technology)}<li class="badge">
+            {messages.about.stack[technology]}
+          </li>{/each}
+      </ul>
     </div>
-  {/if}
+    {#if import.meta.env.MODE !== 'mobile'}
+      <div class="about-section">
+        <h3>{messages.about.releases}</h3>
+        <p class="field-hint">{messages.about.checkHint}</p>
+        <div class="about-actions">
+          <button class="button secondary" disabled={checking} onclick={check}
+            ><Icon name="replay" />{checking
+              ? messages.about.checking
+              : messages.about.check}</button
+          >
+        </div>
+        <div class="release-result" aria-live="polite" aria-atomic="true">
+          {#if result}
+            {#if result.status === 'none'}<p>{messages.about.noRelease}</p>{:else}
+              <p class:available={result.status === 'available'}>
+                {messages.about.results[result.status](result.release.tag)}
+              </p>
+              <p class="field-hint">
+                {messages.about.published(dateFormat.format(new Date(result.release.publishedAt)))}
+              </p>
+              <a
+                class="button secondary"
+                href={result.release.url}
+                target="_blank"
+                rel="noopener noreferrer external"
+                referrerpolicy="no-referrer"
+                ><Icon name="arrow-right" />{messages.about.viewRelease}</a
+              >
+            {/if}
+            {#if checkedAt}<p class="field-hint">
+                {messages.about.checked(dateFormat.format(checkedAt))}
+              </p>{/if}
+          {/if}
+        </div>
+        {#if error}<p class="error" role="alert">{messages.about.errors[error]}</p>{/if}
+      </div>
+    {/if}
+  </div>
 </section>
 
 <style>
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  header .badge {
+    background: var(--selected);
+    color: var(--accent);
+  }
+  .about-content {
+    display: grid;
+    gap: var(--section-gap);
+    align-items: start;
+  }
+  .about-section + .about-section {
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-4);
+  }
+  @container content (width >= 49rem) {
+    .about-content:has(.about-section + .about-section) {
+      grid-template-columns: 1.15fr 1fr;
+    }
+    .about-section + .about-section {
+      border-top: 0;
+      padding-top: 0;
+      border-inline-start: 1px solid var(--border);
+      padding-inline-start: var(--section-gap);
+    }
+  }
   .about-section,
   .release-result:not(:empty) {
     display: grid;
     gap: var(--space-3);
   }
-  .about-section h3,
-  .about-section p {
-    margin: 0;
+  .about-actions + h3 {
+    margin-top: var(--space-2);
   }
   h3 {
     font-size: 1rem;
@@ -125,6 +161,11 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-3);
+  }
+  @container content (width < 34rem) {
+    .about-actions .button {
+      width: 100%;
+    }
   }
   .about-technologies {
     display: flex;

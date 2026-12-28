@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { participantName } from '#lib/domain/participants';
   import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import EntrySituation from './EntrySituation.svelte';
-  import { entryDraft } from '../application/entry-draft.svelte';
+  import { entryDraft, entryDraftScope } from '../application/entry-draft.svelte';
   import Icon from '#lib/components/Icon.svelte';
+  import MatchActionLabel from './MatchActionLabel.svelte';
   import GameHeader, { type HeaderRenderer } from './GameHeader.svelte';
   import type { MatchRecord } from '#lib/domain/records';
   import type { JournalAction, JournalView } from '#lib/domain/journal';
@@ -74,13 +76,7 @@
       selected = [false, false, false, false, false, false];
     }
   });
-  function owner(id: string) {
-    return (
-      match.teamsSnapshot.find((t) => t.id === id)?.name ??
-      match.playersSnapshot.find((p) => p.id === id)?.displayName ??
-      id
-    );
-  }
+  const owner = (id: string) => participantName(match, id);
   async function act(action: JournalAction, version = view.projection.lastEventSequence) {
     if (saving) return;
     const actorPlayerId = view.authority.playerId;
@@ -131,7 +127,7 @@
   }
   const draft = entryDraft(
     () => `${match.id}:farkle`,
-    () => `${view.projection.lastEventSequence}:${view.projection.status}`,
+    () => entryDraftScope(view),
     () => ({ dice, selected }),
     (data) => {
       if (!data.dice.every((value) => Number.isInteger(value) && value >= 1 && value <= 6))
@@ -163,23 +159,24 @@
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'undo', targetEventId: last!.revisionId })}
-        ><Icon name="undo" />{messages.four21.undo}</button
+        ><MatchActionLabel icon="undo" label={messages.four21.undo} /></button
       >{/if}
     {#if status === 'in_progress'}<button
         class="button secondary"
         disabled={saving}
-        onclick={() => act({ type: 'pause' })}><Icon name="pause" />{messages.matches.pause}</button
+        onclick={() => act({ type: 'pause' })}
+        ><MatchActionLabel icon="pause" label={messages.matches.pause} /></button
       >{/if}
     {#if status !== 'cancelled' && status !== 'finished'}<button
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'cancel' })}
-        ><Icon name="cancel" />{messages.matches.cancel}</button
+        ><MatchActionLabel icon="cancel" label={messages.matches.cancel} /></button
       >{/if}
   {/if}
 {/snippet}
 
-<GameHeader renderer={header} {actions} />
+<GameHeader renderer={header} {actions} activeId={current} />
 
 <section class="game-play-area stack" aria-labelledby="farkle-title">
   <h2 id="farkle-title">{header ? messages.matches.scoreEntry : messages.farkle.title}</h2>
@@ -193,31 +190,15 @@
       <div class="turn-header situation-active">
         <div class="identity">
           {#if profile}<PlayerAvatar {profile} />{/if}
-          <div>
-            <p class="eyebrow">{messages.farkle.currentPlayer}</p>
-            <h3>{messages.four21.turn(owner(current))}</h3>
-          </div>
+          <h3>{messages.four21.turn(owner(current))}</h3>
         </div>
         <span class="target">{messages.farkle.target(game.definition.target)}</span>
       </div>
-      <div class="metrics">
-        <div>
-          <span>{messages.farkle.banked}</span><strong>{position.totals[current]}</strong>
-        </div>
-        <div class="at-risk">
-          <span>{messages.farkle.atRisk}</span><strong>{position.running}</strong>
-        </div>
-        <div>
-          <span>{messages.farkle.diceLeft}</span><strong
-            >{position.remaining}<small> / 6</small></strong
-          >
-        </div>
-      </div>
-      <progress
-        value={position.totals[current]}
-        max={game.definition.target}
-        aria-label={messages.farkle.target(game.definition.target)}
-      ></progress>
+      {#if !header}<progress
+          value={position.totals[current]}
+          max={game.definition.target}
+          aria-label={messages.farkle.target(game.definition.target)}
+        ></progress>{/if}
       <p class="turn-caption" aria-live="polite">
         {messages.farkle.running(position.running, position.remaining)}
       </p>
@@ -230,8 +211,8 @@
           <h3>{messages.farkle.rollTitle}</h3>
           <span>{messages.farkle.selectedCount(bust ? 0 : subset.length, position.remaining)}</span>
         </div>
-        <p class="hint">{messages.farkle.rollHint}</p>
-        <div class="dice-grid">
+
+        <div class="dice-grid" style:--dice={position.remaining}>
           {#each Array.from({ length: position.remaining }, (_, i) => i) as index (index)}
             <div class="die-card stack" class:chosen={selected[index] && !bust}>
               <label for={`farkle-die-${index}`}>{messages.yams.die(index + 1)}</label>
@@ -250,11 +231,14 @@
                       class:visible={pips[dice[index]!]!.includes(dot)}
                     ></span>{/each}</span
                 >
-                <span class="keep-state"
-                  ><span aria-hidden="true"
-                    ><Icon name={selected[index] && !bust ? 'check' : 'plus'} size={14} /></span
-                  >{selected[index] && !bust ? messages.farkle.kept : messages.farkle.choose}</span
-                >
+                <span class="keep-state" aria-hidden="true">
+                  <Icon name={selected[index] && !bust ? 'check' : 'plus'} size={14} />
+                  <span
+                    >{selected[index] && !bust
+                      ? messages.farkle.kept
+                      : messages.farkle.choose}</span
+                  >
+                </span>
               </button>
               <select id={`farkle-die-${index}`} bind:value={dice[index]} disabled={!editable}
                 >{#each [1, 2, 3, 4, 5, 6] as value (value)}<option {value}>{value}</option
@@ -287,33 +271,31 @@
               </p>{/if}
           </div>
         </div>
-        <button
-          class="button continue-button"
-          disabled={!editable || (!bust && (!subset.length || preview === null))}
-          ><Icon name={bust ? 'warning' : 'check'} />{bust
-            ? messages.farkle.recordBust
-            : messages.farkle.record}</button
-        >
+        <div class="turn-actions">
+          <button
+            class="button continue-button"
+            type="submit"
+            disabled={!editable || (!bust && (!subset.length || preview === null))}
+            ><Icon name={bust ? 'warning' : 'check'} />{bust
+              ? messages.farkle.recordBust
+              : messages.farkle.record}</button
+          >
+          <button
+            class="button secondary"
+            type="button"
+            disabled={!canBank}
+            onclick={() => act({ type: 'record', ownerId: current, values: { kind: 1 } })}
+            ><Icon name="save" />{messages.farkle.bank}</button
+          >
+        </div>
+        {#if entryNeeded > 0}<p class="threshold-hint">
+            {messages.farkle.entryNeeded(entryNeeded)}
+          </p>{:else if canBank}<p class="hint">{messages.farkle.bankHint}</p>{/if}
+        {#if !bust && !subset.length && position.running === 0}<p class="hint">
+            {messages.farkle.rollHint}
+          </p>{/if}
       </form>
     {/if}
-    <div class="bank-panel stack">
-      <div class="bank-heading">
-        <div>
-          <h3>{messages.farkle.bank}</h3>
-          <p>{messages.farkle.bankHint}</p>
-        </div>
-        <strong>{position.running}</strong>
-      </div>
-      {#if entryNeeded > 0}<p class="threshold-hint">
-          {messages.farkle.entryNeeded(entryNeeded)}
-        </p>{/if}
-      <button
-        class="button"
-        disabled={!canBank}
-        onclick={() => act({ type: 'record', ownerId: current, values: { kind: 1 } })}
-        ><Icon name="save" />{messages.farkle.bank}</button
-      >
-    </div>
   {/if}
   {#if notice}<p role="status">{notice}</p>{/if}
   {#if error}<p role="alert" class="error">{error}</p>{/if}
@@ -342,31 +324,24 @@
   }
   .stack {
     display: grid;
-    gap: var(--space-4);
-  }
-  .turn-card,
-  .roll-form,
-  .bank-panel {
-    padding: var(--panel-padding);
-    border: 1px solid var(--border);
-    border-radius: 18px;
+    gap: var(--space-3);
     min-width: 0;
   }
+  .roll-form {
+    margin: 0;
+    container-type: inline-size;
+  }
   .turn-card {
-    background: var(--soft);
+    width: 100%;
+    gap: var(--space-2);
   }
   .turn-header,
   .identity,
-  .roll-heading,
-  .bank-heading {
+  .roll-heading {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-2);
     flex-wrap: wrap;
-  }
-  .turn-header,
-  .roll-heading,
-  .bank-heading {
     justify-content: space-between;
   }
   .identity {
@@ -376,106 +351,81 @@
   .identity h3 {
     overflow-wrap: anywhere;
   }
-  .eyebrow,
   .hint,
-  .turn-caption,
   .roll-heading > span,
-  .bank-heading p {
+  .threshold-hint,
+  .selection-summary p {
     color: var(--muted-text);
-    font-size: 0.875rem;
+    font-size: 0.84rem;
+    line-height: 1.4;
   }
-  .target {
-    background: var(--selected);
-    color: var(--accent);
-    border-radius: 999px;
-    padding: var(--space-2) var(--space-3);
-    font-size: 0.875rem;
+  .roll-heading h3 {
     font-weight: 700;
   }
-  .metrics {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-3);
-  }
-  .metrics > div {
-    display: grid;
-    gap: var(--space-2);
-  }
-  .metrics span {
-    font-size: 0.75rem;
-    color: var(--muted-text);
-  }
-  .metrics strong {
-    font-size: clamp(1.25rem, 3vw, 2rem);
+  .target,
+  .roll-heading > span {
+    font-size: 0.82rem;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
+    color: var(--accent);
   }
-  .metrics small {
-    font-size: 0.875rem;
-    color: var(--muted-text);
-  }
-  .at-risk strong {
-    color: var(--warning);
+  .turn-caption {
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+    color: var(--text);
   }
   progress {
     width: 100%;
-    height: 8px;
+    height: 6px;
     accent-color: var(--success);
   }
   .dice-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-3);
+    grid-template-columns: repeat(3, minmax(44px, 1fr));
+    justify-content: center;
+    gap: var(--space-2);
   }
   .die-card {
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    background: var(--surface);
-    gap: var(--space-2);
-    min-width: 0;
-  }
-  .die-card.chosen {
-    border-color: var(--success);
-    box-shadow: inset 0 0 0 1px var(--success);
-    background: var(--selected);
+    text-align: center;
+    gap: var(--space-1);
+    justify-items: stretch;
   }
   .die-card label {
-    font-size: 0.875rem;
-    text-align: center;
+    font-size: 0.75rem;
+    color: var(--muted-text);
   }
   .die-toggle {
     display: grid;
     justify-items: center;
-    gap: var(--space-2);
-    min-height: 96px;
-    border: 0;
-    border-radius: 10px;
-    background: transparent;
+    gap: var(--space-1);
+    min-height: 44px;
+    min-width: 44px;
+    border-radius: 12px;
     color: var(--text);
-    padding: var(--space-2);
-    cursor: pointer;
+    background: var(--soft);
+    padding-block: 0.4rem;
+  }
+  .die-toggle:disabled {
+    opacity: 0.55;
+    cursor: default;
   }
   .die-face {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 5px;
-    width: 52px;
-    height: 52px;
-    padding: 8px;
-    border: 1px solid var(--input-border);
-    border-radius: 10px;
+    grid-template-rows: repeat(3, 1fr);
+    gap: 12%;
+    width: clamp(36px, 9cqi, 54px);
+    aspect-ratio: 1;
+    padding: 5px;
     background: var(--surface);
+    border-radius: 22%;
+    box-shadow: var(--shadow);
   }
   .die-face > span {
     border-radius: 50%;
-    background: transparent;
   }
   .die-face > span.visible {
-    background: var(--text);
-  }
-  .chosen .die-face {
-    border-color: var(--success);
+    background: currentColor;
   }
   .keep-state {
     font-size: 0.75rem;
@@ -484,60 +434,56 @@
     align-items: center;
     gap: var(--space-1);
   }
-  .chosen .keep-state {
-    color: var(--success);
+  .chosen .die-toggle {
+    color: var(--accent);
+    background: var(--selected);
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+  .chosen .die-face {
+    color: var(--on-accent);
+    background: var(--accent);
   }
   .die-card select {
-    width: 100%;
-    min-width: 0;
+    padding: var(--space-1) 1rem var(--space-1) var(--space-1);
+    text-align: center;
+    text-align-last: center;
+    background-position:
+      right 11px center,
+      right 5px center;
+    height: 44px;
+    min-height: 44px;
+  }
+  @container (width >= 19rem) {
+    .dice-grid {
+      grid-template-columns: repeat(var(--dice), minmax(44px, 7rem));
+    }
+  }
+  @container (19rem <= width < 27rem) {
+    .keep-state span {
+      display: none;
+    }
   }
   .selection-summary {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--selected);
-  }
-  .selection-summary p {
-    font-size: 0.875rem;
-    margin-top: var(--space-1);
-    color: var(--muted-text);
-  }
-  .selection-symbol {
-    font-size: 1.5rem;
-    font-weight: 800;
+    gap: var(--space-2);
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
   }
   .selection-summary.lost,
   .selection-summary.invalid {
     color: var(--danger);
-    border-color: var(--danger);
-    background: var(--surface);
   }
-  .bank-panel {
-    background: var(--soft);
+  .turn-actions {
+    display: grid;
+    gap: var(--space-2);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   }
-  .bank-heading strong {
-    font-size: 2rem;
-    color: var(--success);
-    font-variant-numeric: tabular-nums;
+  .turn-actions .button {
+    justify-self: stretch;
+    padding-inline: var(--space-2);
   }
   .threshold-hint {
     color: var(--warning);
-    font-size: 0.875rem;
-  }
-  .die-toggle:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-  @media (max-width: 480px) {
-    .dice-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-2);
-    }
-    .die-card {
-      padding: var(--space-2);
-    }
   }
 </style>

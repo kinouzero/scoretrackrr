@@ -95,3 +95,19 @@ test('accepted hits replace older lighting and guide the next checkout dart', as
   await vi.advanceTimersByTimeAsync(2000);
   expect(frames).toHaveLength(countAtStop);
 });
+
+test('undoing a win before the victory effect ends keeps the board connected', async () => {
+  const { connect, attempts } = transport();
+  granBoard.start('match', connect, 20);
+  attempts[0]!.receiver.ready();
+  granBoard.setFinished('match', true);
+  await vi.advanceTimersByTimeAsync(500);
+  granBoard.setFinished('match', false);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(granBoard.status).toBe('connected');
+  expect(attempts[0]!.signal.aborted).toBe(false);
+  granBoard.setFinished('match', true);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(granBoard.status).toBeUndefined();
+  expect(attempts[0]!.signal.aborted).toBe(true);
+});

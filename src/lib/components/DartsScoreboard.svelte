@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { cricketTargets } from '#lib/domain/games/cricket';
+  import CricketGrid from './CricketGrid.svelte';
   import type { CheckoutDart } from '#lib/domain/games/checkouts';
   import type { dartsScorecard } from '#lib/domain/games/darts-stats';
   import { getLocale, messages } from '#lib/i18n/index';
@@ -162,17 +162,6 @@
           <span>{messages.dartsBoard.average}</span>
           <strong>{side?.count ? number.format(side.scored / side.count) : '—'}</strong>
         </p>
-        {#if marks?.[id]}
-          <ul class="cricket-marks" role="list">
-            {#each cricketTargets as target, index (target)}
-              {@const value = marks[id]![index]!}
-              <li aria-label={messages.cricket.cell(name(id), target, value)}>
-                <span>{target === 25 ? 'B' : target}</span>
-                <strong>{messages.cricket.marks[value]}</strong>
-              </li>
-            {/each}
-          </ul>
-        {/if}
         <ol class="recent" aria-label={messages.dartsBoard.recent} role="list">
           {#each side?.recent ?? [] as recent (recent.number)}
             <li class:bust={recent.bust}>
@@ -184,12 +173,16 @@
       </article>
     {/each}
   </div>
+  {#if marks}
+    <CricketGrid {ownerIds} {name} {marks} {active} />
+  {/if}
 </section>
 
 <style>
   .board {
     container-type: inline-size;
     isolation: isolate;
+    --closed-target: #85f1d3;
     display: grid;
     gap: clamp(0.7rem, 2.4vw, 1.25rem);
     border-radius: 1.1rem;
@@ -385,22 +378,6 @@
   }
   .recent .bust strong {
     color: #ffb5ac;
-  }
-  .cricket-marks {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    text-align: center;
-  }
-  .cricket-marks li {
-    display: grid;
-    justify-items: center;
-    font-size: clamp(0.65rem, 1.5cqi, 0.85rem);
-  }
-  .cricket-marks li span {
-    color: #c6d6f5;
   }
   @container (width < 32rem) {
     .current-turn,

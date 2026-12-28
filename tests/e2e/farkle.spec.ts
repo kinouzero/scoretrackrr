@@ -55,10 +55,20 @@ test('plays fixed 5000 offline with entry threshold, lost risk, final turn, undo
     await page.getByRole('button', { name: 'Valider et continuer', exact: true }).click();
     await expect(page.getByText(new RegExp(`^Tour : ${running} points`))).toBeVisible();
   }
+  const active = page
+    .getByRole('region', { name: 'Scores', exact: true })
+    .locator('li[aria-current="true"]');
+  await expect(active).toContainText('Alice');
+  await page.setViewportSize({ width: 320, height: 640 });
   await roll([1, 1, 1, 2, 3, 4], [0, 1, 2], 300);
   await expect(bank).toBeDisabled();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByText(/^Tour : 300 points/)).toBeVisible();
+  await expect(active).toContainText('Alice');
   await roll([2, 2, 2], [0, 1, 2], 500);
   await bank.click();
+  await expect(active).toContainText('Bob');
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('heading', { name: 'Au tour de Bob', exact: true })).toBeVisible();
   await roll([6, 6, 6, 6, 6, 6], [0, 1, 2, 3, 4, 5], 3000);
   for (const [i, face] of [2, 2, 3, 3, 4, 6].entries())
@@ -143,6 +153,7 @@ test('retains dice drafts through pause, language changes and a failed write', a
   await expect(page.getByRole('button', { name: 'Garder les points', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Mettre en pause', exact: true }).click();
   await expect(page.locator('.match-card .match-status')).toHaveText('En pause');
+  await page.reload();
   await page.getByRole('button', { name: 'Reprendre', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Dé 2', exact: true })).toHaveValue('5');
   const settings = await context.newPage();

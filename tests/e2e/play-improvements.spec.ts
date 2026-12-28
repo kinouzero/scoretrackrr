@@ -261,9 +261,7 @@ test('recovers Flip7 card buttons and bonuses without recording the hand', async
   await expect(page.getByText('22 points pour cette manche', { exact: true })).toBeVisible();
   await expect(page.locator('.journal-entries > li')).toHaveCount(1);
 });
-test('keeps tabletop display after reload and releases an optional screen lock on pause', async ({
-  page,
-}) => {
+test('releases the optional screen lock on pause and keeps it off on resume', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.addInitScript(() => {
     const state = { requests: 0, releases: 0 };
@@ -287,26 +285,10 @@ test('keeps tabletop display after reload and releases an optional screen lock o
   await profiles(page);
   await start(page, await setup(page));
   await expect(page.locator('.match-status[data-status="in_progress"]')).toBeVisible();
-  const title = page.getByRole('heading', { level: 1 });
-  const controls = page.getByRole('group', { name: 'Affichage de la partie' });
-  const keepAwake = controls.getByRole('button', { name: 'Garder l’écran allumé', exact: true });
-  async function alignment() {
-    return Promise.all(
-      [title, controls, keepAwake].map((locator) =>
-        locator.evaluate((element) => {
-          const { x, y } = element.getBoundingClientRect();
-          return { x, y: y + window.scrollY };
-        }),
-      ),
-    );
-  }
-  const normalAlignment = await alignment();
-  await controls.getByRole('button', { name: 'Mode table', exact: true }).click();
-  const normalView = controls.getByRole('button', { name: 'Vue normale', exact: true });
-  await expect(normalView).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-table-mode', 'true');
-  expect(await alignment()).toEqual(normalAlignment);
-  await page.getByRole('button', { name: 'Garder l’écran allumé', exact: true }).click();
+  const keepAwake = page.getByRole('button', { name: 'Garder l’écran allumé', exact: true });
+  await expect(page.getByRole('button', { name: /Mode table|Vue normale/ })).toHaveCount(0);
+  await keepAwake.click();
+  await expect(keepAwake).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('Écran maintenu allumé.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Mettre en pause', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Vos parties', exact: true })).toBeVisible();
@@ -318,21 +300,14 @@ test('keeps tabletop display after reload and releases an optional screen lock o
     )
     .toBe(1);
   await page.getByRole('button', { name: 'Reprendre', exact: true }).click();
-  await expect(normalView).toBeVisible();
-  await page.reload();
-  await expect(normalView).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-table-mode', 'true');
-  await normalView.click();
-  await expect(controls.getByRole('button', { name: 'Mode table', exact: true })).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-table-mode', 'false');
-  expect(await alignment()).toEqual(normalAlignment);
-
+  await expect(keepAwake).toHaveAttribute('aria-pressed', 'false');
   await page.setViewportSize({ width: 390, height: 844 });
-  const compactAlignment = await alignment();
-  await controls.getByRole('button', { name: 'Mode table', exact: true }).click();
-  await expect(normalView).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-table-mode', 'true');
-  expect(await alignment()).toEqual(compactAlignment);
+  await page.reload();
+  await expect(keepAwake).toHaveAttribute('aria-pressed', 'false');
+  await keepAwake.click();
+  await expect(page.getByText('Écran maintenu allumé.', { exact: true })).toBeVisible();
+  await keepAwake.click();
+  await expect(keepAwake).toHaveAttribute('aria-pressed', 'false');
 });
 test('recovers the entire six-nimmt round and previews totals before its atomic save', async ({
   page,
@@ -378,7 +353,7 @@ test('recovers a Yams cell dialog without locking in an unsubmitted score', asyn
   await page.reload();
   await expect(dialog).not.toBeVisible();
 });
-test('a system refusal to keep the screen awake never blocks tabletop play', async ({ page }) => {
+test('a system refusal to keep the screen awake never blocks scoring', async ({ page }) => {
   await page.addInitScript(() =>
     Object.defineProperty(navigator, 'wakeLock', {
       configurable: true,
@@ -395,7 +370,6 @@ test('a system refusal to keep the screen awake never blocks tabletop play', asy
   await expect(
     page.getByText('Le système a refusé le maintien de l’écran.', { exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Mode table', exact: true }).click();
   await page.getByRole('button', { name: 'Enregistrer la fléchette', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Scores', exact: true })).toContainText(
     /Alice\s*281/,

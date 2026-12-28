@@ -1,0 +1,204 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import pkg from '../package.json' with { type: 'json' };
+import releaseNotes from '../ios/AppStore/whats-new.json' with { type: 'json' };
+import { appleCredentials, appStoreClient } from './app-store-connect.mjs';
+import { appId, buildFilter } from './apple-build.mjs';
+
+type Api = ReturnType<typeof appStoreClient>;
+type Version = {
+  id: string;
+  attributes: { versionString: string; appVersionState: string; platform: string };
+};
+const app = { data: { type: 'apps', id: appId } };
+const platform = 'IOS';
+
+async function processedBuild(
+  api: Api,
+  version: string,
+  number: string,
+  wait: () => Promise<void>,
+) {
+  let waitingForCompliance = false;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    if (attempt) await wait();
+    const matches = await api('GET', 'builds', {
+      ...buildFilter(version),
+      'filter[version]': number,
+    });
+    if (!matches.length) continue;
+    const [build] = matches;
+    if (matches.length !== 1 || build.attributes.version !== number || !build.id)
+      throw new Error('Apple did not return exactly the requested build.');
+    const { processingState, expired, usesNonExemptEncryption } = build.attributes;
+    if (processingState === 'PROCESSING') continue;
+    if (processingState !== 'VALID' || expired)
+      throw new Error('The uploaded build is invalid or expired. Check Apple processing errors.');
+    if (usesNonExemptEncryption == null) {
+      if (!waitingForCompliance)
+        console.warn(
+          '::warning::Waiting for export compliance. Answer the questions for this build in App Store Connect.',
+        );
+      waitingForCompliance = true;
+      continue;
+    }
+    return build.id as string;
+  }
+  if (waitingForCompliance)
+    throw new Error('Complete export compliance in App Store Connect and rerun the review job.');
+  throw new Error('Build processing has not finished. Rerun the review job after Apple finishes.');
+}
+
+async function prepareNotes(api: Api, version: Version) {
+  const localizations = await api(
+    'GET',
+    `appStoreVersions/${version.id}/appStoreVersionLocalizations`,
+  );
+  if (!localizations.length) throw new Error('Prepare the app localizations in App Store Connect.');
+  for (const { id, attributes } of localizations) {
+    if (attributes.whatsNew?.trim()) continue;
+    const text = Object.entries(releaseNotes).find(([key]) => key === attributes.locale)?.[1];
+    if (releaseNotes.version !== version.attributes.versionString || !text?.trim())
+      throw new Error(
+        "Complete What's New in App Store Connect or supply matching ios/AppStore/whats-new.json notes.",
+      );
+    await api('PATCH', `appStoreVersionLocalizations/${id}`, {
+      type: 'appStoreVersionLocalizations',
+      id,
+      attributes: { whatsNew: text },
+    });
+  }
+}
+
+async function checkItems(api: Api, submissionId: string, versionId?: string) {
+  const items = await api('GET', `reviewSubmissions/${submissionId}/items`, {
+    include: 'appStoreVersion',
+  });
+  if (!items.length) return false;
+  const [item] = items;
+  if (
+    !versionId ||
+    items.length !== 1 ||
+    item.attributes.state !== 'READY_FOR_REVIEW' ||
+    item.relationships?.appStoreVersion?.data?.id !== versionId
+  )
+    throw new Error(
+      'The draft contains a different or unresolved review item. No submission was sent.',
+    );
+  return true;
+}
+
+export async function submitReview(
+  api: Api,
+  version: string,
+  number: string,
+  wait: () => Promise<void> = () => sleep(30000),
+) {
+  if (!/^[1-9]\d*$/.test(number))
+    throw new Error('The uploaded build number is missing or invalid.');
+  const buildId = await processedBuild(api, version, number, wait);
+  const versions: Version[] = await api('GET', `apps/${appId}/appStoreVersions`, {
+    'filter[platform]': platform,
+    limit: '200',
+  });
+  const current = versions.find(({ attributes }) => attributes.versionString === version);
+  const state = current?.attributes.appVersionState;
+  const selectedBuild = async (id: string) =>
+    (await api('GET', `appStoreVersions/${id}/relationships/build`))?.id;
+
+  // Apple marks a version DEVELOPER_REJECTED after its owner withdraws the submission.
+  if (
+    current &&
+    state !== 'PREPARE_FOR_SUBMISSION' &&
+    state !== 'READY_FOR_REVIEW' &&
+    state !== 'DEVELOPER_REJECTED'
+  ) {
+    if (
+      state &&
+      [
+        'WAITING_FOR_REVIEW',
+        'IN_REVIEW',
+        'PENDING_APPLE_RELEASE',
+        'PENDING_DEVELOPER_RELEASE',
+        'READY_FOR_DISTRIBUTION',
+      ].includes(state) &&
+      (await selectedBuild(current.id)) === buildId
+    )
+      return 'Already submitted';
+    throw new Error(
+      `Version ${version} cannot be edited. Check its review status or publish a new version. Existing reviews are never withdrawn.`,
+    );
+  }
+
+  const pending = await api('GET', `apps/${appId}/reviewSubmissions`, {
+    'filter[platform]': platform,
+    'filter[state]':
+      'READY_FOR_REVIEW,WAITING_FOR_REVIEW,IN_REVIEW,UNRESOLVED_ISSUES,CANCELING,COMPLETING',
+  });
+  if (pending.length > 1 || (pending.length && pending[0].attributes.state !== 'READY_FOR_REVIEW'))
+    throw new Error('Resolve the pending iOS submission in App Store Connect first.');
+  let draft = pending[0];
+  const attached = draft && (await checkItems(api, draft.id, current?.id));
+  const target: Version =
+    current ??
+    (await api('POST', 'appStoreVersions', {
+      type: 'appStoreVersions',
+      attributes: { platform, versionString: version, releaseType: 'AFTER_APPROVAL' },
+      relationships: { app },
+    }));
+  if (target.attributes.versionString !== version || target.attributes.platform !== platform)
+    throw new Error('Unexpected Apple version or platform.');
+  const selected = await selectedBuild(target.id);
+  if (attached && selected !== buildId)
+    throw new Error(
+      'The existing review draft is for another build. Check the draft before retrying.',
+    );
+  if (versions.some(({ attributes }) => attributes.appVersionState === 'READY_FOR_DISTRIBUTION'))
+    await prepareNotes(api, target);
+  if (selected !== buildId)
+    await api('PATCH', `appStoreVersions/${target.id}/relationships/build`, {
+      type: 'builds',
+      id: buildId,
+    });
+
+  if (!draft)
+    draft = await api('POST', 'reviewSubmissions', {
+      type: 'reviewSubmissions',
+      attributes: { platform },
+      relationships: { app },
+    });
+  if (!attached)
+    await api('POST', 'reviewSubmissionItems', {
+      type: 'reviewSubmissionItems',
+      relationships: {
+        reviewSubmission: { data: { type: 'reviewSubmissions', id: draft.id } },
+        appStoreVersion: { data: { type: 'appStoreVersions', id: target.id } },
+      },
+    });
+
+  // Someone can edit the draft in App Store Connect while CI prepares it.
+  if (!(await checkItems(api, draft.id, target.id)) || (await selectedBuild(target.id)) !== buildId)
+    throw new Error('Review contents changed before submission. Check the draft and retry.');
+  const submitted = await api('PATCH', `reviewSubmissions/${draft.id}`, {
+    type: 'reviewSubmissions',
+    id: draft.id,
+    attributes: { submitted: true },
+  });
+  if (
+    !['WAITING_FOR_REVIEW', 'IN_REVIEW', 'COMPLETING', 'COMPLETE'].includes(
+      submitted.attributes.state,
+    )
+  )
+    throw new Error('Apple did not confirm the submission. Check its status in App Store Connect.');
+  return 'Submitted to App Review';
+}
+
+if (import.meta.main) {
+  if (
+    process.env.GITHUB_EVENT_NAME !== 'push' ||
+    process.env.GITHUB_REF !== 'refs/tags/v' + pkg.version
+  )
+    throw new Error('App Review requires a pushed version tag matching package.json.');
+  const number = process.env.MOBILE_BUILD_NUMBER ?? '';
+  const result = await submitReview(appStoreClient(appleCredentials()), pkg.version, number);
+  console.log(`${result} — Scoretrackrr ${pkg.version} (${number})`);
+}

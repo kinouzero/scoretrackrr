@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
+import { feedbackKey, defaultFeedback } from '#lib/application/darts-preferences';
 import { MobileRecovery } from '#lib/storage/mobile-recovery';
 import { LocalDatabase, MatchJournal, seedJournal, timestamp } from '../fixtures/journal';
 
@@ -43,7 +44,10 @@ it('restores a lost WebView store from the private copy, retaining journal owner
   await before.readOrCreateDeviceId('first-device');
   await before.saveLanguage('en');
   await before.saveTheme('dark');
+  const feedback = JSON.stringify({ ...defaultFeedback, color: 'violet' });
+  values.set(feedbackKey, feedback);
   values.set('scoretrackrr.darts-sound', 'false');
+  values.set('scoretrackrr.table-mode', 'true');
   await new MatchJournal(before).submit({
     matchId: 'match',
     eventId: 'start',
@@ -62,7 +66,9 @@ it('restores a lost WebView store from the private copy, retaining journal owner
     expect(await after.table(table.name).toArray(), table.name).toEqual(await table.toArray());
   }
   expect(await after.readOrCreateDeviceId('second-device')).toBe('first-device');
+  expect(values.get(feedbackKey)).toBe(feedback);
   expect(values.get('scoretrackrr.darts-sound')).toBe('false');
+  expect(values.has('scoretrackrr.table-mode')).toBe(false);
   expect(warn).not.toHaveBeenCalledWith(true);
 });
 

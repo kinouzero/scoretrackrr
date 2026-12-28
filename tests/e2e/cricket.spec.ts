@@ -44,9 +44,15 @@ test('plays classic Cricket offline, shows marks, waits for score parity and und
   const dart = thrower(page);
   await expect(page.getByRole('complementary', { name: /Sorties possibles/ })).toHaveCount(0);
   const grid = page.getByRole('table', { name: 'Grille de Cricket', exact: true });
+  const currentRow = grid.locator('tr[aria-current="true"]');
+  await expect(currentRow).toContainText('Alice');
   await dart(19, 3);
   await dart(0);
   await dart(0);
+  await expect(currentRow).toContainText('Bob');
+  await expect(
+    page.getByLabel('Alice · 19 : 3 marque(s) sur 3 · fermé', { exact: true }),
+  ).toHaveCount(1);
   await dart(20, 3);
   await dart(20, 3);
   await dart(0);

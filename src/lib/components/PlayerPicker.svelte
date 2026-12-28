@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Pagination from '#lib/components/Pagination.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import { liveQuery } from 'dexie';
   import type { PlayerRecord } from '#lib/domain/records';
@@ -25,6 +26,10 @@
     error = '';
     const subscription = liveQuery(() => repository.listPlayers(options)).subscribe({
       next(result) {
+        if (options.page && !result.items.length) {
+          pageIndex = 0;
+          return;
+        }
         items = result.items;
         hasMore = result.hasMore;
         loading = false;
@@ -82,23 +87,7 @@
       {/each}
     </div>
   {/if}
-  {#if pageIndex > 0 || hasMore}<div class="profile-pagination">
-      <button
-        class="button secondary"
-        type="button"
-        disabled={loading || pageIndex === 0}
-        onclick={() => {
-          pageIndex--;
-        }}><Icon name="arrow-left" />{messages.players.previous}</button
-      ><span>{messages.players.page(pageIndex + 1)}</span><button
-        class="button secondary"
-        type="button"
-        disabled={loading || !hasMore}
-        onclick={() => {
-          pageIndex++;
-        }}><Icon name="arrow-right" />{messages.players.next}</button
-      >
-    </div>{/if}
+  <Pagination bind:pageIndex {loading} {hasMore} label={messages.players.pagination} />
   {#if match}
     <ParticipantOrder items={selected} onchange={(next) => (selected = next)} />
   {:else}

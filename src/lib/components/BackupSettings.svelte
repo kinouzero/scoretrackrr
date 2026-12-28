@@ -80,10 +80,10 @@
   }
 </script>
 
-<section class="panel backup" aria-labelledby="backup-title">
-  <h2 id="backup-title">{messages.backup.title}</h2>
+<section class="panel settings-panel backup" aria-labelledby="backup-title">
+  <h2 id="backup-title"><Icon name="save" />{messages.backup.title}</h2>
   <p>{messages.backup.help}</p>
-  <p>{messages.backup.privacy}</p>
+  <p class="privacy"><Icon name="warning" size={18} />{messages.backup.privacy}</p>
   <div class="form-actions">
     <button class="button" type="button" disabled={busy} onclick={() => exportJson()}>
       <Icon name="download" />
@@ -124,18 +124,15 @@
 </section>
 
 <style>
-  .backup {
-    padding: var(--panel-padding);
-    display: grid;
-    gap: var(--space-4);
-  }
-  .form-actions {
-    margin-top: 0;
-  }
-  .form-actions .button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+  .privacy {
+    display: flex;
     gap: var(--space-2);
+    align-items: flex-start;
+    padding: var(--space-3);
+    background: var(--soft);
+    border-radius: 12px;
+  }
+  .privacy :global(.icon) {
+    margin-top: 0.125rem;
   }
 </style>

@@ -90,5 +90,5 @@ export function dartsScorecard(match: MatchRecord, audit: readonly AuditEntry[])
     }
     previous = next;
   }
-  return { sides, darts, stats: [...totals].map(([id, stats]) => ({ id, ...stats })) };
+  return { sides, darts, visitMarks, stats: [...totals].map(([id, stats]) => ({ id, ...stats })) };
 }

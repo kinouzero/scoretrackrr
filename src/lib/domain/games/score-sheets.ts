@@ -61,6 +61,15 @@ export function scoreSheetVersion(id: ScoreSheetId, publishedAt: string): GameVe
   };
 }
 
+// Older sheets let players score out of order. A pass has no nonzero slot to identify the player.
+export function scrabbleScorer(
+  ownerIds: readonly string[],
+  values: Readonly<Record<string, number>>,
+) {
+  const scorer = ownerIds.findIndex((_, i) => values[`p${i}`] !== 0);
+  return scorer < 0 ? (values.round! - 1) % ownerIds.length : scorer;
+}
+
 export function skyjoPoints(points: number, lowest: number, closed: boolean) {
   return closed && points > 0 && points >= lowest ? points * 2 : points;
 }

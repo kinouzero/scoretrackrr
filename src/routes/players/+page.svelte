@@ -1,4 +1,8 @@
 <script lang="ts">
+  import PageHeader from '#lib/components/PageHeader.svelte';
+  import SearchField from '#lib/components/SearchField.svelte';
+  import Pagination from '#lib/components/Pagination.svelte';
+  import RosterTabs from '#lib/components/RosterTabs.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import { onMount, tick } from 'svelte';
   import type { PlayerRecord } from '#lib/domain/records';
@@ -86,6 +90,10 @@
     error = '';
     const subscription = watch(() => current.listPlayers(options)).subscribe({
       next(result) {
+        if (options.page && !result.items.length) {
+          pageIndex = 0;
+          return;
+        }
         players = result.items;
         hasMore = result.hasMore;
         loading = false;
@@ -156,12 +164,7 @@
 </script>
 
 <svelte:head><title>{messages.nav.players} · {messages.appName}</title></svelte:head>
-<div class="page-heading collection-heading">
-  <div>
-    <p class="eyebrow">{messages.nav.players}</p>
-    <h1>{messages.players.title}</h1>
-    <p>{messages.players.intro}</p>
-  </div>
+<PageHeader icon="player" title={messages.players.title} description={messages.players.intro}>
   <button
     bind:this={addButton}
     class="button"
@@ -169,20 +172,19 @@
     onclick={(event) => openEditor(null, event.currentTarget)}
     ><Icon name="plus" />{messages.players.add}</button
   >
-</div>
-<div class="panel collection-filters players-controls">
-  <div class="filter-field">
-    <label for="player-search">{messages.players.search}</label><input
-      id="player-search"
-      type="search"
-      bind:value={search}
-      oninput={() => {
-        loading = true;
-        pageIndex = 0;
-      }}
-      aria-describedby="player-search-hint"
-    />
-  </div>
+</PageHeader>
+<RosterTabs active="players" />
+<div class="collection-filters players-controls">
+  <SearchField
+    id="player-search"
+    label={messages.players.search}
+    placeholder={messages.players.searchHint}
+    bind:value={search}
+    oninput={() => {
+      loading = true;
+      pageIndex = 0;
+    }}
+  />
   <button
     bind:this={selectionButton}
     class="button secondary selection-toggle"
@@ -197,7 +199,6 @@
       ? messages.players.exitSelectionShort
       : messages.players.selectModeShort}</button
   >
-  <p class="field-hint" id="player-search-hint">{messages.players.searchHint}</p>
   {#if selecting}<div class="selection-options">
       <label class="check-label"
         ><input
@@ -320,25 +321,7 @@
     {/each}
   </ul>
 {/if}
-{#if pageIndex > 0 || hasMore}
-  <div class="profile-pagination" role="group" aria-label={messages.players.pagination}>
-    <button
-      class="button secondary"
-      disabled={loading || pageIndex === 0}
-      onclick={() => {
-        loading = true;
-        pageIndex -= 1;
-      }}><Icon name="arrow-left" />{messages.players.previous}</button
-    ><span>{messages.players.page(pageIndex + 1)}</span><button
-      class="button secondary"
-      disabled={loading || !hasMore}
-      onclick={() => {
-        loading = true;
-        pageIndex += 1;
-      }}><Icon name="arrow-right" />{messages.players.next}</button
-    >
-  </div>
-{/if}
+<Pagination bind:pageIndex {loading} {hasMore} label={messages.players.pagination} />
 {#if editorOpen && repository}<PlayerEditor
     {returnFocus}
     player={editing}

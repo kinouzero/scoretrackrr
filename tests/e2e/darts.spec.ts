@@ -139,6 +139,10 @@ test('plays 301 double-out offline with a whole-visit bust, reversal and persist
   await expect(page.getByText('Victoire : Alice', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByText('Victoire : Alice', { exact: true })).toBeVisible();
+  await expect(page.getByText('Situation de la partie', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Saisie des scores' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Garder l’écran allumé' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Revanche', exact: true })).toBeVisible();
   const stats = page.getByRole('table', { name: 'Statistiques de la partie' });
   await expect(stats.getByRole('row', { name: /^Alice / }).getByRole('cell')).toHaveText([
     '3',
@@ -204,6 +208,7 @@ test('switches between per-dart and total-visit entry with bust, checkout and au
   await expect(page.getByRole('alert')).toContainText('total réalisable');
   await expect(page.getByRole('heading', { name: 'Au tour de Alice', exact: true })).toBeVisible();
   await visit(180);
+  await expect(page.getByText('Alice · 180', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Au tour de Bob', exact: true })).toBeVisible();
   await visit(0);
   await visit(81);

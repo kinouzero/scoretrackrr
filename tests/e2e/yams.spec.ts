@@ -60,6 +60,34 @@ async function cell(
     }),
   ).toBeVisible();
 }
+test('undoing the only Yams entry exits correction mode and reopens the first column', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await create(page);
+  await cell(page, 'Alice', 0, 1);
+  await page.getByRole('button', { name: 'Corriger la grille', exact: true }).click();
+  await page.getByRole('button', { name: 'Alice — Les 1 : 1', exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Annuler cette case', exact: true })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Alice — Les 1 : à remplir', exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole('button', { name: 'Bob — Les 1 : à remplir', exact: true }),
+  ).toBeDisabled();
+  await cell(page, 'Alice', 0, 2);
+  await cell(page, 'Bob', 0, 0);
+  await page.getByRole('button', { name: 'Corriger la grille', exact: true }).click();
+  await page.getByRole('button', { name: 'Alice — Les 1 : 2', exact: true }).click();
+  const correction = page.getByRole('dialog');
+  await expect(correction.getByLabel('Score de la case', { exact: true })).toBeEnabled();
+  await expect(
+    correction.getByRole('button', { name: 'Annuler cette case', exact: true }),
+  ).toHaveCount(0);
+});
 test('plays all thirteen categories offline, recalculates bonus after correction and reopens a completed grid', async ({
   page,
   context,
@@ -304,4 +332,33 @@ test('applies repeated-Yams bonus and forced joker placement, then recalculates 
   await expect(scores).toContainText('Alice290');
   await page.getByRole('button', { name: 'Revenir au jeu', exact: true }).click();
   await expect(page.getByText('À Alice de jouer', { exact: true })).toBeVisible();
+});
+
+test('paginates match history only after ten actions, newest first', async ({ page }) => {
+  await page.goto('/');
+  await create(page);
+  for (let category = 0; category < 4; category++) {
+    await cell(page, 'Alice', category, 0);
+    await cell(page, 'Bob', category, 0);
+  }
+  await cell(page, 'Alice', 4, 0);
+  const history = page.getByRole('region', { name: 'Historique des actions' });
+  const actions = history.getByRole('listitem');
+  const next = history.getByRole('button', { name: 'Suivant' });
+  const previous = history.getByRole('button', { name: 'Précédent' });
+  await expect(actions).toHaveCount(10);
+  await expect(next).toHaveCount(0);
+
+  await cell(page, 'Bob', 4, 0);
+  await expect(previous).toBeDisabled();
+  await expect(actions).toHaveCount(10);
+  await expect(actions.first().getByRole('heading')).toHaveText('Action n°11');
+  await expect(actions.last().getByRole('heading')).toHaveText('Action n°2');
+  await next.click();
+  await expect(actions).toHaveCount(1);
+  await expect(actions.getByRole('heading')).toHaveText('Action n°1');
+  await expect(next).toBeDisabled();
+  await previous.click();
+  await expect(actions).toHaveCount(10);
+  await expect(actions.first().getByRole('heading')).toHaveText('Action n°11');
 });

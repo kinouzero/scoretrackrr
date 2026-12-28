@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { participantName } from '#lib/domain/participants';
   import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import EntrySituation from './EntrySituation.svelte';
-  import { entryDraft } from '../application/entry-draft.svelte';
+  import { entryDraft, entryDraftScope } from '../application/entry-draft.svelte';
   import Icon from '#lib/components/Icon.svelte';
+  import MatchActionLabel from './MatchActionLabel.svelte';
   import GameHeader, { type HeaderRenderer } from './GameHeader.svelte';
   import type { MatchRecord } from '#lib/domain/records';
   import type { JournalAction, JournalView } from '#lib/domain/journal';
@@ -76,13 +78,7 @@
     if (saving || (!numbers[value] && numberCount >= 7)) return;
     numbers[value] = !numbers[value];
   }
-  function owner(id: string) {
-    return (
-      match.teamsSnapshot.find((t) => t.id === id)?.name ??
-      match.playersSnapshot.find((p) => p.id === id)?.displayName ??
-      id
-    );
-  }
+  const owner = (id: string) => participantName(match, id);
   async function act(action: JournalAction, version = view.projection.lastEventSequence) {
     if (saving) return;
     saving = true;
@@ -120,7 +116,7 @@
   }
   const draft = entryDraft(
     () => `${match.id}:flip`,
-    () => `${view.projection.lastEventSequence}:${view.projection.status}`,
+    () => entryDraftScope(view),
     () => ({ numbers, modifiers, doubled }),
     (data) => {
       numbers = data.numbers;
@@ -151,23 +147,24 @@
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'undo', targetEventId: last!.revisionId })}
-        ><Icon name="undo" />{messages.four21.undo}</button
+        ><MatchActionLabel icon="undo" label={messages.four21.undo} /></button
       >{/if}
     {#if status === 'in_progress'}<button
         class="button secondary"
         disabled={saving}
-        onclick={() => act({ type: 'pause' })}><Icon name="pause" />{messages.matches.pause}</button
+        onclick={() => act({ type: 'pause' })}
+        ><MatchActionLabel icon="pause" label={messages.matches.pause} /></button
       >{/if}
     {#if status !== 'cancelled' && status !== 'finished'}<button
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'cancel' })}
-        ><Icon name="cancel" />{messages.matches.cancel}</button
+        ><MatchActionLabel icon="cancel" label={messages.matches.cancel} /></button
       >{/if}
   {/if}
 {/snippet}
 
-<GameHeader renderer={header} {actions} />
+<GameHeader renderer={header} {actions} activeId={complete ? undefined : current} />
 
 <section class="game-play-area stack" aria-labelledby="flip-title">
   <h2 id="flip-title">{header ? messages.matches.scoreEntry : messages.flip.title}</h2>
@@ -186,14 +183,7 @@
       )}
     </p>
   </EntrySituation>
-  <ul class="hand-progress">
-    {#each config.ownerIds as id (id)}<li>
-        {owner(id)} : {position.hands[id] === null
-          ? messages.flip.pending
-          : messages.flip.points(flip7Score(position.hands[id]!))}
-      </li>{/each}
-  </ul>
-  {#if status === 'in_progress'}{#if complete}<p>{messages.flip.complete}</p>
+  {#if status === 'in_progress'}{#if complete}
       {#if !selfOnly}
         <button
           class="button"
@@ -207,13 +197,15 @@
         >{/if}
     {:else}
       {#if !selfOnly || allowedOwnerIds?.includes(current)}
-        <form class="stack" onsubmit={record}>
-          <p>{messages.flip.handHint}</p>
+        <form class="hand" onsubmit={record}>
+          <div class="hand-total" aria-live="polite">
+            <strong
+              >{preview === null ? messages.flip.invalid : messages.flip.points(preview)}</strong
+            >
+            <span id="flip-card-count">{messages.flip.selectionCount(numberCount)}</span>
+          </div>
           <fieldset class="cards" disabled={saving} aria-describedby="flip-card-count">
             <legend>{messages.flip.cards}</legend>
-            <p id="flip-card-count" class="selection-count" aria-live="polite">
-              {messages.flip.selectionCount(numberCount)}
-            </p>
             <div class="card-grid">
               {#each Array.from({ length: 13 }, (_, i) => i) as value (value)}
                 <button
@@ -265,10 +257,7 @@
               </button>
             </div>
           </fieldset>
-          <p aria-live="polite">
-            {preview === null ? messages.flip.invalid : messages.flip.points(preview)}
-          </p>
-          <div class="button-row">
+          <div class="hand-actions">
             <button
               class="button"
               disabled={saving ||
@@ -288,8 +277,16 @@
                 })}><Icon name="warning" />{messages.flip.recordBust}</button
             >
           </div>
-          <p class="field-hint">{messages.flip.bustHint}</p>
+          <p class="field-hint">{messages.flip.bustHint} {messages.flip.handHint}</p>
         </form>{/if}{/if}{/if}
+  <ul class="hand-progress">
+    {#each config.ownerIds as id (id)}<li class:active={!complete && id === current}>
+        {owner(id)} : {position.hands[id] === null
+          ? messages.flip.pending
+          : messages.flip.points(flip7Score(position.hands[id]!))}
+      </li>{/each}
+  </ul>
+
   {#if notice}<p role="status">{notice}</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 </section>
@@ -319,6 +316,46 @@
     display: grid;
     gap: var(--space-4);
   }
+  .hand {
+    margin: 0;
+    container: hand / inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  .hand-total,
+  .hand-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .hand-total {
+    font-size: 0.875rem;
+    color: var(--muted-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .hand-total strong {
+    color: var(--accent);
+    font-size: 1.125rem;
+  }
+  .hand-actions .button {
+    flex: 1 1 9rem;
+    padding-inline: var(--space-2);
+    align-self: stretch;
+  }
+  .hand-actions .secondary {
+    color: var(--danger);
+  }
+  .hand-progress .active {
+    background: var(--selected);
+    color: var(--accent);
+    font-weight: 650;
+  }
+  .hand-progress li {
+    overflow-wrap: anywhere;
+  }
   .cards {
     min-width: 0;
     margin: 0;
@@ -326,23 +363,55 @@
     border: 0;
   }
   .cards legend {
-    margin-bottom: var(--space-3);
+    margin-bottom: var(--space-2);
     padding: 0;
     font-weight: 650;
   }
   .card-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(3.5rem, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: var(--space-2);
   }
+  .card-grid:not(.modifiers) .card-choice:first-child {
+    grid-row: span 3;
+  }
   .card-grid.modifiers {
-    grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  @container hand (width < 16rem) {
+    .card-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .card-grid:not(.modifiers) .card-choice:first-child {
+      grid-row: span 4;
+    }
+  }
+  @container hand (width >= 19rem) {
+    .card-grid.modifiers {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
+  @container hand (width >= 23rem) {
+    .card-grid {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+    .card-grid:not(.modifiers) .card-choice:first-child {
+      grid-row: span 2;
+    }
+  }
+  @container hand (width >= 42rem) {
+    .card-grid {
+      grid-template-columns: repeat(13, minmax(0, 1fr));
+    }
+    .card-grid:not(.modifiers) .card-choice:first-child {
+      grid-row: auto;
+    }
   }
   .card-choice {
     position: relative;
     display: grid;
     place-items: center;
-    min-height: 56px;
+    min-height: 48px;
     min-width: 0;
     border: 1px solid var(--input-border);
     border-radius: 12px;
@@ -353,23 +422,21 @@
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
-  .card-choice:hover:not(:disabled) {
+  .card-choice:hover:not(:disabled, [aria-pressed='true']) {
     background: var(--soft);
   }
   .card-choice[aria-pressed='true'] {
-    color: var(--accent);
-    background: var(--selected);
+    color: var(--on-accent);
+    background: var(--accent);
     border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
   }
   .card-choice:disabled {
     opacity: 0.45;
     cursor: default;
   }
-  .selection-count {
-    margin-block-end: var(--space-3);
-    color: var(--muted-text);
-    font-size: 0.85rem;
+  .modifiers .card-choice:not([aria-pressed='true']) {
+    background: var(--soft);
+    border-color: var(--border);
   }
   .seven-bonus {
     display: flex;
@@ -383,8 +450,8 @@
   }
   .selection-mark {
     position: absolute;
-    top: var(--space-1);
-    right: var(--space-1);
+    top: 1px;
+    right: 2px;
     font-size: 0.7rem;
     line-height: 1;
   }

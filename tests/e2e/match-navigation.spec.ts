@@ -8,6 +8,7 @@ test('keeps navigation on the running game and pauses, resumes and cancels in on
   const navigation = page.getByRole('navigation');
   const matches = navigation.getByRole('link', { name: 'Parties', exact: true });
   await expect(page.getByRole('link', { name: 'Toutes les parties', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Situation de la partie', { exact: true })).toBeVisible();
   await expect(matches).toHaveAttribute('href', /match=/);
   await expect(matches).toHaveAccessibleDescription('Partie en cours : Match actions');
   await expect(matches.locator('.nav-running-indicator')).toBeVisible();
@@ -46,6 +47,7 @@ test('keeps navigation on the running game and pauses, resumes and cancels in on
   await expect(matches.locator('.nav-running-indicator')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reprendre', exact: true })).toHaveCount(0);
   await page.getByRole('link', { name: 'Consulter', exact: true }).click();
+  await expect(page.getByText('Situation de la partie', { exact: true })).toHaveCount(0);
   await expect(page.locator('.match-identity .match-status')).toHaveText('Annulée');
   await expect(page.getByRole('button', { name: 'Reprendre la partie', exact: true })).toHaveCount(
     0,

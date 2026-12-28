@@ -1,7 +1,8 @@
 <script lang="ts">
   import EntrySituation from './EntrySituation.svelte';
-  import { entryDraft } from '../application/entry-draft.svelte';
+  import { entryDraft, entryDraftScope } from '../application/entry-draft.svelte';
   import Icon from './Icon.svelte';
+  import MatchActionLabel from './MatchActionLabel.svelte';
   import GameHeader, { type HeaderRenderer } from './GameHeader.svelte';
   import type { MatchRecord } from '#lib/domain/records';
   import type { JournalAction, JournalView } from '#lib/domain/journal';
@@ -36,6 +37,7 @@
   const position = $derived(game.inspect(view.state, config));
   const roundLimit = $derived(game.roundLimit(config.ownerIds.length));
   const complete = $derived(config.ownerIds.every((id) => position.entries[id] !== null));
+  const players = $derived(new Map(match.playersSnapshot.map((player) => [player.id, player])));
   const pending = $derived(
     config.ownerIds.filter(
       (id) => position.entries[id] === null && (!selfOnly || allowedOwnerIds?.includes(id)),
@@ -49,16 +51,23 @@
   const status = $derived(view.projection.status);
   let drafts = $state<Record<string, number | undefined>>({});
   let draftRound = $state('');
+  const validDrafts = $derived(
+    pending.filter(
+      (id) => Number.isInteger(drafts[id]) && drafts[id]! >= 0 && drafts[id]! <= roundLimit,
+    ),
+  );
+  const entered = $derived(
+    config.ownerIds.filter((id) => position.entries[id] !== null).length + validDrafts.length,
+  );
   const roundTotal = $derived(
     config.ownerIds.reduce((total, id) => total + (position.entries[id] ?? drafts[id] ?? 0), 0),
   );
   let correction = $state(0),
     saving = $state(false),
-    error = $state(''),
-    notice = $state('');
+    error = $state('');
   let prompt = $state<JournalAction | 'correct' | null>(null),
     promptVersion = $state(0);
-  let dialog: HTMLDialogElement;
+  let dialog = $state<HTMLDialogElement>();
   $effect(() => {
     const key = `${match.id}:${position.round}`;
     if (draftRound !== key) {
@@ -70,14 +79,10 @@
       );
     }
   });
-  function owner(id: string) {
-    return match.playersSnapshot.find((player) => player.id === id)?.displayName ?? id;
-  }
   async function act(action: JournalAction, expectedVersion = view.projection.lastEventSequence) {
     if (saving) return;
     saving = true;
     error = '';
-    notice = '';
     try {
       const deviceId = await database.readOrCreateDeviceId(crypto.randomUUID());
       await journal.submit({
@@ -90,7 +95,6 @@
         timestamp: new Date().toISOString(),
         action,
       });
-      notice = '';
       if (dialog?.open) dialog.close();
     } catch (failure) {
       error =
@@ -116,7 +120,6 @@
     const actorPlayerId = view.authority.playerId;
     saving = true;
     error = '';
-    notice = '';
     try {
       const deviceId = await database.readOrCreateDeviceId(crypto.randomUUID());
       await submitSixNimmtRound(database, journal, {
@@ -128,7 +131,6 @@
         timestamp: new Date().toISOString(),
         scores,
       });
-      notice = '';
     } catch (failure) {
       error =
         failure instanceof EngineError ? messages.sixNimmt.invalid : petanqueErrorMessage(failure);
@@ -141,7 +143,7 @@
     promptVersion = view.projection.lastEventSequence;
     correction = last?.command?.values.points ?? 0;
     error = '';
-    dialog.showModal();
+    dialog?.showModal();
   }
   function confirmAction() {
     if (prompt === 'correct' && last?.command)
@@ -161,7 +163,7 @@
   }
   const draft = entryDraft(
     () => `${match.id}:sixnimmt`,
-    () => `${view.projection.lastEventSequence}:${view.projection.status}`,
+    () => entryDraftScope(view),
     () => ({ drafts }),
     (data) => {
       drafts = data.drafts;
@@ -190,25 +192,27 @@
       {#if last.command?.values.points !== undefined}<button
           class="button secondary"
           disabled={saving}
-          onclick={() => confirm('correct')}><Icon name="edit" />{messages.sixNimmt.correct}</button
+          onclick={() => confirm('correct')}
+          ><MatchActionLabel icon="edit" label={messages.sixNimmt.correct} /></button
         >{/if}
       <button
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'undo', targetEventId: last!.revisionId })}
-        ><Icon name="undo" />{messages.sixNimmt.undo}</button
+        ><MatchActionLabel icon="undo" label={messages.sixNimmt.undo} /></button
       >
     {/if}
     {#if status === 'in_progress'}<button
         class="button secondary"
         disabled={saving}
-        onclick={() => act({ type: 'pause' })}><Icon name="pause" />{messages.matches.pause}</button
+        onclick={() => act({ type: 'pause' })}
+        ><MatchActionLabel icon="pause" label={messages.matches.pause} /></button
       >{/if}
     {#if status !== 'cancelled' && status !== 'finished'}<button
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'cancel' })}
-        ><Icon name="cancel" />{messages.matches.cancel}</button
+        ><MatchActionLabel icon="cancel" label={messages.matches.cancel} /></button
       >{/if}
   {/if}
 {/snippet}
@@ -221,37 +225,27 @@
   <EntrySituation {status}>
     <h3>{messages.sixNimmt.round(position.round)}</h3>
     <p>
-      {messages.sixNimmt.progress(
-        config.ownerIds.filter((id) => position.entries[id] !== null).length,
-        config.ownerIds.length,
-      )}
+      {messages.sixNimmt.progress(entered, config.ownerIds.length)}
     </p>
   </EntrySituation>
-  {#if complete && status === 'in_progress' && !selfOnly}<button
-      class="button"
-      disabled={saving}
-      onclick={() =>
-        act({
-          type: 'record',
-          ownerId: config.ownerIds[0]!,
-          values: { round: position.round, nextRound: 1 },
-        })}><Icon name="arrow-right" />{messages.sixNimmt.nextRound}</button
-    >{/if}
   <form class="round-form" aria-label={messages.sixNimmt.points} onsubmit={recordRound}>
     <fieldset disabled={saving || status !== 'in_progress'}>
       <legend>{messages.sixNimmt.points}</legend>
-      <p class="field-hint">{messages.sixNimmt.roundHint}</p>
-      {#if game.options.expansion === 'surprises'}<p class="field-hint">
-          {messages.sixNimmt.surprisesHint}
-        </p>{/if}
+      {#if !complete && status === 'in_progress'}
+        <p class="field-hint">{messages.sixNimmt.roundHint}</p>
+        {#if game.options.expansion === 'surprises'}<p class="field-hint">
+            {messages.sixNimmt.surprisesHint}
+          </p>{/if}
+      {/if}
       <div class="round-entries">
         {#each config.ownerIds as id (id)}
           {@const recorded = position.entries[id]}
-          {@const profile = match.playersSnapshot.find((player) => player.id === id)}
+          {@const profile = players.get(id)}
           <div class="round-entry" class:recorded={recorded !== null}>
             <label for={`six-nimmt-${id}`}>
               {#if profile}<PlayerAvatar {profile} />{/if}
-              <span>{owner(id)}</span>
+              <span>{profile?.displayName ?? id}</span>
+              {#if recorded !== null}<Icon name="check" size={16} />{/if}
             </label>
             {#if recorded !== null}
               <input
@@ -259,7 +253,7 @@
                 type="number"
                 value={recorded}
                 disabled
-                aria-label={messages.sixNimmt.forPlayer(owner(id))}
+                aria-label={messages.sixNimmt.forPlayer(profile?.displayName ?? id)}
               />
             {:else}
               <input
@@ -272,39 +266,48 @@
                 bind:value={drafts[id]}
                 required
                 disabled={selfOnly && !allowedOwnerIds?.includes(id)}
-                aria-label={messages.sixNimmt.forPlayer(owner(id))}
+                aria-label={messages.sixNimmt.forPlayer(profile?.displayName ?? id)}
               />
             {/if}
           </div>
         {/each}
       </div>
+    </fieldset>
+    {#if validDrafts.length && roundTotal <= roundLimit && status === 'in_progress'}
       <aside class="score-preview" aria-label={messages.play.preview}>
         <span class="preview-caption">{messages.play.preview}</span>
-        {#each pending as id (id)}
-          {#if Number.isInteger(drafts[id]) && drafts[id]! >= 0 && drafts[id]! <= roundLimit && roundTotal <= roundLimit}
-            <p>
-              <span>{owner(id)}</span><strong
-                >{position.totals[id]} → {position.totals[id]! + drafts[id]!}</strong
-              ><small>+{drafts[id]}</small>
-            </p>
-          {/if}
+        {#each validDrafts as id (id)}
+          <p>
+            <span>{players.get(id)?.displayName ?? id}</span><strong
+              >{position.totals[id]} → {position.totals[id]! + drafts[id]!}</strong
+            >
+          </p>
         {/each}
-        {#if pending.some((id) => !Number.isInteger(drafts[id])) || roundTotal > roundLimit}<p>
-            {messages.play.previewIncomplete}
-          </p>{/if}
       </aside>
-    </fieldset>
-    <p class="round-total" class:error={roundTotal > roundLimit} aria-live="polite">
-      {messages.sixNimmt.roundTotal(roundTotal, roundLimit)}
-    </p>
-    {#if !complete && status === 'in_progress' && pending.length}
-      <button class="button" disabled={saving || roundTotal > roundLimit}
-        ><Icon name="check" />{messages.sixNimmt.record}</button
-      >
     {/if}
+    <div class="round-footer">
+      <p class="round-total" class:error={roundTotal > roundLimit} aria-live="polite">
+        {messages.sixNimmt.roundTotal(roundTotal, roundLimit)}
+      </p>
+      {#if !complete && status === 'in_progress' && pending.length}
+        <button class="button" disabled={saving || roundTotal > roundLimit}
+          ><Icon name="check" />{messages.sixNimmt.record}</button
+        >
+      {/if}
+      {#if complete && status === 'in_progress' && !selfOnly}<button
+          class="button"
+          type="button"
+          disabled={saving}
+          onclick={() =>
+            act({
+              type: 'record',
+              ownerId: config.ownerIds[0]!,
+              values: { round: position.round, nextRound: 1 },
+            })}><Icon name="arrow-right" />{messages.sixNimmt.nextRound}</button
+        >{/if}
+    </div>
   </form>
-  {#if notice}<p role="status">{notice}</p>{/if}
-  <p class="error" role="alert">{error}</p>
+  {#if error && !dialog?.open}<p class="error" role="alert">{error}</p>{/if}
 </section>
 <dialog
   bind:this={dialog}
@@ -328,7 +331,7 @@
   <p>{messages.sixNimmt.confirmHint}</p>
   <p class="error" role="alert">{error}</p>
   <div class="button-row">
-    <button class="button secondary" disabled={saving} onclick={() => dialog.close()}
+    <button class="button secondary" disabled={saving} onclick={() => dialog?.close()}
       ><Icon name="close" />{messages.players.cancel}</button
     ><button class="button" disabled={saving} onclick={confirmAction}
       ><Icon name="check" />{messages.petanque.confirm}</button
@@ -357,51 +360,74 @@
     margin-bottom: var(--space-2);
     font-weight: 650;
   }
-  .round-entries {
+  .round-entries,
+  .score-preview {
     display: grid;
-    gap: var(--space-2);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: var(--space-2) var(--space-5);
   }
   .round-entry {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 6rem;
+    grid-template-columns: minmax(0, 1fr) 5rem;
     align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--soft);
+    gap: var(--space-2);
+    border-top: 1px solid var(--border);
+    padding-block-start: var(--space-2);
   }
   .round-entry label {
+    min-height: 44px;
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-2);
     min-width: 0;
     overflow-wrap: anywhere;
-    font-weight: 650;
+    font-size: 0.95rem;
+  }
+  .round-entry :global(.player-avatar) {
+    width: 2rem;
+    height: 2rem;
+    flex-basis: 2rem;
+    font-size: 0.8rem;
   }
   .round-entry input {
-    width: 100%;
     min-width: 0;
-    margin: 0;
     text-align: center;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
-  .round-entry.recorded {
-    background: var(--surface);
+  .round-entry.recorded label {
+    color: var(--success);
   }
   .round-entry input:disabled {
-    color: var(--muted-text);
+    color: var(--text);
+    background-color: var(--soft);
+    border-color: transparent;
+    opacity: 1;
+  }
+  .preview-caption {
+    grid-column: 1 / -1;
+  }
+  .score-preview p {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    overflow-wrap: anywhere;
+    font-size: 0.9rem;
+  }
+  .round-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-3);
   }
   .round-total {
-    font-size: 0.85rem;
+    font-size: 0.9rem;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
-  @media (max-width: 480px) {
-    .round-entry {
-      grid-template-columns: minmax(0, 1fr) 4.5rem;
-      gap: var(--space-2);
-      padding: var(--space-2);
+  @container (width < 40rem) {
+    .round-footer .button {
+      width: 100%;
     }
   }
   dialog {

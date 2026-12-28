@@ -14,3 +14,6 @@ test-results/
 .pnpm-store/
 
 build-ios/
+*.p8
+*.p12
+*.mobileprovision

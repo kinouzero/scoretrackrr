@@ -1,9 +1,11 @@
 <script lang="ts">
+  import Pagination from '#lib/components/Pagination.svelte';
   import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import EntrySituation from './EntrySituation.svelte';
   import ScorePreview from './ScorePreview.svelte';
-  import { entryDraft } from '../application/entry-draft.svelte';
+  import { entryDraft, entryDraftScope } from '../application/entry-draft.svelte';
   import Icon from './Icon.svelte';
+  import MatchActionLabel from './MatchActionLabel.svelte';
   import GameHeader, { type HeaderRenderer } from './GameHeader.svelte';
   import { tick } from 'svelte';
   import type { MatchRecord } from '#lib/domain/records';
@@ -193,7 +195,7 @@
   }
   const draft = entryDraft(
     () => `${match.id}:petanque`,
-    () => `${view.projection.lastEventSequence}:${view.projection.status}`,
+    () => entryDraftScope(view),
     () => ({
       type: end.type,
       teamId: end.type === 'points' ? end.teamId : '',
@@ -231,17 +233,19 @@
         class="button secondary"
         disabled={saving || limited}
         onclick={() => confirm('undo', progress.active.at(-1)!)}
-        ><Icon name="undo" />{messages.four21.undo}</button
+        ><MatchActionLabel icon="undo" label={messages.four21.undo} /></button
       >{/if}
     {#if status === 'in_progress'}<button
         class="button secondary"
         disabled={saving}
-        onclick={() => act({ type: 'pause' })}><Icon name="pause" />{messages.matches.pause}</button
+        onclick={() => act({ type: 'pause' })}
+        ><MatchActionLabel icon="pause" label={messages.matches.pause} /></button
       >{/if}
     {#if status === 'draft' || status === 'in_progress' || status === 'paused'}<button
         class="button secondary"
         disabled={saving}
-        onclick={() => confirm('cancel')}><Icon name="cancel" />{messages.matches.cancel}</button
+        onclick={() => confirm('cancel')}
+        ><MatchActionLabel icon="cancel" label={messages.matches.cancel} /></button
       >
     {:else if onrematch}<button class="button" disabled={saving} onclick={() => confirm('rematch')}
         ><Icon name="replay" />{rematchLabel}</button
@@ -262,14 +266,18 @@
         progress.active.length,
       )}
     </p>
-    {#if status !== 'finished' && status !== 'cancelled'}<p>
-        {messages.petanque.nextThrow(owner(progress.nextThrowOwnerId))}
-      </p>{/if}
+    <p class="situation-active">
+      <strong>{messages.petanque.nextThrow(owner(progress.nextThrowOwnerId))}</strong>
+    </p>
   </EntrySituation>
   {#if limited}<p class="notice">{messages.petanque.limit}</p>{/if}
 
   {#if status === 'paused'}<p>{messages.petanque.paused}</p>{/if}
-  {#if status === 'in_progress'}<form onsubmit={record} aria-label={messages.petanque.record}>
+  {#if status === 'in_progress'}<form
+      class="end-form"
+      onsubmit={record}
+      aria-label={messages.petanque.record}
+    >
       <PetanqueEndPicker
         teams={selfOnly ? sides.filter((side) => allowedOwnerIds?.includes(side.id)) : sides}
         pointsOnly={selfOnly}
@@ -278,15 +286,19 @@
         prefix="current-end"
         disabled={saving || limited}
       />
-      <ScorePreview
-        {match}
-        state={view.state}
-        command={() =>
-          petanqueCommand(end, sides, match.settingsSnapshot.boulesPerPlayer as number)}
-      />
-      <button class="button" disabled={saving || limited}
-        ><Icon name="check" />{saving ? messages.petanque.saving : messages.petanque.record}</button
-      >
+      <div class="confirm-end">
+        <ScorePreview
+          {match}
+          state={view.state}
+          command={() =>
+            petanqueCommand(end, sides, match.settingsSnapshot.boulesPerPlayer as number)}
+        />
+        <button class="button" disabled={saving || limited}
+          ><Icon name="check" />{saving
+            ? messages.petanque.saving
+            : messages.petanque.record}</button
+        >
+      </div>
     </form>{/if}
   {#if notice}<p role="status" class="profile-notice">{notice}</p>{/if}
   <p role="alert" class="error">{error}</p>
@@ -295,41 +307,33 @@
     <ul class="end-history">
       {#each recentEnds as current (current.revisionId)}<li>
           <p>
-            <strong>{messages.petanque.end(current.number)}</strong> — {description(
-              current.command!,
-            )}
+            <strong>{messages.petanque.end(current.number)}</strong>
+            <span>{description(current.command!)}</span>
           </p>
           {#if !selfOnly}
             <div class="profile-actions">
               <button
                 class="button secondary"
                 disabled={saving || limited}
-                onclick={() => confirm('correct', current)}
-                ><Icon name="edit" />{messages.petanque.correct(current.number)}</button
+                aria-label={messages.petanque.correct(current.number)}
+                title={messages.petanque.correct(current.number)}
+                onclick={() => confirm('correct', current)}><Icon name="edit" /></button
               >
               <button
                 class="button secondary"
                 disabled={saving || limited}
-                onclick={() => confirm('undo', current)}
-                ><Icon name="undo" />{messages.petanque.undo(current.number)}</button
+                aria-label={messages.petanque.undo(current.number)}
+                title={messages.petanque.undo(current.number)}
+                onclick={() => confirm('undo', current)}><Icon name="undo" /></button
               >
             </div>{/if}
         </li>{/each}
     </ul>
-    {#if progress.active.length > 10}<div
-        class="profile-pagination"
-        role="group"
-        aria-label={messages.players.pagination}
-      >
-        <button class="button secondary" disabled={endPage === 0} onclick={() => endPage--}
-          ><Icon name="arrow-left" />{messages.players.previous}</button
-        >
-        <span>{messages.players.page(endPage + 1)}</span><button
-          class="button secondary"
-          disabled={(endPage + 1) * 10 >= progress.active.length}
-          onclick={() => endPage++}><Icon name="arrow-right" />{messages.players.next}</button
-        >
-      </div>{/if}
+    <Pagination
+      bind:pageIndex={endPage}
+      hasMore={(endPage + 1) * 10 < progress.active.length}
+      label={messages.matches.journal}
+    />
   {/if}
 </section>
 <dialog
@@ -378,19 +382,89 @@
     display: grid;
     gap: var(--space-4);
     overflow-wrap: anywhere;
+    container: petanque / inline-size;
   }
   .match-controls > p {
     margin-top: 0;
   }
+  .end-form,
+  .confirm-end {
+    margin: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: center;
+  }
+  .confirm-end .button {
+    justify-self: stretch;
+  }
+  .end-form :global(.end-picker) {
+    margin: 0;
+    gap: var(--space-4);
+  }
+  .end-form :global(.end-kinds) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  }
+  .end-form :global(.avatar-option) {
+    font-size: 0.9rem;
+    line-height: 1.25;
+    padding: var(--space-2);
+    font-weight: 600;
+  }
+  .end-form :global(.avatar-option:has(input:checked)) {
+    color: var(--accent);
+  }
+  .end-form :global(.avatar-option input) {
+    flex-shrink: 0;
+  }
+  .end-form :global(.point-grid .button) {
+    font-variant-numeric: tabular-nums;
+    min-height: 48px;
+  }
+  @container petanque (width >= 32rem) {
+    .confirm-end {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+  }
+  @container petanque (width >= 39rem) {
+    .end-form :global(.point-grid:has(> :nth-child(6))) {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
   .end-history {
     list-style: none;
     padding: 0;
-    display: grid;
-    gap: var(--space-3);
-    margin-top: var(--space-3);
+    margin: 0;
   }
   .end-history li {
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+  }
+  .end-history li + li {
     border-top: 1px solid var(--border);
-    padding-top: 0.8rem;
+  }
+  .end-history p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    align-items: baseline;
+    font-size: 0.9375rem;
+  }
+  .end-history strong {
+    color: var(--muted-text);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .profile-actions {
+    margin: 0;
+    flex-wrap: nowrap;
+  }
+  .profile-actions .button {
+    min-width: 44px;
+    padding: var(--space-2);
   }
 </style>

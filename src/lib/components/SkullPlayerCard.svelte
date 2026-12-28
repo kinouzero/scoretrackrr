@@ -151,6 +151,7 @@
 
 <article
   class="player-card stack"
+  class:bidding
   class:expanded={open}
   class:saved
   aria-labelledby={`skull-player-${id}`}
@@ -166,15 +167,17 @@
         aria-label={messages.skull.preview(score)}>{score > 0 ? '+' : ''}{score}</span
       >{/if}
   </header>
-  <div class="round-summary">
-    <span>{messages.skull.bid} <strong>{entry.bid ?? '—'}</strong></span>
-    {#if !bidding}<span>{messages.skull.won} <strong>{saved ? entry.won : actualWon}</strong></span
-      >{/if}
-    {#if saved}<span class="saved-label">{messages.skull.saved}</span>{/if}
-  </div>
+  {#if !bidding || entry.bid !== null}
+    <div class="round-summary">
+      <span>{messages.skull.bid} <strong>{entry.bid}</strong></span>
+      {#if saved}<span>{messages.skull.won} <strong>{entry.won}</strong></span>
+        <span class="saved-label"><Icon name="check" size={16} />{messages.skull.saved}</span>
+      {/if}
+    </div>
+  {/if}
   {#if bidding}
     {#if entry.bid === null}
-      <label for={`skull-bid-${id}`}>{messages.skull.bid}</label>
+      <label class="sr-only" for={`skull-bid-${id}`}>{messages.skull.bid}</label>
       <select
         id={`skull-bid-${id}`}
         form="skull-bids"
@@ -191,7 +194,7 @@
       </select>
     {/if}
   {:else}
-    <form class="stack" aria-labelledby={`skull-player-${id}`} onsubmit={submit}>
+    <form class="stack player-result" aria-labelledby={`skull-player-${id}`} onsubmit={submit}>
       {#if !saved}
         <div
           class="tricks-heading"
@@ -241,7 +244,7 @@
           <p>{messages.skull.inventoryHint}</p>
           <div class="bonus-grid">
             {#each fields as field (field)}
-              <div class="capture stack">
+              <div class="capture">
                 <label for={`skull-${id}-${field}`}
                   ><span
                     class="capture-symbol"
@@ -291,18 +294,35 @@
 <style>
   .stack {
     display: grid;
-    gap: var(--space-4);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  .player-result {
+    margin: 0;
+  }
+  .player-result > .button {
+    justify-self: stretch;
   }
   .player-card {
     min-width: 0;
-    padding: var(--panel-padding);
-    border: 1px solid var(--border);
-    border-radius: 18px;
+    padding: var(--space-3);
+    border-radius: 16px;
     background: var(--surface);
+    border: 1px solid var(--border);
+    overflow-wrap: anywhere;
   }
   .player-card.expanded {
     border-color: var(--success);
-    box-shadow: inset 0 0 0 1px var(--success);
+  }
+  .player-card.bidding {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .bid-choice {
+    width: 5.25rem;
+    min-height: 44px;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
   }
   header,
   .identity,
@@ -311,7 +331,7 @@
   .bonus-footer {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-2);
     flex-wrap: wrap;
   }
   header,
@@ -324,61 +344,77 @@
     flex: 1;
     flex-wrap: nowrap;
   }
+  .identity :global(.player-avatar) {
+    flex-basis: 36px;
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    border-width: 2px;
+    font-size: 1rem;
+  }
   h4 {
-    font-size: 1.25rem;
+    font-size: 1.075rem;
+    font-weight: 750;
+    line-height: 1.3;
     overflow-wrap: anywhere;
   }
   .score {
-    font-size: 1.25rem;
+    font-size: 1.375rem;
     font-weight: 800;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--success);
-    border-radius: 12px;
     color: var(--success);
     font-variant-numeric: tabular-nums;
   }
   .score.negative {
     color: var(--danger);
-    border-color: var(--danger);
   }
   .round-summary {
     color: var(--muted-text);
     font-size: 0.875rem;
+    gap: var(--space-1) var(--space-3);
   }
   .round-summary strong {
     color: var(--text);
     margin-inline-start: var(--space-1);
+    font-variant-numeric: tabular-nums;
   }
   .saved-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
     color: var(--success);
     font-weight: 700;
   }
-  .bid-choice {
-    width: 100%;
+  .tricks-heading {
+    font-size: 0.875rem;
+    font-weight: 650;
   }
   .bonus-toggle {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-3);
-    min-height: 56px;
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--success);
+    gap: var(--space-2);
+    min-height: 44px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--success) 32%, transparent);
     border-radius: 12px;
-    background: var(--success);
-    color: light-dark(#fff, #142719);
-    font-weight: 750;
+    background: color-mix(in srgb, var(--success) 8%, var(--surface));
+    color: var(--success);
+    font-weight: 700;
+    font-size: 0.9rem;
     text-align: start;
   }
   .bonus-toggle > span:nth-child(2) {
+    flex: 1;
     min-width: 0;
-    overflow-wrap: anywhere;
+  }
+  .bonus-toggle[aria-expanded='true'] {
+    background: var(--success);
+    color: light-dark(#fff, #142719);
   }
   .bonus-panel {
-    padding: var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--soft);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border);
+    gap: var(--space-2);
   }
   .bonus-panel p {
     font-size: 0.875rem;
@@ -386,20 +422,72 @@
   }
   .bonus-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-    gap: var(--space-3);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: var(--space-2);
   }
   .capture {
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: 12px;
+    display: grid;
+    gap: var(--space-2);
     align-content: space-between;
+    padding: var(--space-2);
+    border-radius: 12px;
+    background: var(--soft);
   }
   .capture label {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     font-size: 0.875rem;
+  }
+  .bonus-footer p {
+    font-weight: 700;
+    color: var(--text);
+  }
+  @container skull (width >= 29rem) {
+    .player-card:not(.bidding) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+    }
+    .player-result {
+      grid-column: 1/-1;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .tricks-heading,
+    .bonus-panel,
+    .saved .bonus-toggle {
+      grid-column: 1/-1;
+    }
+    .expanded .player-result > .button {
+      grid-column: 1/-1;
+    }
+    .expanded .bonus-toggle {
+      grid-column: 1/-1;
+    }
+  }
+  @container skull (width >= 50rem) {
+    .player-card:not(.bidding) {
+      padding: var(--space-4);
+    }
+    .player-result {
+      grid-template-columns: minmax(18rem, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+      align-items: stretch;
+    }
+    .tricks-heading {
+      grid-column: auto;
+    }
+    .expanded:not(.saved) .bonus-toggle {
+      grid-column: 2/-1;
+    }
+    .saved:not(.expanded) {
+      grid-template-columns: minmax(0, 1fr) auto minmax(13rem, 0.75fr);
+    }
+    .saved:not(.expanded) .player-result {
+      grid-column: auto;
+      display: flex;
+    }
+    .saved .bonus-toggle {
+      width: 100%;
+    }
   }
   .capture-symbol {
     display: grid;
@@ -417,11 +505,6 @@
   }
   button:disabled {
     opacity: 0.5;
-  }
-  button {
-    cursor: pointer;
-  }
-  button:disabled {
     cursor: default;
   }
 </style>

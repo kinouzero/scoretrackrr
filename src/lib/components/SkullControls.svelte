@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { participantName } from '#lib/domain/participants';
   import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import { skullCounterLimits, type SkullResultDraft } from '#lib/application/skull-counters';
   import EntrySituation from './EntrySituation.svelte';
-  import { entryDraft } from '../application/entry-draft.svelte';
+  import { entryDraft, entryDraftScope } from '../application/entry-draft.svelte';
   import Icon from './Icon.svelte';
+  import MatchActionLabel from './MatchActionLabel.svelte';
   import GameHeader, { type HeaderRenderer } from './GameHeader.svelte';
   import type { MatchRecord } from '#lib/domain/records';
   import type { JournalAction, JournalView } from '#lib/domain/journal';
@@ -44,6 +46,13 @@
     ) ?? config.ownerIds[0]!,
   );
   const cards = $derived(skullCards(position.round, config.ownerIds.length, game.options));
+  // Reset the card and its counters together when a result is undone.
+  const playerCards = $derived(
+    config.ownerIds.map((id) => ({
+      id,
+      draftScope: `${match.id}:${position.round}:${id}:${entryDraftScope(view, id)}`,
+    })),
+  );
   const discarded = $derived(
     cards - Object.values(position.entries).reduce((sum, row) => sum + (row.won ?? 0), 0),
   );
@@ -79,7 +88,9 @@
       resultDrafts = {};
       focusResults = false;
       openBonuses = null;
-      bids = Object.fromEntries(config.ownerIds.map((id) => [id, '']));
+      bids = Object.fromEntries(
+        config.ownerIds.filter((id) => position.entries[id]!.bid === null).map((id) => [id, '']),
+      );
     } else {
       const next = { ...bids };
       let changed = false;
@@ -134,13 +145,7 @@
       saving = false;
     }
   }
-  function owner(id: string) {
-    return (
-      match.teamsSnapshot.find((t) => t.id === id)?.name ??
-      match.playersSnapshot.find((p) => p.id === id)?.displayName ??
-      id
-    );
-  }
+  const owner = (id: string) => participantName(match, id);
   async function act(action: JournalAction, version = view.projection.lastEventSequence) {
     if (saving) return;
     saving = true;
@@ -183,7 +188,7 @@
   }
   const draft = entryDraft(
     () => `${match.id}:skull`,
-    () => `${view.projection.lastEventSequence}:${view.projection.status}`,
+    () => entryDraftScope(view),
     () => ({ bids, openBonuses }),
     (data) => {
       bids = data.bids;
@@ -213,18 +218,19 @@
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'undo', targetEventId: last!.revisionId })}
-        ><Icon name="undo" />{messages.four21.undo}</button
+        ><MatchActionLabel icon="undo" label={messages.four21.undo} /></button
       >{/if}
     {#if status === 'in_progress'}<button
         class="button secondary"
         disabled={saving}
-        onclick={() => act({ type: 'pause' })}><Icon name="pause" />{messages.matches.pause}</button
+        onclick={() => act({ type: 'pause' })}
+        ><MatchActionLabel icon="pause" label={messages.matches.pause} /></button
       >{/if}
     {#if status !== 'cancelled' && status !== 'finished'}<button
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'cancel' })}
-        ><Icon name="cancel" />{messages.matches.cancel}</button
+        ><MatchActionLabel icon="cancel" label={messages.matches.cancel} /></button
       >{/if}
   {/if}
 {/snippet}
@@ -235,27 +241,28 @@
   <h2 id="skull-title">{header ? messages.matches.scoreEntry : messages.skull.title}</h2>
 
   <EntrySituation {status}>
-    <h3>{messages.skull.round(position.round, cards)}</h3>
-
-    <div class="round-phase">
-      {bidding
-        ? messages.skull.bidPhase
-        : complete
-          ? messages.skull.complete
-          : messages.skull.resultPhase}
+    <div>
+      <h3>{messages.skull.round(position.round, cards)}</h3>
+      <p class="round-phase">
+        {bidding
+          ? messages.skull.bidPhase
+          : complete
+            ? messages.skull.complete
+            : messages.skull.resultPhase}
+      </p>
     </div>
+    {#if !bidding && (game.options.advancedCards || game.options.expansion)}
+      <p class="field-hint">{messages.skull.discardedHint(discarded)}</p>
+    {/if}
   </EntrySituation>
-  {#if game.options.advancedCards || game.options.expansion}<p class="field-hint">
-      {messages.skull.discardedHint(discarded)}
-    </p>{/if}
-  <div class="player-cards stack" role="group" aria-label={messages.skull.grid}>
-    {#each config.ownerIds as id (`${match.id}:${position.round}:${id}`)}
+  <div class="player-cards" class:bidding role="group" aria-label={messages.skull.grid}>
+    {#each playerCards as { id, draftScope } (draftScope)}
       <SkullPlayerCard
         options={game.options}
         limits={skullCounterLimits(position.entries, resultDrafts, id, cards, game.captureCaps)}
         onupdate={reportResultDraft}
         draftId={match.id}
-        draftScope={`${match.id}:${view.projection.lastEventSequence}`}
+        {draftScope}
         {id}
         name={owner(id)}
         profile={match.playersSnapshot.find((player) => player.id === id)}
@@ -293,7 +300,7 @@
     </form>
   {/if}
   {#if status === 'in_progress' && complete}
-    <p>{position.round >= 10 ? messages.skull.overtime : messages.skull.complete}</p>
+    {#if position.round >= 10}<p>{messages.skull.overtime}</p>{/if}
     {#if !selfOnly}
       <button
         class="button"
@@ -337,9 +344,27 @@
     gap: var(--space-4);
   }
   .round-phase {
-    padding: var(--space-4);
-    border-radius: 12px;
-    background: var(--selected);
-    font-weight: 700;
+    font-size: 0.9375rem;
+    color: var(--muted-text);
+    margin-block-start: var(--space-1);
+  }
+  .player-cards {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    container: skull / inline-size;
+  }
+  .player-cards.bidding {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: var(--space-2);
+  }
+  #skull-bids {
+    margin: 0;
+  }
+  #skull-bids:empty {
+    display: none;
+  }
+  #skull-bids .button {
+    width: 100%;
   }
 </style>

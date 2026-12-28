@@ -35,8 +35,9 @@ See [website installation](https://github.com/kinouzero/scoretrackrr/wiki/Hostin
 
 1. Open Scoretrackrr. If you use the website, connect to the internet for the first visit.
 2. On the web, you can add Scoretrackrr to your Home Screen.
-3. Add your players, open **Games** and choose **Play**.
+3. Open **Players** to add people or switch to **Teams** to set up a team. Then open **Games** and choose **Play**.
 4. Choose the settings and participants, then create and start the match.
+5. After a match, open **Stats** to compare results across games. Tap a player or team to see their win rate, recent results and head-to-head record.
 
 Use your own dice, cards, darts or outdoor equipment. The app records results; it does not replace the physical game.
 

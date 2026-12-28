@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
   createScoreSheetGame,
   scoreSheetVersion,
+  scrabbleScorer,
   skyjoPoints,
   tarotPoints,
   qwixxPoints,
@@ -44,4 +45,11 @@ it('replays a complete threshold round before declaring the lowest total winner'
     totals: { alice: 101, bob: 8 },
     winnerIds: ['bob'],
   });
+});
+
+it('identifies Scrabble passes from turn order and honors older manually credited words', () => {
+  const order = ['cara', 'alice', 'bob'];
+  const pass = { round: 5, p0: 0, p1: 0, p2: 0 };
+  expect(scrabbleScorer(order, pass)).toBe(1);
+  expect(scrabbleScorer(order, { ...pass, p2: 18 })).toBe(2);
 });

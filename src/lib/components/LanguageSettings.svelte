@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { messages, getLanguagePreference, setLocale, locales } from '#lib/i18n/index';
   import type { LocalDatabase } from '#lib/storage/database';
   import { StorageError } from '#lib/storage/errors';
@@ -25,9 +26,8 @@
 </script>
 
 <section class="panel settings-panel" aria-labelledby="language-title">
-  <h2 id="language-title">{messages.language.title}</h2>
-  <p>{messages.language.help}</p>
-  <div class="filter-field">
+  <h2 id="language-title"><Icon name="globe" />{messages.language.title}</h2>
+  <div class="filter-field preference-field">
     <label for="language-choice">{messages.language.label}</label>
     <select
       id="language-choice"
@@ -41,6 +41,7 @@
         >{/each}
     </select>
   </div>
+  <p>{messages.language.help}</p>
   <p aria-live="polite" class:error={status === 'error' || status === 'quota'}>
     {status === 'saved' ? messages.language.saved : status ? messages.settings[status] : ''}
   </p>

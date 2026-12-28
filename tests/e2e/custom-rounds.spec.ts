@@ -32,6 +32,7 @@ test('plays named custom rounds in order offline, resumes and undoes the final s
   await page.getByRole('button', { name: 'Démarrer la partie', exact: true }).click();
   const score = page.getByLabel('Points', { exact: true });
   const record = page.getByRole('button', { name: 'Enregistrer le score', exact: true });
+  const undo = page.getByRole('button', { name: 'Annuler cette saisie', exact: true });
   await expect(
     page.getByText('Manche 1/2 · Ouverture · Au tour de Alice', { exact: true }),
   ).toBeVisible();
@@ -40,7 +41,24 @@ test('plays named custom rounds in order offline, resumes and undoes the final s
   await expect(
     page.getByText('Manche 1/2 · Ouverture · Au tour de Bob', { exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel('Qui marque ?', { exact: true }).locator('option')).toHaveCount(2);
+  await expect(page.getByLabel('Qui marque ?', { exact: true })).toHaveCount(0);
+  await score.fill('8');
+  await undo.click();
+  await page.getByRole('button', { name: 'Confirmer', exact: true }).click();
+  await expect(page.getByText('Manche 1/2 · Ouverture · Au tour de Alice')).toBeVisible();
+  await expect(score).toHaveValue('0');
+  await score.fill('2');
+  await record.click();
+  await expect(page.getByText('Manche 1/2 · Ouverture · Au tour de Bob')).toBeVisible();
+  await page.getByRole('button', { name: 'Corriger cette saisie', exact: true }).click();
+  const correction = page.getByRole('dialog');
+  await expect(correction).toContainText('Alice');
+  await expect(correction.getByRole('combobox')).toHaveCount(0);
+  await correction.getByLabel('Points', { exact: true }).fill('3');
+  await correction.getByRole('button', { name: 'Confirmer', exact: true }).click();
+  await expect(correction).not.toBeVisible();
+  await expect(page.getByRole('region', { name: 'Scores', exact: true })).toContainText('Alice3');
+  await expect(page.getByText('Manche 1/2 · Ouverture · Au tour de Bob')).toBeVisible();
   await score.fill('1');
   await record.click();
   await expect(
@@ -58,7 +76,8 @@ test('plays named custom rounds in order offline, resumes and undoes the final s
   await score.fill('5');
   await record.click();
   await expect(page.getByText('Victoire : Bob', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Annuler cette saisie', exact: true }).first().click();
+  await expect(undo).toHaveCount(1);
+  await undo.click();
   await page.getByRole('button', { name: 'Confirmer', exact: true }).click();
   await expect(
     page.getByText('Manche 2/2 · Finale · Au tour de Bob', { exact: true }),

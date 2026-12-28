@@ -1,3 +1,4 @@
+import { seedPlayers } from '../fixtures/players';
 import { waitForOfflineReady } from '../fixtures/offline';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '../fixtures/browser';
@@ -492,4 +493,20 @@ test('picks a single local photo offline, rejects a bad file and removes it with
   await save.click();
   await expect(editor).toHaveCount(0);
   await expect(player.locator('img')).toHaveCount(0);
+});
+
+test('deleting the last player on a page returns to populated results', async ({ page }) => {
+  await seedPlayers(
+    page,
+    Array.from({ length: 25 }, (_, i) => 'Player ' + String(i + 1).padStart(2, '0')),
+  );
+  await page.reload();
+  await page.getByRole('button', { name: 'Suivant', exact: true }).click();
+  await page.getByRole('button', { name: 'Supprimer Player 25', exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Supprimer ce joueur', exact: true })
+    .click();
+  await expect(page.getByRole('article')).toHaveCount(24);
+  await expect(page.getByRole('button', { name: 'Précédent', exact: true })).toHaveCount(0);
 });

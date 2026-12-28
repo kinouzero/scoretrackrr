@@ -159,6 +159,9 @@ try {
   await open('/teams/');
   await expect(page.locator('.profile-card').first()).toBeVisible();
   await capture('teams-desktop');
+  await open('/stats/');
+  await expect(page.getByRole('table', { name: label('stats.ranking') })).toBeVisible();
+  await capture('stats-desktop');
   await open('/games/');
   await page.getByRole('article', { name: 'Yams', exact: true }).getByRole('link').click();
   const setup = page.getByRole('dialog');
@@ -180,6 +183,7 @@ try {
   const examples = [
     ['petanque-mobile', 'petanque-teams', 390, 1000],
     ['darts-desktop', 'darts-x01', 1440, 1100],
+    ['cricket-mobile', 'darts-cricket', 390, 950],
     ['skull-king-mobile', 'skull-king', 390, 1660],
     ['flip7-mobile', 'flip-7', 390, 1100],
     ['six-nimmt-desktop', '6-qui-prend', 1440, 1100],
@@ -190,6 +194,10 @@ try {
     await page.setViewportSize({ width, height });
     await open(`/matches/?match=local-demo-v1-${match}`);
     await expect(page.locator('.game-play-area')).toBeVisible();
+    if (match === 'darts-cricket') {
+      await capture(name, '.board:has(table)');
+      continue;
+    }
     if (match === '5000') {
       const dice = page.locator('.roll-form select');
       for (const [index, face] of ['1', '5', '2', '3', '4', '2'].entries())
@@ -228,10 +236,6 @@ try {
           : undefined,
     );
     if (match === 'darts-x01') {
-      await page.getByRole('button', { name: label('play.tableMode'), exact: true }).click();
-      await expect(page.locator('html')).toHaveAttribute('data-table-mode', 'true');
-      await capture('table-mode-desktop');
-      await page.getByRole('button', { name: label('play.normalView'), exact: true }).click();
       await page.setViewportSize({ width: 768, height: 1024 });
       await capture('darts-tablet');
       await page.setViewportSize({ width: 390, height: 844 });

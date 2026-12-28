@@ -100,23 +100,22 @@
     if (!matchId || !database || !watch) return;
     const subscription = watch(() => database.matches.get(matchId)).subscribe({
       next(match) {
-        if (match?.status === 'finished') {
-          granBoard.finish(matchId);
-        } else if (!match || match.status === 'cancelled') {
-          granBoard.stop(matchId);
-        }
+        if (!match || match.status === 'cancelled') granBoard.stop(matchId);
+        else granBoard.setFinished(matchId, match.status === 'finished');
       },
     });
     return () => subscription.unsubscribe();
   });
 
   let { children } = $props();
+  const currentPath = $derived(page.url.pathname.replace(/\/$/, '') || '/');
+  const currentSection = $derived(currentPath === '/teams' ? '/players' : currentPath);
   const links = $derived([
     { href: '/', label: messages.nav.home, icon: 'home' },
     { href: '/games', label: messages.nav.games, icon: 'games' },
-    { href: '/players', label: messages.nav.players, icon: 'player' },
-    { href: '/teams', label: messages.nav.teams, icon: 'teams' },
+    { href: '/players', label: messages.nav.players, icon: 'teams' },
     { href: '/matches', label: messages.nav.matches, icon: 'matches' },
+    { href: '/stats', label: messages.nav.stats, icon: 'stats' },
     { href: '/settings', label: messages.nav.settings, icon: 'settings' },
   ] as const);
   $effect(() => {
@@ -226,9 +225,7 @@
             ? 'active-match-description'
             : undefined}
           title={link.href === '/matches' && activeMatch ? activeMatchDescription : link.label}
-          aria-current={page.url.pathname.replace(/\/$/, '') === link.href.replace(/\/$/, '')
-            ? 'page'
-            : undefined}
+          aria-current={currentSection === link.href ? 'page' : undefined}
         >
           <span class="nav-symbol" aria-hidden="true"
             ><Icon name={link.icon} size={24} />

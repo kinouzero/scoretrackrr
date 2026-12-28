@@ -524,9 +524,6 @@
   "granboard.connected": {
     "defaultMessage": "Board connected"
   },
-  "granboard.ready": {
-    "defaultMessage": "Enable board for this turn"
-  },
   "granboard.visitComplete": {
     "defaultMessage": "Visit complete · {name}"
   },
@@ -555,7 +552,7 @@
     "defaultMessage": "The app and relay are running incompatible versions. Update both images, then try again."
   },
   "granboard.help": {
-    "defaultMessage": "Press the board button or enable input on screen before throwing. Press the board button to move on. It records remaining darts as misses."
+    "defaultMessage": "The board records hits automatically. Press its button to move to the next player. Any remaining darts count as misses. Disconnect the board to enter scores manually."
   },
   "granboard.failed": {
     "defaultMessage": "Could not connect to the board. Check that it is on and available. Stay on the local Wi-Fi network when using the relay."
@@ -697,6 +694,12 @@
   },
   "darts.shortMultipliers.2": {
     "defaultMessage": "T"
+  },
+  "darts.shortInnerBull": {
+    "defaultMessage": "DB"
+  },
+  "darts.shortOuterBull": {
+    "defaultMessage": "SB"
   },
   "darts.innerBull": {
     "defaultMessage": "Bull (50)"
@@ -1028,6 +1031,123 @@
   "nav.teams": {
     "defaultMessage": "Teams"
   },
+  "nav.stats": {
+    "defaultMessage": "Stats"
+  },
+  "stats.roster": {
+    "defaultMessage": "Players and teams"
+  },
+  "stats.title": {
+    "defaultMessage": "Match statistics"
+  },
+  "stats.intro": {
+    "defaultMessage": "Only finished matches count. Choose a player or team to see their results."
+  },
+  "stats.empty": {
+    "defaultMessage": "No results yet"
+  },
+  "stats.emptyHint": {
+    "defaultMessage": "Finish a match to see your first rankings and head-to-head results."
+  },
+  "stats.noTeams": {
+    "defaultMessage": "No team matches yet"
+  },
+  "stats.noTeamsHint": {
+    "defaultMessage": "Team results will appear here after your first team match."
+  },
+  "stats.scope": {
+    "defaultMessage": "Standings by"
+  },
+  "stats.game": {
+    "defaultMessage": "Game"
+  },
+  "stats.player": {
+    "defaultMessage": "Player"
+  },
+  "stats.team": {
+    "defaultMessage": "Team"
+  },
+  "stats.allGames": {
+    "defaultMessage": "All games"
+  },
+  "stats.allPlayers": {
+    "defaultMessage": "All players"
+  },
+  "stats.allTeams": {
+    "defaultMessage": "All teams"
+  },
+  "stats.played": {
+    "defaultMessage": "Matches"
+  },
+  "stats.wins": {
+    "defaultMessage": "Wins"
+  },
+  "stats.losses": {
+    "defaultMessage": "Losses"
+  },
+  "stats.draws": {
+    "defaultMessage": "Ties"
+  },
+  "stats.rate": {
+    "defaultMessage": "Win rate"
+  },
+  "stats.ranking": {
+    "defaultMessage": "Standings"
+  },
+  "stats.duels": {
+    "defaultMessage": "Head-to-head"
+  },
+  "stats.opponent": {
+    "defaultMessage": "Opponent"
+  },
+  "stats.duelHint": {
+    "defaultMessage": "Only one-on-one matches count here."
+  },
+  "stats.teamHint": {
+    "defaultMessage": "Only matches between two teams count here."
+  },
+  "stats.noDuels": {
+    "defaultMessage": "No head-to-head results for this selection."
+  },
+  "stats.rule": {
+    "defaultMessage": "Tied leaders each get a tie. Other participants get a loss."
+  },
+  "stats.membership": {
+    "defaultMessage": "Players also receive their team’s result."
+  },
+  "stats.form": {
+    "defaultMessage": "Recent results"
+  },
+  "stats.months": {
+    "defaultMessage": "Last six months"
+  },
+  "stats.winsByGame": {
+    "defaultMessage": "Wins by game"
+  },
+  "stats.games": {
+    "defaultMessage": "Matches by game"
+  },
+  "stats.details": {
+    "defaultMessage": "View results"
+  },
+  "stats.back": {
+    "defaultMessage": "Standings"
+  },
+  "stats.shortWins": {
+    "defaultMessage": "W"
+  },
+  "stats.shortLosses": {
+    "defaultMessage": "L"
+  },
+  "stats.shortDraws": {
+    "defaultMessage": "T"
+  },
+  "stats.more": {
+    "defaultMessage": "Show more"
+  },
+  "stats.retry": {
+    "defaultMessage": "Try again"
+  },
   "nav.matches": {
     "defaultMessage": "Matches"
   },
@@ -1095,7 +1215,7 @@
     "defaultMessage": "Find a game and prepare your next match."
   },
   "games.searchHint": {
-    "defaultMessage": "Yams, pétanque, darts…"
+    "defaultMessage": "Yams, darts…"
   },
   "games.toolsEyebrow": {
     "defaultMessage": "From a file"
@@ -1395,7 +1515,7 @@
     "defaultMessage": "Search players"
   },
   "players.searchHint": {
-    "defaultMessage": "Enter the start of a nickname."
+    "defaultMessage": "Nickname prefix"
   },
   "players.noResults": {
     "defaultMessage": "No profiles match this search."
@@ -1802,8 +1922,62 @@
   "petanque.scope": {
     "defaultMessage": "Enter scores on this device. Players decide measurements, penalties and disputes."
   },
+  "settings.soundStyle": {
+    "defaultMessage": "Sound style"
+  },
+  "settings.arcade": {
+    "defaultMessage": "Arcade"
+  },
+  "settings.classic": {
+    "defaultMessage": "Classic"
+  },
+  "settings.previewTriple": {
+    "defaultMessage": "Preview a triple"
+  },
+  "settings.boardColor": {
+    "defaultMessage": "GranBoard · Hit / guide colors"
+  },
+  "settings.green": {
+    "defaultMessage": "Green / yellow"
+  },
+  "settings.yellow": {
+    "defaultMessage": "Yellow / green"
+  },
+  "settings.violet": {
+    "defaultMessage": "Purple / yellow"
+  },
+  "settings.changeSound": {
+    "defaultMessage": "Player change sound"
+  },
+  "settings.celebrations": {
+    "defaultMessage": "Celebrate achievements"
+  },
+  "settings.celebrationHint": {
+    "defaultMessage": "Show a badge, play a sound and light up the board for special visits."
+  },
+  "dartsAwards.lowTon": {
+    "defaultMessage": "Low Ton"
+  },
+  "dartsAwards.highTon": {
+    "defaultMessage": "High Ton"
+  },
+  "dartsAwards.ton80": {
+    "defaultMessage": "180"
+  },
+  "dartsAwards.hatTrick": {
+    "defaultMessage": "Hat Trick"
+  },
+  "dartsAwards.threeInABed": {
+    "defaultMessage": "Three in a Bed"
+  },
+  "dartsAwards.threeInTheBlack": {
+    "defaultMessage": "Three in the Black"
+  },
+  "dartsAwards.whiteHorse": {
+    "defaultMessage": "White Horse"
+  },
   "settings.soundTitle": {
-    "defaultMessage": "Sound"
+    "defaultMessage": "Darts"
   },
   "settings.dartsSound": {
     "defaultMessage": "Darts sound effects"
@@ -3717,15 +3891,6 @@
   "play.winningInput": {
     "defaultMessage": "This entry finishes the match."
   },
-  "play.display": {
-    "defaultMessage": "Match display"
-  },
-  "play.tableMode": {
-    "defaultMessage": "Table mode"
-  },
-  "play.normalView": {
-    "defaultMessage": "Standard view"
-  },
   "play.keepAwake": {
     "defaultMessage": "Keep screen awake"
   },
@@ -3741,6 +3906,24 @@
   "play.wakeReleased": {
     "defaultMessage": "The system released the screen lock."
   },
+  "play.actions.replay": {
+    "defaultMessage": "Replay"
+  },
+  "play.actions.undo": {
+    "defaultMessage": "Undo"
+  },
+  "play.actions.edit": {
+    "defaultMessage": "Edit"
+  },
+  "play.actions.pause": {
+    "defaultMessage": "Pause"
+  },
+  "play.actions.cancel": {
+    "defaultMessage": "Cancel"
+  },
+  "play.actions.flag": {
+    "defaultMessage": "Finish"
+  },
   "play.situation": {
     "defaultMessage": "Match situation"
   },
@@ -3752,15 +3935,6 @@
   },
   "play.entryStates.paused": {
     "defaultMessage": "Entry paused"
-  },
-  "play.entryStates.finished": {
-    "defaultMessage": "Final result"
-  },
-  "play.entryStates.cancelled": {
-    "defaultMessage": "Read only"
-  },
-  "play.entryClosed": {
-    "defaultMessage": "Entry is closed. Scores remain available above."
   },
   "skull.needTrick": {
     "defaultMessage": "Win at least one trick before adding captures."
@@ -3907,7 +4081,7 @@
     "defaultMessage": "Round {round}"
   },
   "scoreSheet.turn": {
-    "defaultMessage": "Turn {round}"
+    "defaultMessage": "Turn {round} · {name} to play"
   },
   "scoreSheet.final": {
     "defaultMessage": "Final scoring"
@@ -3954,11 +4128,14 @@
   "scoreSheet.bonuses": {
     "defaultMessage": "Net bonus for the taker side"
   },
+  "scoreSheet.blockedHint": {
+    "defaultMessage": "Blocked game. Enter the value of the remaining tiles on every rack."
+  },
   "scoreSheet.blocked": {
     "defaultMessage": "Blocked game, no player went out"
   },
-  "scoreSheet.player": {
-    "defaultMessage": "Player"
+  "scoreSheet.wentOut": {
+    "defaultMessage": "{name} went out. Enter the value of the tiles left on each other rack."
   },
   "scoreSheet.winner": {
     "defaultMessage": "Winner of the round"
@@ -4102,7 +4279,7 @@
     "defaultMessage": "Enter each turn’s score after applying board premiums."
   },
   "scoreSheet.scrabble.hint": {
-    "defaultMessage": "Enter each turn’s score after applying board premiums. At the end, enter remaining tile values to subtract them and credit the player who went out, if any."
+    "defaultMessage": "Enter the word score including bonuses, or 0 to pass. Save the last word before starting the final tally."
   },
   "games.kinds.seven-wonders": {
     "defaultMessage": "Board"

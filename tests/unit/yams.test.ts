@@ -64,6 +64,20 @@ describe('simple thirteen-category Yams', () => {
     }
     expect(yamsTotals([2, 6, 9, 12, 15, 18], true).bonus).toBe(0);
   });
+  it('resumes uneven older grids in setup order without replaying filled cells', () => {
+    const game = setup();
+    let state = game.initialState(config);
+    expect(game.getActiveOwner(state, config)).toBe('alice');
+    state = apply(game, state, record('bob', 0, 0));
+    state = apply(game, state, record('bob', 1, 4));
+    expect(game.getActiveOwner(state, config)).toBe('alice');
+    state = apply(game, state, record('alice', 2, 0));
+    expect(game.getActiveOwner(state, config)).toBe('alice');
+    state = apply(game, state, record('alice', 0, 1));
+    expect(game.getActiveOwner(state, config)).toBe('alice');
+    state = apply(game, state, record('alice', 1, 0));
+    expect(game.getActiveOwner(state, config)).toBe('bob');
+  });
   it('keeps zero distinct from an unfilled cell and blocks duplicate categories', () => {
     const game = setup();
     const initial = game.initialState(config);

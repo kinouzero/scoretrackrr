@@ -1,13 +1,16 @@
 <script lang="ts">
+  import Pagination from '#lib/components/Pagination.svelte';
   import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import EntrySituation from './EntrySituation.svelte';
   import ScorePreview from './ScorePreview.svelte';
-  import { entryDraft } from '../application/entry-draft.svelte';
+  import { entryDraft, entryDraftScope } from '../application/entry-draft.svelte';
   import Icon from './Icon.svelte';
+  import MatchActionLabel from './MatchActionLabel.svelte';
   import GameHeader, { type HeaderRenderer } from './GameHeader.svelte';
   import { tick } from 'svelte';
   import type { MatchRecord } from '#lib/domain/records';
   import type { ScoreCommand } from '#lib/domain/engine/types';
+  import { scoreSlots } from '#lib/domain/score-slots';
   import type { JournalAction, JournalView, AuditEntry } from '#lib/domain/journal';
   import type { LocalDatabase } from '#lib/storage/database';
   import type { MatchJournal } from '#lib/storage/journal';
@@ -51,8 +54,8 @@
   const roundIndex = $derived(Math.floor(view.state.eventCount / config.ownerIds.length));
   const nextOwner = $derived(owners[view.state.eventCount % owners.length]!);
   $effect(() => {
-    if (game.definition.turns && ownerId !== nextOwner.id) ownerId = nextOwner.id;
-    else if (view.state.eventCount === 0 && !ownerId) ownerId = selectableOwners[0]?.id ?? '';
+    if (!game.definition.turns && view.state.eventCount === 0 && !ownerId)
+      ownerId = selectableOwners[0]?.id ?? '';
   });
   const defaults = $derived(
     Object.fromEntries(
@@ -63,6 +66,7 @@
     ),
   );
   let ownerId = $state('');
+  const scoringOwnerId = $derived(game.definition.turns ? nextOwner.id : ownerId);
   let values = $state<Record<string, number>>({});
   let editOwner = $state('');
   let editValues = $state<Record<string, number>>({});
@@ -77,6 +81,14 @@
   let opener: HTMLElement | null = null;
   let heading: HTMLHeadingElement;
   const limited = $derived(view.projection.lastEventSequence >= MAX_SCORING_EVENTS);
+  // A correction revises an earlier slot without making it the last turn.
+  const lastTurnId = $derived(
+    game.definition.turns
+      ? scoreSlots(view.audit)
+          .filter((slot) => slot.command)
+          .at(-1)?.revisionId
+      : undefined,
+  );
   const editable = $derived(
     view.audit
       .filter(
@@ -86,12 +98,15 @@
             entry.action.type === 'correct' ||
             entry.action.type === 'finish'),
       )
-      .slice()
       .reverse(),
   );
   let pageIndex = $state(0);
   $effect(() => {
-    if (!Object.keys(values).length) values = { ...defaults };
+    if (game.definition.turns) {
+      // An undo or a score from another window can change the active player.
+      void view.state.eventCount;
+      values = { ...defaults };
+    } else if (!Object.keys(values).length) values = { ...defaults };
   });
   $effect(() => {
     const max = Math.max(0, Math.ceil(editable.length / 10) - 1);
@@ -136,9 +151,9 @@
     error = '';
     notice = '';
     try {
-      await submit({ type: 'record', ownerId, values });
+      await submit({ type: 'record', ownerId: scoringOwnerId, values });
       ownerId = '';
-      values = { ...defaults };
+      if (!game.definition.turns) values = { ...defaults };
       notice = messages.generic.saved;
     } catch (failure) {
       error = message(failure);
@@ -204,7 +219,7 @@
   }
   const draft = entryDraft(
     () => `${match.id}:declarative`,
-    () => `${view.projection.lastEventSequence}:${view.projection.status}`,
+    () => entryDraftScope(view),
     () => ({ ownerId, values }),
     (data) => {
       ownerId = data.ownerId;
@@ -227,13 +242,14 @@
     {#if status === 'in_progress'}<button
         class="button secondary"
         disabled={saving}
-        onclick={() => act({ type: 'pause' })}><Icon name="pause" />{messages.matches.pause}</button
+        onclick={() => act({ type: 'pause' })}
+        ><MatchActionLabel icon="pause" label={messages.matches.pause} /></button
       >
       {#if game.definition.objective.target === undefined && !game.definition.turns}<button
           class="button secondary"
           disabled={saving || limited || !view.state.eventCount}
           onclick={() => confirm({ type: 'finish' })}
-          ><Icon name="flag" />{messages.matches.finish}</button
+          ><MatchActionLabel icon="flag" label={messages.matches.finish} /></button
         >{/if}{/if}
     {#if status === 'paused'}<button
         class="button"
@@ -245,12 +261,12 @@
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'cancel' })}
-        ><Icon name="cancel" />{messages.matches.cancel}</button
+        ><MatchActionLabel icon="cancel" label={messages.matches.cancel} /></button
       >{/if}
   {/if}
 {/snippet}
 
-<GameHeader renderer={header} {actions} />
+<GameHeader renderer={header} {actions} activeId={scoringOwnerId} />
 
 <section class="game-play-area generic-controls" aria-labelledby="generic-controls-title">
   <h2 id="generic-controls-title" bind:this={heading} tabindex="-1">
@@ -276,7 +292,7 @@
     >
       <ScoreFields
         fields={game.definition.fields}
-        owners={game.definition.turns ? [nextOwner] : selectableOwners}
+        owners={game.definition.turns ? undefined : selectableOwners}
         bind:ownerId
         bind:values
         prefix="score-entry"
@@ -285,7 +301,7 @@
       <ScorePreview
         {match}
         state={view.state}
-        command={() => ({ type: 'record', ownerId, values })}
+        command={() => ({ type: 'record', ownerId: scoringOwnerId, values })}
       />
       <button class="button" disabled={saving || limited}
         ><Icon name="check" />{saving ? messages.petanque.saving : messages.generic.record}</button
@@ -303,24 +319,20 @@
                   onclick={() => confirm('correct', entry)}
                   ><Icon name="edit" />{messages.generic.correct}</button
                 >{/if}
-              <button
-                class="button secondary"
-                disabled={saving || limited}
-                onclick={() => confirm({ type: 'undo', targetEventId: entry.event.id }, entry)}
-                ><Icon name="undo" />{messages.generic.undo}</button
-              >
+              {#if !game.definition.turns || entry.event.id === lastTurnId}<button
+                  class="button secondary"
+                  disabled={saving || limited}
+                  onclick={() => confirm({ type: 'undo', targetEventId: entry.event.id }, entry)}
+                  ><Icon name="undo" />{messages.generic.undo}</button
+                >{/if}
             </div>{/if}
         </li>{/each}
     </ul>{/if}
-  {#if editable.length > 10}<div class="profile-pagination">
-      <button class="button secondary" disabled={pageIndex === 0} onclick={() => pageIndex--}
-        ><Icon name="arrow-left" />{messages.players.previous}</button
-      ><span>{messages.players.page(pageIndex + 1)}</span><button
-        class="button secondary"
-        disabled={(pageIndex + 1) * 10 >= editable.length}
-        onclick={() => pageIndex++}><Icon name="arrow-right" />{messages.players.next}</button
-      >
-    </div>{/if}
+  <Pagination
+    bind:pageIndex
+    hasMore={(pageIndex + 1) * 10 < editable.length}
+    label={messages.matches.journal}
+  />
 </section>
 <dialog
   bind:this={dialog}
@@ -342,9 +354,13 @@
         ? messages.generic.finishHelp
         : messages.petanque.correctionHelp}
   </p>
-  {#if prompt === 'correct'}<ScoreFields
+  {#if prompt === 'correct'}
+    {#if game.definition.turns}<p>
+        <strong>{owners.find((owner) => owner.id === editOwner)?.name}</strong>
+      </p>{/if}
+    <ScoreFields
       fields={game.definition.fields}
-      {owners}
+      owners={game.definition.turns ? undefined : owners}
       bind:ownerId={editOwner}
       bind:values={editValues}
       prefix="score-correction"

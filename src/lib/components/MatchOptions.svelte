@@ -26,15 +26,6 @@
   .compact {
     margin-block-start: var(--space-3);
   }
-  @container content (width < 48rem) {
-    .match-options:not(.compact) ul {
-      gap: 0.3rem;
-    }
-    .match-options:not(.compact) .badge {
-      padding: 0.15rem 0.5rem;
-      min-height: 24px;
-    }
-  }
   ul {
     display: flex;
     flex-wrap: wrap;
@@ -42,5 +33,31 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .match-options:not(.compact) ul {
+    align-items: baseline;
+    gap: 0.1rem 0.5rem;
+  }
+  .match-options:not(.compact) .badge {
+    display: inline;
+    padding: 0;
+    min-height: 0;
+    background: transparent;
+    border: 0;
+    text-align: start;
+    color: var(--muted-text);
+    font-size: 0.79rem;
+    line-height: 1.4;
+    font-weight: 550;
+  }
+  .match-options:not(.compact) li:not(:last-child)::after {
+    content: '';
+    display: inline-block;
+    margin-inline-start: 0.5rem;
+    vertical-align: middle;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--input-border);
   }
 </style>

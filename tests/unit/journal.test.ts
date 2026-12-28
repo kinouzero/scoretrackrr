@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
+import { entryDraftScope } from '../../src/lib/application/entry-draft.svelte';
 import { LocalDatabase } from '../../src/lib/storage/database';
 import { MatchJournal, type JournalSubmission } from '../../src/lib/storage/journal';
 import {
@@ -49,6 +50,29 @@ async function setup(target: number | undefined = 13) {
 }
 
 describe('persistent authoritative scoring journal', () => {
+  it('preserves pending input across pauses but never reuses it after a correction or undo', async () => {
+    const { send } = await setup();
+    const started = await send({ type: 'start' });
+    const paused = await send({ type: 'pause' });
+    const resumed = await send({ type: 'resume' });
+    expect(entryDraftScope(paused)).toBe(entryDraftScope(started));
+    expect(entryDraftScope(resumed)).toBe(entryDraftScope(started));
+
+    const scored = await send(score('blue', 3));
+    expect(entryDraftScope(scored)).not.toBe(entryDraftScope(resumed));
+    expect(entryDraftScope(scored, 'blue')).not.toBe(entryDraftScope(resumed, 'blue'));
+    expect(entryDraftScope(scored, 'red')).toBe(entryDraftScope(resumed, 'red'));
+    const corrected = await send({
+      type: 'correct',
+      targetEventId: 'e-4',
+      replacement: score('blue', 4),
+    });
+    expect(entryDraftScope(corrected, 'red')).not.toBe(entryDraftScope(scored, 'red'));
+    const undone = await send({ type: 'undo', targetEventId: 'e-5' });
+    expect(entryDraftScope(undone)).not.toBe(entryDraftScope(started));
+    expect(entryDraftScope(undone, 'red')).not.toBe(entryDraftScope(corrected, 'red'));
+  });
+
   it('records author/device/version, reopens and deterministically replays a finished match', async () => {
     const { db, journal, send } = await setup();
     expect((await journal.read('match')).projection.status).toBe('draft');

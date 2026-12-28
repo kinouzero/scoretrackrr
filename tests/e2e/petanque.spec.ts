@@ -138,6 +138,25 @@ test('plays, corrects, pauses, reopens and rematches two teams entirely offline'
   await record(page, 'Bleus', 1);
   await page.goto(oldUrl);
   await expect(scores).toContainText('Victoire : Bleus');
+  await page.getByRole('link', { name: 'Stats', exact: true }).click();
+  const ranking = page.getByRole('table', { name: 'Classement' });
+  await expect(ranking.getByRole('row', { name: /Alice/ }).getByRole('cell')).toHaveText([
+    '1',
+    '1',
+    '0',
+    '0',
+    /100\s*%/,
+  ]);
+  await ranking.getByRole('button', { name: /Alice/ }).click();
+  await expect(page.getByText('Aucun duel pour cette sélection.')).toBeVisible();
+  await page.getByRole('button', { name: 'Équipes', exact: true }).click();
+  await ranking.getByRole('button', { name: /Bleus/ }).click();
+  await expect(
+    page
+      .getByRole('table', { name: 'Face-à-face' })
+      .getByRole('row', { name: /Rouges/ })
+      .getByRole('cell'),
+  ).toHaveText(['1', '1', '0', '0', /100\s*%/]);
   expect(external).toEqual([]);
   expect(errors).toEqual([]);
 });

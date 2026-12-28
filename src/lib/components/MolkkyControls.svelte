@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { participantName } from '#lib/domain/participants';
   import EntrySituation from './EntrySituation.svelte';
   import ScorePreview from './ScorePreview.svelte';
-  import { entryDraft } from '../application/entry-draft.svelte';
+  import { entryDraft, entryDraftScope } from '../application/entry-draft.svelte';
   import Icon from './Icon.svelte';
+  import MatchActionLabel from './MatchActionLabel.svelte';
   import GameHeader, { type HeaderRenderer } from './GameHeader.svelte';
   import type { MatchRecord } from '#lib/domain/records';
   import type { JournalAction, JournalView } from '#lib/domain/journal';
@@ -35,6 +37,10 @@
   const config = $derived(game.validateConfig(match.settingsSnapshot.engineConfig));
   const position = $derived(game.inspect(view.state, config));
   const current = $derived(config.ownerIds[position.turn]!);
+  const missed = $derived(config.ownerIds.filter((id) => position.misses[id]));
+  const throws = Array.from({ length: 13 }, (_, points) => points);
+  const shotLabel = (value: number) =>
+    value === 0 ? messages.molkky.miss : messages.molkky.score(value);
   const activePlayer = $derived(activeTeamPlayer(match, view.audit, current));
   const status = $derived(view.projection.status);
   const last = $derived(
@@ -54,13 +60,7 @@
     void position.eventCount;
     points = 0;
   });
-  function owner(id: string) {
-    return (
-      match.teamsSnapshot.find((team) => team.id === id)?.name ??
-      match.playersSnapshot.find((player) => player.id === id)?.displayName ??
-      id
-    );
-  }
+  const owner = (id: string) => participantName(match, id);
   async function act(action: JournalAction, expectedVersion = view.projection.lastEventSequence) {
     if (saving) return;
     saving = true;
@@ -112,7 +112,7 @@
   }
   const draft = entryDraft(
     () => `${match.id}:molkky`,
-    () => `${view.projection.lastEventSequence}:${view.projection.status}`,
+    () => entryDraftScope(view),
     () => ({ points }),
     (data) => {
       points = data.points;
@@ -139,30 +139,31 @@
       >{/if}
     {#if last && status !== 'cancelled'}
       <button class="button secondary" disabled={saving} onclick={() => confirm('correct')}
-        ><Icon name="edit" />{messages.molkky.correct}</button
+        ><MatchActionLabel icon="edit" label={messages.molkky.correct} /></button
       >
       <button
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'undo', targetEventId: last!.revisionId })}
-        ><Icon name="undo" />{messages.molkky.undo}</button
+        ><MatchActionLabel icon="undo" label={messages.molkky.undo} /></button
       >
     {/if}
     {#if status === 'in_progress'}<button
         class="button secondary"
         disabled={saving}
-        onclick={() => act({ type: 'pause' })}><Icon name="pause" />{messages.matches.pause}</button
+        onclick={() => act({ type: 'pause' })}
+        ><MatchActionLabel icon="pause" label={messages.matches.pause} /></button
       >{/if}
     {#if status !== 'cancelled' && status !== 'finished'}<button
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'cancel' })}
-        ><Icon name="cancel" />{messages.matches.cancel}</button
+        ><MatchActionLabel icon="cancel" label={messages.matches.cancel} /></button
       >{/if}
   {/if}
 {/snippet}
 
-<GameHeader renderer={header} {actions} />
+<GameHeader renderer={header} {actions} activeId={current} />
 
 <section class="game-play-area molkky-controls" aria-labelledby="molkky-title">
   <h2 id="molkky-title">{header ? messages.matches.scoreEntry : messages.molkky.title}</h2>
@@ -182,7 +183,7 @@
   >
   {#if status === 'in_progress' && (!selfOnly || allowedOwnerIds?.includes(current))}
     <form
-      class="molkky-controls"
+      class="throw-form"
       onsubmit={(event) => {
         event.preventDefault();
         void act({
@@ -192,35 +193,59 @@
         });
       }}
     >
-      <div class="game-field">
+      <div class="throw-label">
         <label for="molkky-points">{messages.molkky.points}</label>
         <select id="molkky-points" bind:value={points} disabled={saving}>
-          {#each Array.from({ length: 13 }, (_, i) => i) as value (value)}<option {value}
-              >{value === 0 ? messages.molkky.miss : messages.molkky.score(value)}</option
-            >{/each}
+          {#each throws as value (value)}<option {value}>{shotLabel(value)}</option>{/each}
         </select>
       </div>
-      {#if position.totals[current]! + points > 50}<p>{messages.molkky.overshoot}</p>{/if}
-      <ScorePreview
-        {match}
-        state={view.state}
-        command={() => ({
-          type: 'record',
-          ownerId: current,
-          values: { points, turn: position.eventCount },
-        })}
-      />
-      <button class="button" disabled={saving}><Icon name="check" />{messages.molkky.record}</button
-      >
+      <div class="pins">
+        {#each throws as value (value)}
+          <button
+            type="button"
+            class="button secondary pin"
+            class:miss={value === 0}
+            aria-label={shotLabel(value)}
+            aria-pressed={points === value}
+            disabled={saving}
+            onclick={() => (points = value)}
+          >
+            <Icon
+              name={points === value ? 'check' : value === 0 ? 'close' : 'plus'}
+              size={14}
+            />{value}
+          </button>
+        {/each}
+      </div>
+      {#if position.totals[current]! + points > 50}<p class="overshoot">
+          <Icon name="warning" size={18} />{messages.molkky.overshoot}
+        </p>{/if}
+      <div class="confirm-throw">
+        <ScorePreview
+          {match}
+          state={view.state}
+          command={() => ({
+            type: 'record',
+            ownerId: current,
+            values: { points, turn: position.eventCount },
+          })}
+        />
+        <button class="button" disabled={saving}
+          ><Icon name="check" />{messages.molkky.record}</button
+        >
+      </div>
     </form>
   {/if}
-  <ul aria-label={messages.molkky.missList}>
-    {#each config.ownerIds as id (id)}{#if position.misses[id]}<li>
+  {#if missed.length}
+    <ul class="misses" aria-label={messages.molkky.missList}>
+      {#each missed as id (id)}<li class:eliminated={position.misses[id] === 3}>
+          <Icon name={position.misses[id] === 3 ? 'cancel' : 'warning'} size={16} />
           {position.misses[id] === 3
             ? messages.molkky.eliminated(owner(id))
             : messages.molkky.misses(owner(id), position.misses[id]!)}
-        </li>{/if}{/each}
-  </ul>
+        </li>{/each}
+    </ul>
+  {/if}
   {#if notice}<p role="status">{notice}</p>{/if}
   <p class="error" role="alert">{error}</p>
 </section>
@@ -262,7 +287,100 @@
   dialog {
     padding: var(--panel-padding);
   }
-  select {
-    height: 48px;
+  .throw-form {
+    margin: 0;
+    container: molkky / inline-size;
+    display: grid;
+    gap: var(--space-3);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .throw-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    font-weight: 650;
+  }
+  .throw-label select {
+    width: auto;
+    max-width: 100%;
+    min-height: 44px;
+    font-variant-numeric: tabular-nums;
+  }
+  .pins {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  .pins .pin {
+    justify-self: stretch;
+    min-height: 48px;
+    padding: var(--space-1);
+    gap: 2px;
+    background: var(--soft);
+    color: var(--text);
+    font-size: 1.1rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+  }
+  .pins .miss {
+    grid-row: span 3;
+    color: var(--warning);
+    flex-direction: column;
+  }
+  .pins [aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .confirm-throw {
+    display: grid;
+    gap: var(--space-3);
+    align-items: center;
+    overflow-wrap: anywhere;
+  }
+  .confirm-throw .button {
+    justify-self: stretch;
+  }
+  .misses {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    padding: 0;
+    margin: 0;
+  }
+  .misses li,
+  .overshoot {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--warning);
+    overflow-wrap: anywhere;
+  }
+  .misses .eliminated {
+    color: var(--danger);
+  }
+  @container molkky (width < 16rem) {
+    .pins {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .pins .miss {
+      grid-row: span 4;
+    }
+  }
+  @container molkky (width >= 25rem) {
+    .pins {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+    .pins .miss {
+      grid-row: span 2;
+    }
+  }
+  @container molkky (width >= 32rem) {
+    .confirm-throw {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
   }
 </style>

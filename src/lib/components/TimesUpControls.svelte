@@ -1,8 +1,9 @@
 <script lang="ts">
   import EntrySituation from './EntrySituation.svelte';
   import ScorePreview from './ScorePreview.svelte';
-  import { entryDraft } from '../application/entry-draft.svelte';
+  import { entryDraft, entryDraftScope } from '../application/entry-draft.svelte';
   import Icon from './Icon.svelte';
+  import MatchActionLabel from './MatchActionLabel.svelte';
   import GameHeader, { type HeaderRenderer } from './GameHeader.svelte';
   import { onMount } from 'svelte';
   import type { MatchRecord } from '#lib/domain/records';
@@ -167,7 +168,7 @@
   }
   const draft = entryDraft(
     () => `${match.id}:timesup`,
-    () => `${view.projection.lastEventSequence}:${view.projection.status}`,
+    () => entryDraftScope(view),
     () => ({ points }),
     (data) => {
       points = data.points;
@@ -196,61 +197,73 @@
       {#if last.command?.values.kind === 2}<button
           class="button secondary"
           disabled={saving}
-          onclick={() => confirm('correct')}><Icon name="edit" />{messages.timesUp.correct}</button
+          onclick={() => confirm('correct')}
+          ><MatchActionLabel icon="edit" label={messages.timesUp.correct} /></button
         >{/if}
       <button
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'undo', targetEventId: last!.revisionId })}
-        ><Icon name="undo" />{messages.timesUp.undo}</button
+        ><MatchActionLabel icon="undo" label={messages.timesUp.undo} /></button
       >
     {/if}
     {#if status === 'in_progress'}<button
         class="button secondary"
         disabled={saving}
-        onclick={() => act({ type: 'pause' })}><Icon name="pause" />{messages.matches.pause}</button
+        onclick={() => act({ type: 'pause' })}
+        ><MatchActionLabel icon="pause" label={messages.matches.pause} /></button
       >{/if}
     {#if status !== 'cancelled' && status !== 'finished'}<button
         class="button secondary"
         disabled={saving}
         onclick={() => confirm({ type: 'cancel' })}
-        ><Icon name="cancel" />{messages.matches.cancel}</button
+        ><MatchActionLabel icon="cancel" label={messages.matches.cancel} /></button
       >{/if}
   {/if}
 {/snippet}
 
-<GameHeader renderer={header} {actions} />
+<GameHeader renderer={header} {actions} activeId={current} />
 
 <section class="game-play-area times-up-controls" aria-labelledby="times-up-title">
   <h2 id="times-up-title">{header ? messages.matches.scoreEntry : messages.timesUp.title}</h2>
 
   <EntrySituation {status}>
-    <div class="situation-player">
-      <div>
-        <h3>
-          {messages.timesUp.round(position.round)} · {messages.timesUp.phases[position.round - 1]}
-        </h3>
-        <p>{messages.timesUp.cards(position.cards)}</p>
-      </div>
+    <div class="round-info">
+      <div class="situation-player">
+        <div class="round-phase">
+          <h3>
+            {messages.timesUp.round(position.round)} · {messages.timesUp.phases[position.round - 1]}
+          </h3>
+          <p>{messages.timesUp.cards(position.cards)}</p>
+        </div>
 
-      <h3 class="situation-active">{messages.timesUp.turn(owner(current))}</h3>
-      {#if activePlayer}<p role="status" class="situation-active">
-          <strong>{messages.timesUp.activePlayer(activePlayer.displayName)}</strong>
-        </p>{/if}
+        <h3 class="situation-active">{messages.timesUp.turn(owner(current))}</h3>
+        {#if activePlayer}<p role="status" class="situation-active">
+            <strong>{messages.timesUp.activePlayer(activePlayer.displayName)}</strong>
+          </p>{/if}
+      </div>
+      <div class="clock" class:urgent={position.started && seconds <= 5 && remaining > 0}>
+        <div
+          class:expired={position.started && remaining === 0}
+          class="countdown situation-active"
+          role="timer"
+          aria-live="off"
+          aria-label={messages.timesUp.timer}
+        >
+          {String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(
+            2,
+            '0',
+          )}
+        </div>
+        <div class="timer-track" aria-hidden="true">
+          <span style:transform={`scaleX(${remaining / (game.options.durationSeconds * 1000)})`}
+          ></span>
+        </div>
+        {#if position.started && remaining === 0}<p role="alert" class="situation-active">
+            {messages.timesUp.expired}
+          </p>{/if}
+      </div>
     </div>
-    <div
-      class:expired={position.started && remaining === 0}
-      class="countdown situation-active"
-      role="timer"
-      aria-live="off"
-      aria-label={messages.timesUp.timer}
-    >
-      {String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')}
-    </div>
-    {#if position.started && remaining === 0}<p role="alert" class="situation-active">
-        {messages.timesUp.expired}
-      </p>{/if}
-    <p class="muted situation-hint situation-active">{messages.timesUp.hint}</p>
   </EntrySituation>
   {#if canPlay}
     <div class="button-row">
@@ -288,6 +301,7 @@
         <input
           id="times-up-points"
           type="number"
+          inputmode="numeric"
           min="0"
           max={position.cards}
           step="1"
@@ -305,6 +319,7 @@
         ><Icon name="check" />{messages.timesUp.record}</button
       >
     </form>
+    <p class="muted situation-hint situation-active">{messages.timesUp.hint}</p>
   {/if}
 
   {#if notice}<p role="status">{notice}</p>{/if}
@@ -344,24 +359,117 @@
   .times-up-controls,
   form {
     display: grid;
-    gap: var(--space-4);
+    gap: var(--space-3);
+    margin: 0;
+    min-width: 0;
+  }
+  .times-up-controls {
+    container-type: inline-size;
   }
   dialog {
     padding: var(--panel-padding);
   }
-  .button-row {
-    display: flex;
-    flex-wrap: wrap;
+  .round-info {
+    width: 100%;
+    display: grid;
+    align-items: center;
     gap: var(--space-3);
+    text-align: center;
   }
-  .countdown {
-    font-size: clamp(3rem, 14vw, 6rem);
+  .situation-player {
+    gap: var(--space-1);
+    overflow-wrap: anywhere;
+  }
+  .round-phase h3 {
+    font-size: 0.875rem;
+    color: var(--muted-text);
+    letter-spacing: 0;
+    font-weight: 600;
+  }
+  .round-phase p,
+  .situation-hint {
+    font-size: 0.85rem;
+  }
+  .situation-player strong {
+    color: var(--accent);
+  }
+  .clock {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-2);
+    color: var(--accent);
+  }
+  .clock .countdown {
+    color: inherit;
+    padding: 0;
+    background: transparent;
+    font-size: clamp(3rem, 21cqi, 5.75rem);
     font-weight: 800;
     font-variant-numeric: tabular-nums;
-    text-align: center;
-    line-height: 1.2;
+    letter-spacing: -0.055em;
+    line-height: 1;
+    white-space: nowrap;
   }
-  .expired {
-    color: var(--danger, #ba2525);
+  .clock.urgent {
+    color: var(--warning);
+  }
+  .clock .expired,
+  .clock p[role='alert'] {
+    color: var(--danger);
+    font-weight: 800;
+  }
+  .timer-track {
+    background: var(--border);
+    border-radius: 999px;
+    height: 7px;
+    width: min(100%, 16rem);
+    overflow: hidden;
+  }
+  .timer-track span {
+    display: block;
+    transform-origin: left center;
+    height: 100%;
+    background: currentColor;
+  }
+  .button-row {
+    display: grid;
+    gap: var(--space-2);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    align-items: stretch;
+  }
+  .button-row .button {
+    padding-inline: var(--space-2);
+    min-height: 50px;
+  }
+  .game-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .game-field input {
+    width: 6rem;
+    min-width: 4.5rem;
+    text-align: center;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  form .button {
+    justify-self: stretch;
+  }
+  @container (width >= 31rem) {
+    .round-info {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      text-align: start;
+    }
+    .clock .countdown {
+      font-size: clamp(4rem, 13cqi, 6rem);
+    }
+    form {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      align-items: center;
+    }
+    form .button {
+      grid-column: 1 / -1;
+    }
   }
 </style>

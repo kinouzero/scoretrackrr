@@ -8,7 +8,7 @@
 </script>
 
 <section class="panel settings-panel" aria-labelledby="cloud-title">
-  <h2 id="cloud-title">iCloud</h2>
+  <h2 id="cloud-title"><Icon name="transfer" />iCloud</h2>
   <SettingToggle
     label={messages.cloud.enable}
     hint={messages.cloud.hint}

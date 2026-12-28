@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PageHeader from '#lib/components/PageHeader.svelte';
+  import SearchField from '#lib/components/SearchField.svelte';
   import { isScoreSheet } from '#lib/domain/games/score-sheets';
   import Icon from '#lib/components/Icon.svelte';
   import { onMount } from 'svelte';
@@ -102,31 +104,27 @@
 </script>
 
 <svelte:head><title>{messages.nav.games} · {messages.appName}</title></svelte:head>
-<div class="page-heading">
-  <p class="eyebrow">{messages.nav.games}</p>
-  <h1>{messages.games.title}</h1>
-  <p>{messages.games.intro}</p>
-</div>
-<div class="library-toolbar">
-  <div class="library-search">
-    <label for="game-search">{messages.games.search}</label><input
-      id="game-search"
-      disabled={!ready}
-      type="search"
-      bind:value={search}
-      maxlength="120"
-      placeholder={messages.games.searchHint}
-      oninput={() => (pageIndex = 0)}
-    />
-  </div>
-  <label class="check-label favorite-filter"
-    ><input
-      type="checkbox"
-      role="switch"
-      bind:checked={favorites}
-      onchange={() => (pageIndex = 0)}
-    /><Icon name="star" size={18} filled={favorites} /><span>{messages.games.favorites}</span
-    ></label
+<PageHeader icon="games" title={messages.games.title} description={messages.games.intro} />
+<div class="collection-filters library-toolbar">
+  <SearchField
+    id="game-search"
+    label={messages.games.search}
+    placeholder={messages.games.searchHint}
+    disabled={!ready}
+    bind:value={search}
+    maxlength={120}
+    oninput={() => (pageIndex = 0)}
+  />
+  <button
+    type="button"
+    class="favorite-button"
+    aria-label={messages.games.favorites}
+    title={messages.games.favorites}
+    aria-pressed={favorites}
+    onclick={() => {
+      favorites = !favorites;
+      pageIndex = 0;
+    }}><Icon name="star" size={24} filled={favorites} /></button
   >
 </div>
 {#if error}<div class="notice error" role="alert">

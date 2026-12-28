@@ -93,10 +93,12 @@ test('plays saved weighted rules offline without game import or custom authoring
     .getByRole('button', { name: 'Créer la partie', exact: true })
     .click();
   await target.getByRole('button', { name: 'Démarrer la partie', exact: true }).click();
-  await target.getByLabel('Qui marque ?', { exact: true }).selectOption({ label: 'Alice' });
+  await expect(target.getByLabel('Qui marque ?', { exact: true })).toHaveCount(0);
+  await expect(target.getByText('Manche 1/2 · Ouverture · Au tour de Alice')).toBeVisible();
   await target.getByLabel('Points', { exact: true }).fill('10');
   await target.getByLabel('penalty', { exact: true }).fill('2');
   await target.getByRole('button', { name: 'Enregistrer le score', exact: true }).click();
+  await expect(target.getByText('Manche 1/2 · Ouverture · Au tour de Bob')).toBeVisible();
   await expect(target.getByRole('region', { name: 'Scores', exact: true })).toContainText(
     'Alice19',
   );

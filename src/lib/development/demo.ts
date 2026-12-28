@@ -188,7 +188,7 @@ function examples(at: string): Example[] {
                   ? index === 0
                     ? 54
                     : -27
-                  : id === 'uno'
+                  : id === 'uno' || id === 'scrabble'
                     ? index === 0
                       ? 45
                       : 0

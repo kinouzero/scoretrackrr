@@ -11,11 +11,15 @@ test('caches unvisited pages and keeps local data after an offline reload', asyn
   });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 320, height: 680 });
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'La prochaine partie commence ici.',
   );
   await waitForOfflineReady(page);
+  const fitsViewport = () =>
+    page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  expect(await fitsViewport(), '/').toBe(true);
   await expect(page.locator('footer')).toHaveCount(0);
   await expect(page.getByText('Réseau disponible', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('home-mobile.png'), fullPage: true });
@@ -30,11 +34,13 @@ test('caches unvisited pages and keeps local data after an offline reload', asyn
     ['/players/', 'Vos compagnons de jeu'],
     ['/teams/', 'L’esprit d’équipe'],
     ['/matches/', 'Vos parties'],
+    ['/stats/', 'Statistiques des parties'],
     ['/settings/', 'À votre façon'],
   ]) {
     await page.goto(path!);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(title!);
     await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+    expect(await fitsViewport(), path).toBe(true);
   }
   await expect(page.getByLabel('Nom de l’appareil')).toHaveCount(0);
   await page.reload();

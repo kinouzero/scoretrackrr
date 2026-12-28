@@ -459,3 +459,31 @@ test('adapts counters and Rascal previews to the enabled expansion cards', async
   await page.reload();
   await expect(page.getByRole('region', { name: 'Scores', exact: true })).toContainText('Alice70');
 });
+
+test('frees the trick and bonus immediately after undoing a Skull King result', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await create(page);
+  for (const name of ['Alice', 'Bob', 'Cara'])
+    await bid(page, name).selectOption(name === 'Bob' ? '1' : '0');
+  await page.getByRole('button', { name: 'Enregistrer les paris', exact: true }).click();
+  const alice = page.getByRole('article', { name: 'Alice', exact: true });
+  const bob = page.getByRole('article', { name: 'Bob', exact: true });
+  await tricks(page, 'Alice', 1);
+  await alice.getByRole('button', { name: 'Bonus et captures · Alice' }).click();
+  await alice.getByRole('button', { name: 'Augmenter : 14 de couleur capturés' }).click();
+  await alice.getByRole('button', { name: 'Enregistrer le résultat', exact: true }).click();
+  await expect(alice.getByText('Enregistré', { exact: true })).toBeVisible();
+  const addTrick = bob.getByRole('button', { name: 'Augmenter : Plis remportés' });
+  await expect(addTrick).toBeDisabled();
+  await page.getByRole('button', { name: 'Annuler la dernière saisie', exact: true }).click();
+  await confirmed(page);
+  await expect(addTrick).toBeEnabled();
+  await addTrick.click();
+  await bob.getByRole('button', { name: 'Bonus et captures · Bob' }).click();
+  await bob.getByRole('button', { name: 'Augmenter : 14 de couleur capturés' }).click();
+  await bob.getByRole('button', { name: 'Enregistrer le résultat', exact: true }).click();
+  await expect(bob.getByText('Enregistré', { exact: true })).toBeVisible();
+  await expect(bob.locator('.score')).toHaveText('+30');
+});

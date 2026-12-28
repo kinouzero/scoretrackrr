@@ -20,7 +20,7 @@ Capacitor packages the static SvelteKit build from `dist/mobile` for phones and 
 
 - **iOS and iPadOS 16+** — Use full Xcode on macOS. Run `pnpm mobile:ios` for an unsigned device archive check. Set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` if only Command Line Tools are selected. Run `pnpm exec cap open ios` after syncing for simulator development.
 - **Android** — Set `JAVA_HOME` to JDK 21 and `ANDROID_HOME` to an Android SDK with platform 37 and build tools 37. Run `pnpm mobile:android` for a test APK at `android/app/build/outputs/apk/debug/app-debug.apk`.
-- **App Store Connect** — The version-tag workflow checks the iOS archive on macOS. Apple uploads are separate from GitHub container releases. See the [iOS distribution checklist](ios/AppStore/README.md).
+- **App Store Connect** — The release pipeline checks an unsigned archive, publishes the GitHub release and containers, then signs and uploads the iOS build and submits it to App Review. Update both languages in `ios/AppStore/whats-new.json` for each new version. See the [iOS distribution checklist](ios/AppStore/README.md).
 
 ### Mobile storage
 
@@ -74,7 +74,7 @@ Review the 25 screenshots and their manifest in `docs/images/`. These files stay
 
 ## Delivery scope
 
-The current app uses one device for everyone. Deferred peer transport/UI/diagnostics and old agent prompts are archived separately; historical peer data validators remain for backup integrity. Do not revive retired authoring/import/CSV/statistics/archive controls as a refactor side effect.
+The current app uses one device for everyone. Deferred peer transport/UI/diagnostics and old agent prompts are archived separately; historical peer data validators remain for backup integrity. Do not revive retired authoring/import/CSV/archive controls as a refactor side effect.
 
 No hosted-CI, deployment or physical-phone result should be claimed from local browser emulation. Preserve unrelated changes and real data; do not publish, force-push or perform destructive cleanup without authorization.
 

@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { participantName } from '#lib/domain/participants';
   import { MAX_SCORING_EVENTS } from '#lib/domain/journal';
   import EntrySituation from './EntrySituation.svelte';
   import { entryDraft } from '../application/entry-draft.svelte';
   import Icon from './Icon.svelte';
+  import MatchActionLabel from './MatchActionLabel.svelte';
   import GameHeader, { type HeaderRenderer } from './GameHeader.svelte';
   import { tick } from 'svelte';
   import type { MatchRecord } from '#lib/domain/records';
@@ -47,7 +49,7 @@
   let entryState = $state.raw<EngineState>();
   let repeatYams = $state(false);
   let repeatFace = $state(1);
-  const slots = $derived(scoreSlots(view.audit));
+  const slots = $derived(scoreSlots(view.audit).filter((slot) => slot.command));
   const status = $derived(view.projection.status);
   const limited = $derived(view.projection.lastEventSequence >= MAX_SCORING_EVENTS);
   let saving = $state(false);
@@ -106,13 +108,7 @@
       game.getGrid(entryState ?? view.state, config)[selected.ownerId]?.[11] !== null,
   );
 
-  function owner(id: string) {
-    return (
-      match.teamsSnapshot.find((team) => team.id === id)?.name ??
-      match.playersSnapshot.find((player) => player.id === id)?.displayName ??
-      id
-    );
-  }
+  const owner = (id: string) => participantName(match, id);
   async function submit(action: JournalAction, version = view.projection.lastEventSequence) {
     const deviceId = await database.readOrCreateDeviceId(crypto.randomUUID());
     await journal.submit({
@@ -154,14 +150,17 @@
       expectedVersion: view.projection.lastEventSequence,
       ...(slot ? { revisionId: slot.revisionId } : {}),
     };
-    let before = game.initialState(config);
-    for (const previous of slots) {
-      if (previous === slot) break;
-      if (previous.command)
-        for (const event of game.decide(before, previous.command, config))
+    entryState = view.state;
+    if (slot) {
+      // Only a correction needs to restore the Joker and bonus rules at the original turn.
+      let before = game.initialState(config);
+      for (const previous of slots) {
+        if (previous === slot) break;
+        for (const event of game.decide(before, previous.command!, config))
           before = game.evolve(before, event, config);
+      }
+      entryState = before;
     }
-    entryState = slot ? before : view.state;
     repeatYams = false;
     repeatFace = 1;
     points = grid[ownerId]![category] ?? 0;
@@ -202,6 +201,7 @@
             ? { type: 'correct', targetEventId: selected.revisionId, replacement: record }
             : record;
         await submit(action, selected.expectedVersion);
+        if (undo) correcting = false;
       }
       dialog.close();
       notice = messages.yams.saved;
@@ -260,9 +260,10 @@
         aria-pressed={correcting}
         disabled={saving}
         onclick={() => (correcting = !correcting)}
-        ><Icon name="edit" />{correcting
-          ? messages.yams.backToPlay
-          : messages.yams.correctGrid}</button
+        >{#if correcting}<Icon name="play" />{messages.yams.backToPlay}{:else}<MatchActionLabel
+            icon="edit"
+            label={messages.yams.correctGrid}
+          />{/if}</button
       >
     {/if}
     {#if status === 'draft'}<button
@@ -273,7 +274,8 @@
     {#if status === 'in_progress'}<button
         class="button secondary"
         disabled={saving}
-        onclick={() => act({ type: 'pause' })}><Icon name="pause" />{messages.matches.pause}</button
+        onclick={() => act({ type: 'pause' })}
+        ><MatchActionLabel icon="pause" label={messages.matches.pause} /></button
       >{/if}
     {#if status === 'paused'}<button
         class="button"
@@ -284,12 +286,12 @@
     {#if status !== 'finished' && status !== 'cancelled'}<button
         class="button secondary"
         disabled={saving}
-        onclick={cancel}><Icon name="cancel" />{messages.matches.cancel}</button
+        onclick={cancel}><MatchActionLabel icon="cancel" label={messages.matches.cancel} /></button
       >{/if}
   {/if}
 {/snippet}
 
-<GameHeader renderer={header} {actions} />
+<GameHeader renderer={header} {actions} activeId={correcting ? undefined : activeOwner} />
 
 <section class="game-play-area yams-controls" aria-labelledby="yams-title">
   <h2 id="yams-title" bind:this={heading} tabindex="-1">
@@ -322,15 +324,19 @@
     tabindex="0"
   >
     <table>
-      <caption>{messages.yams.title}</caption><thead
+      <caption class="sr-only">{messages.yams.title}</caption><thead
         ><tr
-          ><th scope="col">{messages.yams.category}</th>{#each config.ownerIds as id (id)}<th
+          ><th scope="col">{messages.yams.category}</th>{#each config.ownerIds as id (id)}
+            {@const filled = grid[id]!.filter((score) => score !== null).length}
+            <th
               scope="col"
               class:active-column={activeOwner === id && !correcting}
               aria-current={activeOwner === id && !correcting ? true : undefined}
-              >{owner(id)}<small
-                >{messages.yams.progress(grid[id]!.filter((score) => score !== null).length)}</small
-              ></th
+              >{owner(id)}
+              <small title={messages.yams.progress(filled)}>
+                <span class="sr-only">{messages.yams.progress(filled)}</span>
+                <span aria-hidden="true">{filled} / {yamsCategories.length}</span>
+              </small></th
             >{/each}</tr
         ></thead
       >
@@ -362,27 +368,27 @@
                 ></td
               >{/each}</tr
           >
-          {#if index === 5}<tr
+          {#if index === 5}<tr class="subtotal"
               ><th scope="row">{messages.yams.upper}</th>{#each config.ownerIds as id (id)}<td
                   >{yamsTotals(grid[id]!, game.definition.upperBonus).upper}</td
                 >{/each}</tr
             >
-            <tr
+            <tr class="subtotal"
               ><th scope="row">{messages.yams.bonus}</th>{#each config.ownerIds as id (id)}<td
                   >{yamsTotals(grid[id]!, game.definition.upperBonus).bonus}</td
                 >{/each}</tr
             >{/if}
-        {/each}<tr
+        {/each}<tr class="subtotal"
           ><th scope="row">{messages.yams.lower}</th>{#each config.ownerIds as id (id)}<td
               >{yamsTotals(grid[id]!, game.definition.upperBonus).lower}</td
             >{/each}</tr
         >
-        {#if options.extraYamsBonus}<tr
+        {#if options.extraYamsBonus}<tr class="subtotal"
             ><th scope="row">{messages.yams.extraYamsTotal}</th
             >{#each config.ownerIds as id (id)}<td>{game.getExtraBonus(view.state, id, config)}</td
               >{/each}</tr
           >{/if}
-        <tr
+        <tr class="grand-total"
           ><th scope="row">{messages.yams.total}</th>{#each config.ownerIds as id (id)}<td
               ><strong>{view.state.totals[id]}</strong></td
             >{/each}</tr
@@ -462,7 +468,7 @@
       onclick={() => commit()}
       ><Icon name="check" />{saving ? messages.petanque.saving : messages.petanque.confirm}</button
     >
-    {#if selected?.revisionId}<button
+    {#if selected?.revisionId && (game.definition.engine === 'yams-simple13' || config.ownerIds.length === 1 || selected.revisionId === slots.at(-1)?.revisionId)}<button
         class="button secondary"
         disabled={saving}
         onclick={() => commit(true)}><Icon name="undo" />{messages.yams.undo}</button
@@ -478,20 +484,11 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    padding: var(--space-3);
-    border-radius: 12px;
-    background: var(--selected);
+    overflow-wrap: anywhere;
   }
   .yams-turn p {
-    margin: var(--space-1) 0 0;
     font-size: 0.85rem;
     color: var(--muted-text);
-  }
-  .active-column {
-    background: var(--selected);
-  }
-  .active-column[scope='col'] {
-    box-shadow: inset 0 3px var(--accent);
   }
   .yams-bonus {
     color: var(--success);
@@ -499,57 +496,126 @@
   }
   .yams-controls {
     display: grid;
-    gap: var(--space-4);
-  }
-  .yams-controls > p {
-    margin-top: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
   }
   .yams-scroll {
-    overflow-x: auto;
-    margin-top: 0;
+    overflow: auto;
+    max-height: clamp(26rem, 76svh, 64rem);
+    scroll-padding-top: 5rem;
+    scroll-padding-left: clamp(5.5rem, 24cqi, 11rem);
+    border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
   }
   table {
-    border-collapse: collapse;
-    min-width: 100%;
-  }
-  caption {
-    text-align: left;
-    margin-bottom: var(--space-3);
+    border-collapse: separate;
+    border-spacing: 0;
+    width: 100%;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
   }
   th,
   td {
-    border: 1px solid var(--border);
-    padding: 0.4rem;
-    text-align: center;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+    padding: 2px var(--space-1);
   }
   th {
     font-size: 0.85rem;
+    line-height: 1.3;
   }
   th small {
     display: block;
-    font-weight: 400;
+    font-weight: 500;
+    margin-top: 0.125rem;
+    color: var(--muted-text);
+    font-size: 0.72rem;
   }
-  th[scope='row'] {
-    text-align: left;
-    min-width: 90px;
+  th[scope='col'] {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    min-width: clamp(3.75rem, 17cqi, 4.5rem);
+    max-width: 10rem;
+    padding-block: var(--space-2);
+    background: var(--soft);
+    overflow-wrap: anywhere;
   }
   th:first-child {
     position: sticky;
     left: 0;
     z-index: 1;
+    width: clamp(5.5rem, 24cqi, 11rem);
+    min-width: 5.5rem;
+    text-align: left;
+    overflow-wrap: anywhere;
+    padding-inline: var(--space-2);
+    border-right: 1px solid var(--border);
     background: var(--surface);
+  }
+  thead th:first-child {
+    z-index: 3;
+    background: var(--soft);
+  }
+  .active-column {
+    background: var(--selected);
+  }
+  th.active-column {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  th.active-column small {
+    color: inherit;
   }
   .cell {
-    min-width: 48px;
-    min-height: 48px;
-    border: 1px solid var(--input-border);
-    border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    width: 100%;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 9px;
+    color: var(--accent);
     background: var(--surface);
-    color: var(--text);
-    font-variant-numeric: tabular-nums;
+    box-shadow: inset 0 0 0 1px var(--border);
+    font-weight: 650;
+  }
+  .cell:disabled {
+    cursor: default;
+    color: var(--muted-text);
+    box-shadow: none;
+    opacity: 1;
+    background: transparent;
+  }
+  .cell:disabled :global(.icon) {
+    display: none;
   }
   .cell.filled {
+    color: var(--text);
+  }
+  .cell.filled:not(:disabled) {
     background: var(--selected);
+  }
+  .cell:focus-visible {
+    outline-offset: -3px;
+  }
+  .subtotal td,
+  .subtotal th {
+    padding-block: 0.3rem;
+    background: var(--soft);
+    color: var(--muted-text);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+  .grand-total td,
+  .grand-total th {
+    padding-block: var(--space-2);
+    border: 0;
+    background: var(--selected);
+    color: var(--accent);
+    font-size: 1rem;
   }
   .dice-inputs {
     display: grid;

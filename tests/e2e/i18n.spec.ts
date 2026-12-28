@@ -38,6 +38,7 @@ test('switches languages offline, preserves open forms across tabs and remembers
     ['/games/', 'What shall we play?'],
     ['/teams/', 'Team spirit'],
     ['/matches/', 'Your matches'],
+    ['/stats/', 'Match statistics'],
   ]) {
     await page.goto(route!);
     await expect(page.getByRole('heading', { name: title!, exact: true })).toBeVisible();

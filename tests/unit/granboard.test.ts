@@ -5,6 +5,7 @@ import {
   unlockDartsAudio,
   type DartsOutcome,
 } from '#lib/application/darts-audio';
+import { defaultFeedback, feedbackKey } from '#lib/application/darts-preferences';
 import { decodeHit, type BoardHit } from '#lib/application/granboard/protocol';
 
 test.each([
@@ -28,7 +29,7 @@ test('plays distinct patterns for every kind of impact, with bust and victory ta
   const notes: number[] = [];
   const ends: number[] = [];
   let duration = 0;
-  let usesBrass = false;
+  let customWave: PeriodicWave | undefined;
   const gain = {
     gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
     connect() {},
@@ -44,8 +45,8 @@ test('plays distinct patterns for every kind of impact, with bust and victory ta
         exponentialRampToValueAtTime: (value: number) => ends.push(value),
       },
       connect: () => gain,
-      setPeriodicWave() {
-        usesBrass = true;
+      setPeriodicWave(wave: PeriodicWave) {
+        customWave = wave;
       },
       start() {},
       stop(time: number) {
@@ -65,9 +66,9 @@ test('plays distinct patterns for every kind of impact, with bust and victory ta
     notes.length = 0;
     ends.length = 0;
     duration = 0;
-    usesBrass = false;
+    customWave = undefined;
     playDartsSound(hit, outcome);
-    return { notes: [...notes], ends: [...ends], duration, usesBrass };
+    return { notes: [...notes], ends: [...ends], duration, customWave };
   }
   vi.stubGlobal(
     'AudioContext',
@@ -75,8 +76,10 @@ test('plays distinct patterns for every kind of impact, with bust and victory ta
       return audio;
     }),
   );
+  let style = 'classic';
   vi.stubGlobal('localStorage', {
-    getItem: () => null,
+    getItem: (key: string) =>
+      key === feedbackKey ? JSON.stringify({ ...defaultFeedback, sound: style }) : null,
     setItem: () => {},
   });
   try {
@@ -95,8 +98,15 @@ test('plays distinct patterns for every kind of impact, with bust and victory ta
     });
     expect(new Set([...impacts, ...outcomes].map(({ notes }) => notes.join(','))).size).toBe(9);
     expect(outcomes[0]!.duration).toBeGreaterThan(0.6);
-    expect(impacts.every((sound) => !sound.usesBrass)).toBe(true);
-    expect(outcomes.map((sound) => sound.usesBrass)).toEqual([false, true, true]);
+    expect(impacts.every((sound) => !sound.customWave)).toBe(true);
+    expect(outcomes[0]!.customWave).toBeUndefined();
+    expect(outcomes[1]!.customWave).toBeDefined();
+    expect(outcomes[2]!.customWave).toBe(outcomes[1]!.customWave);
+    style = 'arcade';
+    const arcade = cue(normal[0]!, 'hit');
+    expect(arcade.customWave).toBeDefined();
+    expect(arcade.customWave).not.toBe(outcomes[1]!.customWave);
+    expect(cue(normal[2]!, 'close').notes).not.toEqual(cue(normal[2]!, 'inactive').notes);
     expect(outcomes[1]!.notes).toEqual(outcomes[1]!.ends);
     expect(outcomes[2]!.notes).toEqual(outcomes[2]!.ends);
     expect(outcomes[2]!.duration).toBeGreaterThan(outcomes[1]!.duration);

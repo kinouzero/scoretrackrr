@@ -41,6 +41,9 @@ export async function seedPlayers(
   await expect(
     page.getByRole('button', { name: /^(Ajouter un joueur|Add player)$/, exact: true }),
   ).toBeEnabled();
+  // The editor becomes available before Dexie finishes creating the schema.
+  // Wait for the first successful roster query before opening a native connection.
+  await expect(page.locator('main .empty-state, main .players-list')).toBeVisible();
   await page.evaluate(
     ({ records, teams, memberships }) =>
       new Promise<void>((resolve, reject) => {

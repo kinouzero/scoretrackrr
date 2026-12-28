@@ -3,10 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-check}
-version=$(node -p "require('./package.json').version")
-build_number=${MOBILE_BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-1}}
+build_number=${MOBILE_BUILD_NUMBER:-1}
 team=${APPLE_TEAM_ID:-}
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build_number" =~ ^[1-9][0-9]*$ ]] || exit 1
+if [[ ! "$build_number" =~ ^[1-9][0-9]*$ ]]; then
+  echo 'Set MOBILE_BUILD_NUMBER to a positive integer.' >&2
+  exit 1
+fi
+version=$(node -p "require('./package.json').version")
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 out="$PWD/build-ios/$mode"
 archive="$out/Scoretrackrr.xcarchive"
@@ -21,9 +25,16 @@ case "$mode" in
     fi
     signing+=("DEVELOPMENT_TEAM=$team" CODE_SIGN_STYLE=Automatic)
     provisioning+=(-allowProvisioningUpdates)
-    if [[ -n "${ASC_KEY_PATH:-}" ]]; then
-      test -r "$ASC_KEY_PATH"
-      provisioning+=(-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "${ASC_KEY_ID:?}" -authenticationKeyIssuerID "${ASC_ISSUER_ID:?}")
+    if [[ -n "${ASC_KEY_PATH:-}${ASC_KEY_ID:-}${ASC_ISSUER_ID:-}" ]]; then
+      if [[ ! -f "${ASC_KEY_PATH:-}" || ! -r "${ASC_KEY_PATH:-}" ]]; then
+        echo 'Set ASC_KEY_PATH to a readable App Store Connect key file.' >&2
+        exit 1
+      fi
+      provisioning+=(
+        -authenticationKeyPath "$ASC_KEY_PATH"
+        -authenticationKeyID "${ASC_KEY_ID:?}"
+        -authenticationKeyIssuerID "${ASC_ISSUER_ID:?}"
+      )
     fi
     signing+=("${provisioning[@]}")
     ;;
@@ -37,7 +48,8 @@ xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App \
   "${signing[@]}" archive
 app="$archive/Products/Applications/App.app"
 info="$app/Info.plist"
-test "$(plutil -extract CFBundleIdentifier raw "$info")" = "$(node -p "require('./capacitor.config.json').appId")"
+bundle_id=$(node -p "require('./capacitor.config.json').appId")
+test "$(plutil -extract CFBundleIdentifier raw "$info")" = "$bundle_id"
 test "$(plutil -extract CFBundleShortVersionString raw "$info")" = "$version"
 test "$(plutil -extract CFBundleVersion raw "$info")" = "$build_number"
 test "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$info")" = iPhoneOS
@@ -56,9 +68,26 @@ test -s "$app/Assets.car"
 test -x "$app/App"
 if [[ "$mode" != check ]]; then
   codesign --verify --deep --strict "$app"
-  entitlements=$(codesign -d --entitlements - "$app" 2>/dev/null)
-  grep -Fq 'iCloud.app.scoretrackrr.mobile' <<< "$entitlements"
-  grep -Fq 'CloudDocuments' <<< "$entitlements"
+  # codesign defaults to a diagnostic format. Parse XML to preserve literal dotted keys.
+  codesign -d --xml --entitlements - "$app" | plutil -convert json -o - -- - | node -e '
+    const { isDeepStrictEqual } = require("node:util");
+    const [team, bundle] = process.argv.slice(1);
+    const signed = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const container = ["iCloud." + bundle];
+    const expected = {
+      "application-identifier": team + "." + bundle,
+      "com.apple.developer.team-identifier": team,
+      "com.apple.developer.icloud-container-identifiers": container,
+      "com.apple.developer.ubiquity-container-identifiers": container,
+      "com.apple.developer.icloud-services": ["CloudDocuments"],
+    };
+    for (const [key, value] of Object.entries(expected)) {
+      if (!isDeepStrictEqual(signed[key], value)) {
+        console.error("Missing or unexpected signed entitlement: " + key);
+        process.exit(1);
+      }
+    }
+  ' "$team" "$bundle_id"
 fi
 printf 'Verified %s archive %s (%s) at %s\n' "$mode" "$version" "$build_number" "$archive"
 if [[ "$mode" == upload ]]; then
@@ -69,6 +98,7 @@ if [[ "$mode" == upload ]]; then
   plutil -insert destination -string upload "$options"
   plutil -insert signingStyle -string automatic "$options"
   plutil -insert manageAppVersionAndBuildNumber -bool NO "$options"
+  plutil -insert testFlightInternalTestingOnly -bool NO "$options"
   # The Apple rsync client used by Xcode needs its matching helper on PATH.
   PATH="/usr/bin:$PATH" xcodebuild -exportArchive -archivePath "$archive" -exportPath "$out/export" \
     -exportOptionsPlist "$options" "${provisioning[@]}"

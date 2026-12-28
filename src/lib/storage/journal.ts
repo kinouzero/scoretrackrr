@@ -391,6 +391,43 @@ export class MatchJournal {
     });
   }
 
+  // Read one bounded history page and its events in the same snapshot.
+  async finishedPage(filters: HistoryFilters, after?: HistoryCursor) {
+    const db = this.database;
+    return storageOperation(() =>
+      db.transaction('r', [db.matches, db.scoreEvents], async () => {
+        const page = await this.history({ ...filters, status: 'finished' }, after);
+        const ranges = page.items.map(
+          ({ id }) =>
+            [
+              [id, 0],
+              [id, Infinity],
+            ] as const,
+        );
+        const events = ranges.length
+          ? await db.scoreEvents
+              .where('[matchId+sequence]')
+              .inAnyRange(ranges)
+              .limit(ranges.length * MAX_JOURNAL_EVENTS + 1)
+              .toArray()
+          : [];
+        const grouped = new Map<string, ScoreEventRecord[]>();
+        for (const event of events) {
+          const list = grouped.get(event.matchId) ?? [];
+          list.push(event);
+          grouped.set(event.matchId, list);
+        }
+        return {
+          ...page,
+          items: page.items.map((match) => ({
+            match,
+            projection: replayJournal(match, grouped.get(match.id) ?? []).projection,
+          })),
+        };
+      }),
+    );
+  }
+
   async exportMatch(matchId: string) {
     const value = await this.inspect(matchId);
     return JSON.stringify(

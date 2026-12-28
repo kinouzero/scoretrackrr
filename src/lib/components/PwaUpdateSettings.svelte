@@ -28,7 +28,7 @@
 </script>
 
 <section class="panel settings-panel" aria-labelledby="pwa-update-title">
-  <h2 id="pwa-update-title">{messages.pwaUpdate.title}</h2>
+  <h2 id="pwa-update-title"><Icon name="replay" />{messages.pwaUpdate.title}</h2>
   <p>{messages.pwaUpdate.help}</p>
   {#if $pwaUpdates.supported}
     <div class="form-actions">

@@ -1,7 +1,10 @@
 <script lang="ts">
-  import { translate } from '#lib/i18n/catalog';
-  import { isScoreSheet } from '#lib/domain/games/score-sheets';
-  import TableMode from '#lib/components/TableMode.svelte';
+  import PageHeader from '#lib/components/PageHeader.svelte';
+  import SearchField from '#lib/components/SearchField.svelte';
+  import { participantName, matchParticipants } from '#lib/domain/participants';
+  import { journalEntryLabel } from '#lib/application/journal-labels';
+  import Pagination from '#lib/components/Pagination.svelte';
+  import WakeLock from '#lib/components/WakeLock.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import { onMount, tick, untrack, type Snippet } from 'svelte';
   import { SvelteDate } from 'svelte/reactivity';
@@ -15,7 +18,6 @@
   import { resolve } from '$app/paths';
   import { goto } from '$app/navigation';
   import type { MatchRecord } from '#lib/domain/records';
-  import type { AuditEntry } from '#lib/domain/journal';
   import type { MatchJournal, JournalSubmission } from '#lib/storage/journal';
   import type { LocalDatabase } from '#lib/storage/database';
   import { journalErrorMessage } from '#lib/application/journal-errors';
@@ -25,15 +27,24 @@
   import MatchOptions from '#lib/components/MatchOptions.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PetanqueSetup from '#lib/components/PetanqueSetup.svelte';
-  import TeamAvatar from '#lib/components/TeamAvatar.svelte';
-  import PlayerAvatar from '#lib/components/PlayerAvatar.svelte';
+  import MatchScores from '#lib/components/MatchScores.svelte';
+  import MatchActionLabel from '#lib/components/MatchActionLabel.svelte';
   import DeclarativeSetup from '#lib/components/DeclarativeSetup.svelte';
-  import { flip7Score } from '#lib/domain/games/flip7';
-  import { yamsScoreLabel } from '#lib/application/yams-labels';
-  import { petanqueEndLabel } from '#lib/application/petanque-labels';
   import { messages, getLocale } from '#lib/i18n/index';
   import { resumePausedMatch } from '#lib/application/resume-match';
   import { getMatchNavigation } from '#lib/application/match-navigation';
+
+  // Round entry and score sheets need room for multiple players at once.
+  function matchLayout(match: MatchRecord) {
+    const { gameId, definition } = match.rulesSnapshot;
+    if (gameId === 'darts') return 'board';
+    if (
+      ['yams', 'skull-king', '6-qui-prend'].includes(gameId) ||
+      (definition.engine === 'score-sheet' && gameId !== 'scrabble')
+    )
+      return 'sheet';
+    return 'turn';
+  }
 
   const navigation = getMatchNavigation();
 
@@ -47,6 +58,7 @@
   let error = $state('');
   let retry = $state(0);
   let pageIndex = $state(0);
+  const auditPageSize = 10;
   let auditPage = $state(0);
   let hasMore = $state(false);
   let historySearch = $state('');
@@ -96,9 +108,7 @@
   async function submitGameAction(input: JournalSubmission) {
     const result = await journal!.submit(input);
     if (result.projection.status === 'paused' || result.projection.status === 'cancelled') {
-      if (detail?.match.id === input.matchId) detail = await journal!.inspect(input.matchId);
-      await navigation.returnToList(input.matchId);
-      if (result.projection.status === 'cancelled') detail = undefined;
+      if (selected === input.matchId) await navigation.returnToList(input.matchId);
     }
     return result;
   }
@@ -197,11 +207,11 @@
   const creatingDeclarative = $derived(
     browser && page.url.searchParams.get('new') === 'declarative',
   );
+  const auditEnd = $derived(
+    Math.max(0, (detail?.journal.audit.length ?? 0) - auditPage * auditPageSize),
+  );
   const entries = $derived(
-    detail?.journal.audit
-      .slice()
-      .reverse()
-      .slice(auditPage * 20, auditPage * 20 + 20) ?? [],
+    detail?.journal.audit.slice(Math.max(0, auditEnd - auditPageSize), auditEnd).reverse() ?? [],
   );
   const number = $derived(new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 12 }));
   const date = $derived(
@@ -253,7 +263,7 @@
     error = '';
     rematchError = '';
     untrack(() => {
-      if (id && detail?.match.id !== id) detail = undefined;
+      if (detail?.match.id !== id) detail = undefined;
     });
     auditPage = 0;
     const subscription = watch(async () =>
@@ -262,6 +272,10 @@
         : { detail: undefined, ...(await adapter.history(filters, cursor)) },
     ).subscribe({
       next(result) {
+        if (!id && currentPage && !result.items.length) {
+          resetHistory();
+          return;
+        }
         matches = result.items;
         hasMore = result.hasMore;
         historyCursors[currentPage + 1] = result.nextCursor;
@@ -276,139 +290,11 @@
     return () => subscription.unsubscribe();
   });
 
-  function owner(id: string): string {
-    return (
-      detail?.match.teamsSnapshot.find((team) => team.id === id)?.name ??
-      detail?.match.playersSnapshot.find((player) => player.id === id)?.displayName ??
-      id
-    );
+  function owner(id: string) {
+    return detail ? participantName(detail.match, id) : id;
   }
   function sequence(id: string): number {
     return detail?.journal.audit.find((entry) => entry.event.id === id)?.event.sequence ?? 0;
-  }
-  function label(entry: AuditEntry): string {
-    const action = entry.action;
-    const sheet = detail?.match;
-    if (sheet && isScoreSheet(sheet.rulesSnapshot.gameId) && action.type === 'record') {
-      const { ownerIds } = sheet.settingsSnapshot.engineConfig as { ownerIds: string[] };
-      return translate(getLocale(), 'scoreSheet.history', {
-        round: action.values.round!,
-        scores: ownerIds
-          .map((id, i) => `${owner(id)} ${number.format(action.values[`p${i}`]!)}`)
-          .join(' · '),
-      });
-    }
-    const record = (command: Extract<typeof action, { type: 'record' }>) =>
-      detail?.match.rulesSnapshot.gameId === 'petanque'
-        ? petanqueEndLabel(detail.match, command)
-        : detail?.match.rulesSnapshot.gameId === 'times-up'
-          ? messages.timesUp.entry(
-              owner(command.ownerId),
-              command.values.kind!,
-              command.values.points,
-            )
-          : detail?.match.rulesSnapshot.gameId === '6-qui-prend'
-            ? command.values.nextRound
-              ? messages.sixNimmt.nextEntry(command.values.round! + 1)
-              : messages.sixNimmt.entry(
-                  owner(command.ownerId),
-                  command.values.round!,
-                  command.values.points!,
-                )
-            : detail?.match.rulesSnapshot.gameId === 'molkky'
-              ? messages.molkky.entry(owner(command.ownerId), command.values.points!)
-              : detail?.match.rulesSnapshot.gameId === 'flip-7'
-                ? command.values.nextRound === 1
-                  ? messages.skull.nextEntry(command.values.round!)
-                  : messages.flip.entry(
-                      owner(command.ownerId),
-                      command.values.round!,
-                      flip7Score({
-                        cards: command.values.cards!,
-                        modifiers: command.values.modifiers!,
-                        double: command.values.double!,
-                        bust: command.values.bust!,
-                      }),
-                    )
-                : detail?.match.rulesSnapshot.gameId === 'skull-king'
-                  ? command.values.nextRound === 1
-                    ? messages.skull.nextEntry(command.values.round!)
-                    : messages.skull.entry(
-                        owner(command.ownerId),
-                        command.values.round!,
-                        command.values.kind!,
-                        command.values.kind === 0 ? command.values.bid! : command.values.won!,
-                      )
-                  : detail?.match.rulesSnapshot.gameId === 'darts'
-                    ? Object.hasOwn(command.values, 'nextLeg')
-                      ? messages.dartsMatch.nextEntry(owner(command.ownerId))
-                      : Object.hasOwn(command.values, 'total')
-                        ? messages.darts.visitEntry(
-                            owner(command.ownerId),
-                            command.values.total!,
-                            command.values.checkout!,
-                          )
-                        : messages.darts.entry(
-                            owner(command.ownerId),
-                            command.values.sector!,
-                            command.values.multiplier!,
-                          )
-                    : detail?.match.rulesSnapshot.gameId === '5000-10000'
-                      ? messages.farkle.entry(
-                          owner(command.ownerId),
-                          command.values.kind!,
-                          Object.entries(command.values)
-                            .filter(([key]) => /^d[1-6]$/.test(key))
-                            .map(([, value]) => value)
-                            .join(' · '),
-                        )
-                      : detail?.match.rulesSnapshot.gameId === '421'
-                        ? command.values.d1 === undefined
-                          ? messages.four21.tiebreak(
-                              owner(
-                                (
-                                  detail.match.settingsSnapshot.engineConfig as {
-                                    ownerIds: string[];
-                                  }
-                                ).ownerIds[command.values.best!]!,
-                              ),
-                              owner(
-                                (
-                                  detail.match.settingsSnapshot.engineConfig as {
-                                    ownerIds: string[];
-                                  }
-                                ).ownerIds[command.values.worst!]!,
-                              ),
-                            )
-                          : messages.four21.entry(
-                              owner(command.ownerId),
-                              [command.values.d1, command.values.d2, command.values.d3].join(' · '),
-                              command.values.throws!,
-                            )
-                        : detail?.match.rulesSnapshot.gameId === 'yams'
-                          ? yamsScoreLabel(detail.match, command)
-                          : messages.matches.record(
-                              owner(command.ownerId),
-                              Object.values(command.values)
-                                .map((value) => number.format(value))
-                                .join(' · '),
-                            );
-    if (action.type === 'authority_transfer')
-      return messages.sharing.transferEntry(owner(action.playerId));
-    if (action.type === 'record') return record(action);
-    if (action.type === 'correct')
-      return messages.matches.correct(sequence(action.targetEventId), record(action.replacement));
-    if (action.type === 'undo') return messages.matches.undo(sequence(action.targetEventId));
-    return messages.matches[action.type];
-  }
-  function matchParticipants(match: MatchRecord) {
-    const grouped = new Set(match.teamsSnapshot.flatMap((team) => team.playerIds));
-    return [
-      ...match.teamsSnapshot.map((team) => team.name),
-      ...match.playersSnapshot
-        .filter((player) => !grouped.has(player.id))
-        .map((player) => player.displayName),
-    ].join(' · ');
   }
   function openMatch(id: string) {
     return goto(resolve(`/matches?match=${encodeURIComponent(id)}`));
@@ -424,16 +310,9 @@
   <p role="status">{messages.matches.loading}</p>
 {:else}
   {#if !selected}
-    <div class="page-heading collection-heading">
-      <div>
-        <p class="eyebrow">{messages.nav.matches}</p>
-        <h1>{messages.matches.title}</h1>
-        <p>{messages.matches.intro}</p>
-      </div>
-      {#if !selected}<a class="button" href={resolve('/games')}
-          ><Icon name="plus" />{messages.matches.create}</a
-        >{/if}
-    </div>
+    <PageHeader icon="matches" title={messages.matches.title} description={messages.matches.intro}>
+      <a class="button" href={resolve('/games')}><Icon name="plus" />{messages.matches.create}</a>
+    </PageHeader>
   {:else}
     <header class="match-page-heading">
       {#if !loading && (error || detail?.journal.projection.status !== 'in_progress')}
@@ -452,21 +331,19 @@
             >
           </div>
         </div>
-        <TableMode running={detail.journal.projection.status === 'in_progress'} />
+        {#if detail.journal.projection.status === 'in_progress'}<WakeLock />{/if}
       {/if}
     </header>
   {/if}
-  {#if !selected}<div class="panel collection-filters history-search-controls">
-      <div class="filter-field">
-        <label for="history-search">{messages.history.search}</label><input
-          id="history-search"
-          type="search"
-          bind:value={historySearch}
-          placeholder={messages.history.searchPlaceholder}
-          oninput={resetHistory}
-          maxlength="120"
-        />
-      </div>
+  {#if !selected}<div class="collection-filters history-search-controls">
+      <SearchField
+        id="history-search"
+        label={messages.history.search}
+        bind:value={historySearch}
+        placeholder={messages.history.searchPlaceholder}
+        oninput={resetHistory}
+        maxlength={120}
+      />
       <div class="filter-field">
         <label for="history-status">{messages.history.status}</label><select
           id="history-status"
@@ -505,14 +382,19 @@
           <article class="panel match-card" data-game={catalogGameId(match.rulesSnapshot)}>
             <span class="game-art"><GameIcon game={catalogGameId(match.rulesSnapshot)} /></span>
             <div class="match-card-body">
-              <h2>{historyGameName(match)}</h2>
+              <div class="match-card-title">
+                <h2>{historyGameName(match)}</h2>
+                <span class="badge match-status" data-status={match.status}
+                  >{messages.matches.statuses[match.status]}</span
+                >
+              </div>
               <p>{matchParticipants(match)}</p>
               <MatchOptions {match} compact />
               <div class="match-card-meta">
-                <span class="badge match-status" data-status={match.status}
-                  >{messages.matches.statuses[match.status]}</span
-                ><time datetime={match.updatedAt}
-                  >{date.format(new SvelteDate(match.updatedAt))}</time
+                <time datetime={match.updatedAt}
+                  ><Icon name="clock" size={15} />{date.format(
+                    new SvelteDate(match.updatedAt),
+                  )}</time
                 >
               </div>
             </div>
@@ -539,14 +421,18 @@
               {#if match.status !== 'finished' && match.status !== 'cancelled'}
                 <button
                   class="button secondary"
+                  aria-label={messages.players.cancel}
+                  title={messages.players.cancel}
                   onclick={(event) => confirmMatchAction('cancel', match, event.currentTarget)}
-                  ><Icon name="cancel" />{messages.players.cancel}</button
+                  ><Icon name="cancel" /></button
                 >
               {/if}
               <button
                 class="button secondary delete-player-action"
+                aria-label={messages.matches.delete}
+                title={messages.matches.delete}
                 onclick={(event) => confirmMatchAction('delete', match, event.currentTarget)}
-                ><Icon name="trash" />{messages.matches.delete}</button
+                ><Icon name="trash" /></button
               >
             </div>
           </article>
@@ -594,19 +480,7 @@
     </div>
   </dialog>
   {#if !selected && !loading && !error}
-    {#if pageIndex > 0 || hasMore}<div
-        class="profile-pagination"
-        role="group"
-        aria-label={messages.players.pagination}
-      >
-        <button class="button secondary" disabled={pageIndex === 0} onclick={() => pageIndex--}
-          ><Icon name="arrow-left" />{messages.players.previous}</button
-        >
-        <span>{messages.players.page(pageIndex + 1)}</span>
-        <button class="button secondary" disabled={!hasMore} onclick={() => pageIndex++}
-          ><Icon name="arrow-right" />{messages.players.next}</button
-        >
-      </div>{/if}
+    <Pagination bind:pageIndex {hasMore} label={messages.matches.title} />
   {/if}
   {#if creating && database}<PetanqueSetup
       {database}
@@ -627,14 +501,20 @@
     />{/if}
 {/if}
 
-{#if !error && detail}
+{#if !error && detail && detail.match.id === selected}
   {@const currentDetail = detail}
-  <div hidden={!selected}>
-    <div class="match-detail">
+  {#key currentDetail.match.id}
+    <div
+      class="match-detail"
+      data-layout={matchLayout(currentDetail.match)}
+      class:ended={currentDetail.journal.projection.status === 'finished' ||
+        currentDetail.journal.projection.status === 'cancelled'}
+    >
       {#snippet matchHeader(
         actions?: Snippet,
         scoreboard?: Snippet,
         sideDetail?: Snippet<[string]>,
+        activeId?: string | null,
       )}
         <div class="match-header">
           <MatchOptions match={currentDetail.match} />
@@ -654,14 +534,19 @@
                 class="button secondary"
                 href={resolve(
                   `/matches?new=declarative&version=${encodeURIComponent(currentDetail.match.gameVersionId)}`,
-                )}><Icon name="replay" />{messages.history.replayRules}</a
+                )}><MatchActionLabel icon="replay" label={messages.history.replayRules} /></a
               >{/if}
             {@render actions?.()}
             {#if rematchError}<p class="error" role="alert">{rematchError}</p>{/if}
           </div>
           {#if scoreboard}
-            {@render scoreboard()}
-          {:else}<section class="journal-summary" aria-label={messages.matches.scores}>
+            <div class="live-board">{@render scoreboard()}</div>
+          {:else}<MatchScores
+              match={currentDetail.match}
+              projection={currentDetail.journal.projection}
+              {activeId}
+              {sideDetail}
+            >
               {#if currentDetail.authorityLock?.state === 'prepared'}<p role="status">
                   {messages.sharing.authorityPrepared}
                 </p>
@@ -670,28 +555,7 @@
                 >
                   {messages.sharing.authorityTransferred}
                 </p>{/if}
-              <ul class="journal-scores" aria-label={messages.matches.scores}>
-                {#each Object.entries(currentDetail.journal.projection.totals) as [id, total] (id)}
-                  {@const team = currentDetail.match.teamsSnapshot.find((team) => team.id === id)}
-                  {@const player = currentDetail.match.playersSnapshot.find(
-                    (player) => player.id === id,
-                  )}
-                  <li>
-                    <span class="score-owner"
-                      >{#if team}<TeamAvatar {team} />{:else if player}<PlayerAvatar
-                          profile={player}
-                        />{/if}{owner(id)}</span
-                    ><strong>{number.format(total)}</strong>
-                    {@render sideDetail?.(id)}
-                  </li>
-                {/each}
-              </ul>
-              <p role="status">
-                {#if currentDetail.journal.projection.winnerIds?.length}{messages.matches.winner(
-                    currentDetail.journal.projection.winnerIds.map(owner).join(', '),
-                  )}{/if}
-              </p>
-            </section>{/if}
+            </MatchScores>{/if}
         </div>
       {/snippet}
       {#if detail.authorityLock?.state !== 'prepared' && (!detail.journal.authority.deviceId || detail.journal.authority.deviceId === currentDeviceId) && journal && database}<GameControls
@@ -705,30 +569,24 @@
       <section class="journal-history" aria-labelledby="journal-title">
         <h2 id="journal-title">{messages.matches.journal}</h2>
         {#if detail.journal.audit.length === 0}<p>{messages.matches.noActions}</p>{/if}
-        <JournalTimeline {entries} {label} {owner} {sequence} {date} />
-        {#if detail.journal.audit.length > 20}<div
-            class="profile-pagination"
-            role="group"
-            aria-label={messages.players.pagination}
-          >
-            <button class="button secondary" disabled={auditPage === 0} onclick={() => auditPage--}
-              ><Icon name="arrow-left" />{messages.players.previous}</button
-            >
-            <span>{messages.players.page(auditPage + 1)}</span>
-            <button
-              class="button secondary"
-              disabled={(auditPage + 1) * 20 >= detail.journal.audit.length}
-              onclick={() => auditPage++}><Icon name="arrow-right" />{messages.players.next}</button
-            >
-          </div>{/if}
+        <JournalTimeline
+          {entries}
+          label={(entry) => journalEntryLabel(currentDetail.match, entry, sequence, number)}
+          {owner}
+          {sequence}
+          {date}
+        />
+        <Pagination
+          bind:pageIndex={auditPage}
+          hasMore={auditEnd > auditPageSize}
+          label={messages.matches.journal}
+        />
       </section>
-      {#key currentDetail.match.id}
-        <section class="game-rules" aria-label={messages.four21.ruleSummary}>
-          <GameRules match={currentDetail.match} />
-        </section>
-      {/key}
+      <section class="game-rules" aria-label={messages.four21.ruleSummary}>
+        <GameRules match={currentDetail.match} />
+      </section>
     </div>
-  </div>
+  {/key}
 {/if}
 
 <style>
@@ -764,10 +622,16 @@
   .match-identity h1 {
     font-size: clamp(1.35rem, 3.4cqi, 2.25rem);
   }
-  .match-header {
+  .match-header,
+  .live-board,
+  .match-detail {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
     min-width: 0;
+  }
+  .match-detail {
+    gap: var(--section-gap);
   }
   .match-toolbar {
     display: flex;
@@ -775,156 +639,28 @@
     flex-wrap: wrap;
     gap: var(--space-2);
   }
-  .match-toolbar > :global(.button.secondary) {
-    color: var(--text);
-  }
-  .match-toolbar > :global(.button.secondary .icon) {
-    color: var(--accent);
-  }
-  .match-toolbar > :global(.button),
-  .match-toolbar :global(.granboard > summary) {
+  .match-toolbar > :global(.button) {
     padding-inline: clamp(0.5rem, 1.3cqi, 1rem);
   }
-  .match-detail {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--section-gap);
+  .match-toolbar > :global(.button.secondary) {
+    color: var(--action-color, var(--text));
   }
-  @container content (width < 44rem) {
-    .match-page-heading {
-      grid-template-columns: minmax(0, 1fr);
-      gap: var(--space-2);
-      margin-bottom: var(--space-2);
-    }
-    .match-header {
-      gap: 0.625rem;
-    }
+  .match-toolbar > :global(.button.secondary .icon) {
+    color: var(--action-color, var(--accent));
   }
-  @container content (width < 62rem) {
-    .match-toolbar > :global(.button),
-    .match-toolbar > :global(.granboard) {
-      flex: 1 1 8.5rem;
-    }
-    .match-toolbar > :global(.button),
-    .match-toolbar :global(.granboard > summary) {
-      padding: 0.4rem;
-      font-size: 0.81rem;
-      line-height: 1.25;
-      gap: 0.375rem;
-    }
-    .match-toolbar :global(.granboard > summary) {
-      width: 100%;
-      justify-content: center;
-    }
-    .match-toolbar :global(.granboard:not([open]) > summary) {
-      height: 100%;
-    }
-    .match-toolbar > :global(.granboard[open]),
-    .match-toolbar > p {
-      flex-basis: 100%;
-    }
-  }
-  @container content (36rem <= width < 45rem) {
-    .match-toolbar:has(> :global(.granboard:not([open]))) > :global(.button) {
-      flex-basis: 6.25rem;
-      flex-direction: column;
-      text-wrap: balance;
-    }
-  }
-  @media (max-height: 28rem) {
-    @container content (width >= 32rem) {
-      .match-page-heading {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 54%);
-        margin-bottom: 0.375rem;
-      }
-      .match-header {
-        gap: 0.375rem;
-      }
-    }
-    @container content (32rem <= width < 45rem) {
-      .match-toolbar > :global(.granboard:not([open])) {
-        flex: 0 0 8rem;
-      }
-      .match-toolbar:has(> :global(.granboard:not([open]))) > :global(.button) {
-        flex: 1 1 0;
-        flex-direction: column;
-        text-wrap: balance;
-        padding-inline: 0.125rem;
-      }
-    }
-    @container content (41rem <= width < 45rem) {
-      .match-toolbar:has(> :global(.granboard:not([open]))) > :global(.button) {
-        flex-direction: row;
-      }
-    }
-  }
-  .journal-summary {
-    display: grid;
-    gap: var(--space-4);
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .journal-scores {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(8rem, 15%)), 1fr));
-    gap: var(--space-3);
-    width: 100%;
-  }
-  .journal-scores li {
-    display: grid;
-    align-content: start;
-    justify-items: start;
-    gap: var(--space-2);
-    padding: clamp(0.625rem, 1.5cqi, 1rem);
-    border-radius: 14px;
-    background: var(--surface);
-    box-shadow: var(--shadow);
-    min-width: 0;
-  }
-  .journal-scores strong {
-    color: var(--accent);
-    font-size: clamp(1.85rem, 4cqi, 2.5rem);
-    line-height: 1.1;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-  }
-  .score-owner {
-    max-width: 100%;
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    font-size: 0.875rem;
-  }
-  .score-owner :global(.player-avatar),
-  .score-owner :global(.team-avatar) {
-    width: 36px;
-    height: 36px;
-    flex-basis: 36px;
-    border-radius: 12px;
-    font-size: 1.1rem;
+  .match-toolbar > p {
+    flex-basis: 100%;
   }
   .match-detail :global(.game-play-area) {
-    display: grid;
     align-content: start;
-    gap: var(--space-4);
-  }
-  .match-detail :global(.game-play-area form) {
-    display: grid;
-    align-content: start;
-    gap: var(--space-4);
     min-width: 0;
-    margin: 0;
+  }
+  .match-detail.ended :global(.game-play-area > h2:first-child),
+  .match-detail.ended :global(.game-play-area:has(> h2:only-child)) {
+    display: none;
   }
   .match-detail :global(.game-play-area .end-picker) {
     margin: 0;
-  }
-  .match-detail :global(.game-play-area .editor-fields) {
-    gap: var(--space-4);
   }
   .match-detail :global(.game-play-area > ul),
   .match-detail :global(.game-play-area > ol) {
@@ -942,46 +678,69 @@
     display: grid;
     gap: var(--space-3);
     margin: 0;
-    padding-block-start: var(--space-4);
+    padding-block-start: var(--space-3);
+  }
+  @container content (width < 64rem) {
+    .match-toolbar > :global(.button) {
+      flex: 1 1 auto;
+      font-size: 0.875rem;
+      padding: 0.375rem 0.625rem;
+      line-height: 1.2;
+      gap: var(--space-1);
+    }
   }
   @container content (width < 44rem) {
-    .journal-scores {
+    .match-page-heading {
       gap: var(--space-2);
+      margin-bottom: var(--space-2);
     }
-    .score-owner :global(.player-avatar),
-    .score-owner :global(.team-avatar) {
-      flex-basis: 28px;
-      width: 28px;
-      height: 28px;
-      border-radius: 9px;
-      font-size: 0.875rem;
-    }
-    .match-detail :global(.game-play-area),
-    .match-detail :global(.game-play-area form) {
+    .match-detail {
       gap: var(--space-3);
     }
+    .match-header {
+      gap: var(--space-2);
+    }
+    .match-toolbar {
+      gap: 0.375rem;
+    }
   }
-  /* Leave the dedicated darts board and enlarged table view at full width. */
-  @container content (width >= 56rem) {
-    :global(html:not([data-table-mode='true']))
-      .match-detail:has(.journal-summary):has(> :global(.game-play-area)) {
-      --play-column: 2;
-      grid-template-columns: minmax(17rem, 30%) minmax(0, 1fr);
+  @container content (width < 32rem) {
+    .match-toolbar > :global(.button.secondary) {
+      flex: 1 1 0;
+      min-width: min-content;
+      flex-direction: column;
+      justify-content: center;
+      padding: 0.375rem 0.125rem;
+      gap: 0.22rem;
+      font-size: clamp(0.69rem, 3.3cqi, 0.78rem);
+      line-height: 1.1;
+      border-radius: 12px;
+      white-space: nowrap;
+    }
+  }
+  @container content (width >= 55rem) {
+    .match-detail[data-layout='turn']:not(.ended):has(> :global(.game-play-area)),
+    .match-detail:has(> :global(.darts-entry)) {
+      grid-template-columns: var(--play-columns, minmax(16rem, 30%) minmax(0, 1fr));
       align-items: start;
       row-gap: var(--space-4);
+      & .match-header {
+        display: contents;
+      }
+      & .match-header > :global(*),
+      & > :global(*) {
+        grid-column: 1 / -1;
+      }
+      & .match-header > :global(.journal-summary),
+      & .live-board {
+        grid-column: 1;
+      }
+      & > :global(.game-play-area) {
+        grid-column: 2;
+      }
     }
-    .match-header {
-      display: contents;
-    }
-    .match-header > :global(*),
-    .match-detail > :global(*) {
-      grid-column: 1/-1;
-    }
-    .match-header > .journal-summary {
-      grid-column: 1;
-    }
-    .match-detail > :global(.game-play-area) {
-      grid-column: var(--play-column, 1/-1);
+    .match-detail[data-layout='board'] {
+      --play-columns: minmax(0, 1.7fr) minmax(19rem, 1fr);
     }
   }
 </style>

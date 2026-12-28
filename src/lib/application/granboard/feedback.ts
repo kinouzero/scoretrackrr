@@ -1,4 +1,5 @@
-import type { DartsOutcome } from '../darts-audio';
+import type { DartsAward, DartsOutcome } from '#lib/domain/games/darts-feedback';
+import { feedbackSettings } from '../darts-preferences';
 import { cricketTargetStatus, cricketTargets, type CricketState } from '#lib/domain/games/cricket';
 import type { BoardHit } from './protocol';
 
@@ -11,7 +12,16 @@ const colorWheel = [red, 2, yellow, green, 5, violet] as const;
 // Wire slots are indexed by sector number. Physical neighbors follow the dartboard face.
 const clockwise = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 export type LightPattern = Uint8Array<ArrayBuffer>;
-export type LightOutcome = DartsOutcome | 'inactive';
+export type LightOutcome = DartsOutcome | DartsAward;
+export const frameInterval = 145;
+export function awardDuration(award: DartsAward) {
+  return (award === 'lowTon' ? 32 : 38) * frameInterval;
+}
+
+function palette() {
+  const color = feedbackSettings().color;
+  return { primary: { green, violet, yellow }[color], guide: color === 'yellow' ? green : yellow };
+}
 
 function ring(color: number): LightPattern {
   return new Uint8Array(20).fill(color);
@@ -23,12 +33,12 @@ function spot(sector: number, color: number): LightPattern {
   return frame;
 }
 
-function cluster(sector: number): LightPattern[] {
+function cluster(sector: number, primary: number, guide: number): LightPattern[] {
   const index = clockwise.indexOf(sector);
   const neighbors = [clockwise.at(index - 1)!, sector, clockwise[(index + 1) % 20]!];
   return [0, 1, 2].map((step) => {
     const frame = ring(off);
-    const colors = [green, yellow, red];
+    const colors = [primary, guide, red];
     neighbors.forEach((number, i) => {
       frame[number - 1] = colors[(step + i) % colors.length]!;
     });
@@ -38,24 +48,60 @@ function cluster(sector: number): LightPattern[] {
 
 function doubleBull(): LightPattern {
   // The native bull fade accepts RGB, including blue beyond the static palette.
-  return Uint8Array.of(0x1f, 0, 220, 0, 0, 60, 255, 0, 220, 0, 2, 0, 20, 2, 0, 1);
+  const rgb = { green: [0, 220, 0], yellow: [225, 185, 0], violet: [160, 0, 220] }[
+    feedbackSettings().color
+  ];
+  return Uint8Array.of(0x1f, ...rgb, 0, 60, 255, ...rgb, 2, 0, 20, 2, 0, 1);
 }
 
-export const readyLight = () => ring(green);
-export const checkoutLight = (sector: number) =>
-  sector === 25 ? ring(yellow) : spot(sector, yellow);
+export const readyLight = () => ring(palette().primary);
+export function checkoutLight(sector: number) {
+  const { guide } = palette();
+  return sector === 25 ? ring(guide) : spot(sector, guide);
+}
 
 export function cricketLight(marks: CricketState['marks'], ownerId: string, points: boolean) {
   const frame = ring(off);
+  const { primary, guide } = palette();
   let bull = off;
   cricketTargets.forEach((sector, index) => {
     const status = cricketTargetStatus(marks, ownerId, index, points);
-    const color = status === 'close' ? green : status === 'score' ? yellow : off;
+    const color = status === 'close' ? primary : status === 'score' ? guide : off;
     if (sector === 25) bull = color;
     else frame[sector - 1] = color;
   });
   if (bull !== off && !frame.some(Boolean)) return ring(bull);
   return frame;
+}
+
+// The relay and both Bluetooth transports accept the same 20 indexed colors.
+// Sweep two mirrored arcs between 3 and 20, reversing at each half-cycle.
+function awardLights(award: DartsAward): LightPattern[] {
+  const { primary, guide } = palette();
+  const colors = {
+    lowTon: [primary, 5],
+    highTon: [red, 2, yellow],
+    ton80: [yellow, 2, red, violet, 5, green],
+    hatTrick: colorWheel,
+    threeInABed: [guide, primary, violet],
+    threeInTheBlack: [violet, 5, primary, guide],
+    whiteHorse: [5, primary, guide],
+  }[award];
+  const count = awardDuration(award) / frameInterval;
+  const frames = Array.from({ length: count }, (_, i) => {
+    const phase = (i * 4) / count;
+    const pass = Math.floor(phase);
+    const head = Math.floor((phase - pass) * 16);
+    const frame = ring(off);
+    clockwise.forEach((sector, index) => {
+      const distance = Math.abs(index - 10);
+      const age = head - (pass % 2 ? 10 - distance : distance);
+      if (age >= 0 && age < 7)
+        frame[sector - 1] = colors[(pass + Math.floor((age * colors.length) / 7)) % colors.length]!;
+    });
+    return frame;
+  });
+  return [...frames, ring(off)];
 }
 
 export function impactLights(hit: BoardHit, outcome: LightOutcome): LightPattern[] {
@@ -72,8 +118,29 @@ export function impactLights(hit: BoardHit, outcome: LightOutcome): LightPattern
     ];
   }
   if (outcome === 'bust') return [ring(violet)];
+  if (outcome !== 'hit' && outcome !== 'inactive' && outcome !== 'close')
+    return awardLights(outcome);
   if (hit.sector === 0) return [ring(red)];
   if (outcome === 'inactive') return [hit.sector === 25 ? ring(red) : spot(hit.sector, red)];
-  if (hit.sector === 25) return [hit.multiplier === 2 ? doubleBull() : ring(green)];
-  return hit.multiplier > 1 ? cluster(hit.sector) : [spot(hit.sector, green)];
+  const { primary, guide } = palette();
+  if (outcome === 'close') {
+    const mark = (color: number) => (hit.sector === 25 ? ring(color) : spot(hit.sector, color));
+    return [mark(primary), mark(guide), mark(primary)];
+  }
+  if (hit.sector === 25) {
+    if (hit.multiplier === 2) return [doubleBull()];
+    return [
+      ring(primary),
+      ...[0, 1, 2].map((step) => {
+        const frame = ring(primary);
+        clockwise.forEach((sector, index) => {
+          if (index % 5 === step) frame[sector - 1] = guide;
+        });
+        return frame;
+      }),
+      ring(primary),
+      ring(off),
+    ];
+  }
+  return hit.multiplier > 1 ? cluster(hit.sector, primary, guide) : [spot(hit.sector, primary)];
 }

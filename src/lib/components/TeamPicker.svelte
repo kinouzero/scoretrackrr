@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from '#lib/components/Icon.svelte';
+  import Pagination from '#lib/components/Pagination.svelte';
   import { liveQuery } from 'dexie';
   import type { TeamRepository, TeamRoster } from '#lib/storage/teams';
   import { messages } from '#lib/i18n/index';
@@ -36,6 +36,10 @@
     error = '';
     const subscription = liveQuery(() => repository.listTeams(options)).subscribe({
       next(result) {
+        if (options.page && !result.items.length) {
+          pageIndex = 0;
+          return;
+        }
         loading = false;
         items = result.items;
         hasMore = result.hasMore;
@@ -90,19 +94,7 @@
       {/each}
     </div>
   {/if}
-  {#if pageIndex || hasMore}<div class="profile-pagination">
-      <button
-        type="button"
-        class="button secondary"
-        disabled={pageIndex === 0}
-        onclick={() => pageIndex--}><Icon name="arrow-left" />{messages.players.previous}</button
-      ><span>{messages.players.page(pageIndex + 1)}</span><button
-        type="button"
-        class="button secondary"
-        disabled={!hasMore}
-        onclick={() => pageIndex++}><Icon name="arrow-right" />{messages.players.next}</button
-      >
-    </div>{/if}
+  <Pagination bind:pageIndex {loading} {hasMore} label={messages.teams.title} />
   <ParticipantOrder items={selected} onchange={update} />
 </fieldset>
 

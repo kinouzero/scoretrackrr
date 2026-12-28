@@ -1,10 +1,27 @@
 import type { EngineState } from '../../src/lib/domain/engine/types';
 import { describe, expect, it } from 'vitest';
-import { x01Checkouts, type CheckoutDart } from '../../src/lib/domain/games/checkouts';
+import {
+  x01CheckoutPage,
+  x01Checkouts,
+  type CheckoutDart,
+} from '../../src/lib/domain/games/checkouts';
 import { createX01Game, dartScore, x01Version } from '../../src/lib/domain/games/darts';
 const compact = (route: readonly CheckoutDart[]) =>
   route.map((d) => `${d.sector}x${d.multiplier}`).join(',');
 describe('offline X01 checkout suggestions', () => {
+  it.each([true, false])(
+    'pages across all lengths, including the last partial page (double out %s)',
+    (doubleOut) => {
+      const all = x01Checkouts(40, 3, doubleOut);
+      for (const offset of [0, 1, 6, 42, all.length - 2, all.length]) {
+        const page = x01CheckoutPage(40, 3, doubleOut, offset, 6);
+        expect(page.total).toBe(all.length);
+        expect(page.routes).toEqual(all.slice(offset, offset + 6));
+      }
+      expect(() => x01CheckoutPage(40, 3, doubleOut, -1, 6)).toThrow('invalid_config');
+      expect(() => x01CheckoutPage(40, 3, doubleOut, 0, 0)).toThrow('invalid_config');
+    },
+  );
   it('finds the maximum three-dart double finish and excludes bogey scores', () => {
     expect(x01Checkouts(170, 3, true).map(compact)).toEqual(['20x3,20x3,25x2']);
     for (const score of [159, 162, 163, 165, 166, 168, 169, 171])

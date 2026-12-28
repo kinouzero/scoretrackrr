@@ -524,9 +524,6 @@
   "granboard.connected": {
     "defaultMessage": "Cible connectée"
   },
-  "granboard.ready": {
-    "defaultMessage": "Activer la cible pour ce tour"
-  },
   "granboard.visitComplete": {
     "defaultMessage": "Volée terminée · {name}"
   },
@@ -555,7 +552,7 @@
     "defaultMessage": "L’application et le relais utilisent des versions incompatibles. Mets à jour les deux images, puis réessaie."
   },
   "granboard.help": {
-    "defaultMessage": "Avant de lancer, appuie sur le bouton de la cible ou active la saisie à l’écran. Appuie sur le bouton de la cible pour passer au joueur suivant. Les fléchettes restantes comptent comme des ratés."
+    "defaultMessage": "La cible enregistre automatiquement les impacts. Appuie sur son bouton pour passer au joueur suivant. Les fléchettes restantes comptent comme des ratés. Déconnecte la cible pour saisir les scores à la main."
   },
   "granboard.failed": {
     "defaultMessage": "Connexion impossible. Vérifie que la cible est allumée et disponible. Pour le relais, reste sur le réseau Wi-Fi local."
@@ -697,6 +694,12 @@
   },
   "darts.shortMultipliers.2": {
     "defaultMessage": "T"
+  },
+  "darts.shortInnerBull": {
+    "defaultMessage": "DB"
+  },
+  "darts.shortOuterBull": {
+    "defaultMessage": "SB"
   },
   "darts.innerBull": {
     "defaultMessage": "Bull (50)"
@@ -1028,6 +1031,123 @@
   "nav.teams": {
     "defaultMessage": "Équipes"
   },
+  "nav.stats": {
+    "defaultMessage": "Stats"
+  },
+  "stats.roster": {
+    "defaultMessage": "Joueurs et équipes"
+  },
+  "stats.title": {
+    "defaultMessage": "Statistiques des parties"
+  },
+  "stats.intro": {
+    "defaultMessage": "Seules les parties terminées comptent. Choisissez un joueur ou une équipe pour voir son bilan."
+  },
+  "stats.empty": {
+    "defaultMessage": "Pas encore de résultats"
+  },
+  "stats.emptyHint": {
+    "defaultMessage": "Terminez une partie pour découvrir le classement et les confrontations."
+  },
+  "stats.noTeams": {
+    "defaultMessage": "Aucune partie en équipe terminée"
+  },
+  "stats.noTeamsHint": {
+    "defaultMessage": "Le bilan des équipes apparaîtra ici après leur première partie."
+  },
+  "stats.scope": {
+    "defaultMessage": "Classement par"
+  },
+  "stats.game": {
+    "defaultMessage": "Jeu"
+  },
+  "stats.player": {
+    "defaultMessage": "Joueur"
+  },
+  "stats.team": {
+    "defaultMessage": "Équipe"
+  },
+  "stats.allGames": {
+    "defaultMessage": "Tous les jeux"
+  },
+  "stats.allPlayers": {
+    "defaultMessage": "Tous"
+  },
+  "stats.allTeams": {
+    "defaultMessage": "Toutes"
+  },
+  "stats.played": {
+    "defaultMessage": "Parties"
+  },
+  "stats.wins": {
+    "defaultMessage": "Victoires"
+  },
+  "stats.losses": {
+    "defaultMessage": "Défaites"
+  },
+  "stats.draws": {
+    "defaultMessage": "Égalités"
+  },
+  "stats.rate": {
+    "defaultMessage": "Taux de victoire"
+  },
+  "stats.ranking": {
+    "defaultMessage": "Classement"
+  },
+  "stats.duels": {
+    "defaultMessage": "Face-à-face"
+  },
+  "stats.opponent": {
+    "defaultMessage": "Adversaire"
+  },
+  "stats.duelHint": {
+    "defaultMessage": "Seuls les duels individuels comptent ici."
+  },
+  "stats.teamHint": {
+    "defaultMessage": "Seuls les matchs entre deux équipes comptent ici."
+  },
+  "stats.noDuels": {
+    "defaultMessage": "Aucun duel pour cette sélection."
+  },
+  "stats.rule": {
+    "defaultMessage": "Une première place partagée compte comme une égalité. Les autres participants ont une défaite."
+  },
+  "stats.membership": {
+    "defaultMessage": "Le bilan de chaque joueur inclut ses parties en équipe."
+  },
+  "stats.form": {
+    "defaultMessage": "Derniers résultats"
+  },
+  "stats.months": {
+    "defaultMessage": "Six derniers mois"
+  },
+  "stats.winsByGame": {
+    "defaultMessage": "Victoires par jeu"
+  },
+  "stats.games": {
+    "defaultMessage": "Parties par jeu"
+  },
+  "stats.details": {
+    "defaultMessage": "Voir le bilan"
+  },
+  "stats.back": {
+    "defaultMessage": "Classement"
+  },
+  "stats.shortWins": {
+    "defaultMessage": "V"
+  },
+  "stats.shortLosses": {
+    "defaultMessage": "D"
+  },
+  "stats.shortDraws": {
+    "defaultMessage": "É"
+  },
+  "stats.more": {
+    "defaultMessage": "Afficher plus"
+  },
+  "stats.retry": {
+    "defaultMessage": "Réessayer"
+  },
   "nav.matches": {
     "defaultMessage": "Parties"
   },
@@ -1095,7 +1215,7 @@
     "defaultMessage": "Trouvez un jeu et préparez votre prochaine partie."
   },
   "games.searchHint": {
-    "defaultMessage": "Yams, pétanque, fléchettes…"
+    "defaultMessage": "Yams, pétanque…"
   },
   "games.toolsEyebrow": {
     "defaultMessage": "Depuis un fichier"
@@ -1395,7 +1515,7 @@
     "defaultMessage": "Rechercher un joueur"
   },
   "players.searchHint": {
-    "defaultMessage": "Saisissez le début du pseudonyme."
+    "defaultMessage": "Début du pseudo"
   },
   "players.noResults": {
     "defaultMessage": "Aucun profil ne correspond à cette recherche."
@@ -1802,8 +1922,62 @@
   "petanque.scope": {
     "defaultMessage": "Saisie sur cet appareil. Les mesures, sanctions et litiges restent à décider entre joueurs."
   },
+  "settings.soundStyle": {
+    "defaultMessage": "Style sonore"
+  },
+  "settings.arcade": {
+    "defaultMessage": "Arcade"
+  },
+  "settings.classic": {
+    "defaultMessage": "Classique"
+  },
+  "settings.previewTriple": {
+    "defaultMessage": "Écouter un triple"
+  },
+  "settings.boardColor": {
+    "defaultMessage": "GranBoard · Impacts et guidage"
+  },
+  "settings.green": {
+    "defaultMessage": "Vert / jaune"
+  },
+  "settings.yellow": {
+    "defaultMessage": "Jaune / vert"
+  },
+  "settings.violet": {
+    "defaultMessage": "Violet / jaune"
+  },
+  "settings.changeSound": {
+    "defaultMessage": "Son au changement de joueur"
+  },
+  "settings.celebrations": {
+    "defaultMessage": "Célébrer les exploits"
+  },
+  "settings.celebrationHint": {
+    "defaultMessage": "Affiche un badge et lance un effet lumineux et sonore pour les volées spéciales."
+  },
+  "dartsAwards.lowTon": {
+    "defaultMessage": "Low Ton"
+  },
+  "dartsAwards.highTon": {
+    "defaultMessage": "High Ton"
+  },
+  "dartsAwards.ton80": {
+    "defaultMessage": "180"
+  },
+  "dartsAwards.hatTrick": {
+    "defaultMessage": "Hat Trick"
+  },
+  "dartsAwards.threeInABed": {
+    "defaultMessage": "Three in a Bed"
+  },
+  "dartsAwards.threeInTheBlack": {
+    "defaultMessage": "Three in the Black"
+  },
+  "dartsAwards.whiteHorse": {
+    "defaultMessage": "White Horse"
+  },
   "settings.soundTitle": {
-    "defaultMessage": "Son"
+    "defaultMessage": "Fléchettes"
   },
   "settings.dartsSound": {
     "defaultMessage": "Sons des fléchettes"
@@ -3705,15 +3879,6 @@
   "play.winningInput": {
     "defaultMessage": "Cette saisie termine la partie."
   },
-  "play.display": {
-    "defaultMessage": "Affichage de la partie"
-  },
-  "play.tableMode": {
-    "defaultMessage": "Mode table"
-  },
-  "play.normalView": {
-    "defaultMessage": "Vue normale"
-  },
   "play.keepAwake": {
     "defaultMessage": "Garder l’écran allumé"
   },
@@ -3729,6 +3894,24 @@
   "play.wakeReleased": {
     "defaultMessage": "Maintien de l’écran interrompu par le système."
   },
+  "play.actions.replay": {
+    "defaultMessage": "Rejouer"
+  },
+  "play.actions.undo": {
+    "defaultMessage": "Défaire"
+  },
+  "play.actions.edit": {
+    "defaultMessage": "Corriger"
+  },
+  "play.actions.pause": {
+    "defaultMessage": "Pause"
+  },
+  "play.actions.cancel": {
+    "defaultMessage": "Arrêter"
+  },
+  "play.actions.flag": {
+    "defaultMessage": "Terminer"
+  },
   "play.situation": {
     "defaultMessage": "Situation de la partie"
   },
@@ -3740,15 +3923,6 @@
   },
   "play.entryStates.paused": {
     "defaultMessage": "Saisie en pause"
-  },
-  "play.entryStates.finished": {
-    "defaultMessage": "Résultat final"
-  },
-  "play.entryStates.cancelled": {
-    "defaultMessage": "Lecture seule"
-  },
-  "play.entryClosed": {
-    "defaultMessage": "La saisie est fermée. Les scores restent consultables au-dessus."
   },
   "skull.needTrick": {
     "defaultMessage": "Gagnez au moins un pli pour ajouter des captures."
@@ -3895,7 +4069,7 @@
     "defaultMessage": "Manche {round}"
   },
   "scoreSheet.turn": {
-    "defaultMessage": "Tour {round}"
+    "defaultMessage": "Tour {round} · À {name} de jouer"
   },
   "scoreSheet.final": {
     "defaultMessage": "Décompte final"
@@ -3942,11 +4116,14 @@
   "scoreSheet.bonuses": {
     "defaultMessage": "Primes nettes pour l’attaque"
   },
+  "scoreSheet.blockedHint": {
+    "defaultMessage": "Partie bloquée. Saisissez la valeur des lettres restantes de chaque joueur."
+  },
   "scoreSheet.blocked": {
     "defaultMessage": "Partie bloquée, aucun joueur n’a vidé son chevalet"
   },
-  "scoreSheet.player": {
-    "defaultMessage": "Joueur"
+  "scoreSheet.wentOut": {
+    "defaultMessage": "{name} a vidé son chevalet. Saisissez la valeur des lettres restantes des autres joueurs."
   },
   "scoreSheet.winner": {
     "defaultMessage": "Gagnant de la manche"
@@ -4090,7 +4267,7 @@
     "defaultMessage": "Saisissez le score de chaque tour après application des cases bonus."
   },
   "scoreSheet.scrabble.hint": {
-    "defaultMessage": "Saisissez le score de chaque tour après application des cases bonus. À la fin, saisissez la valeur des lettres restantes pour les déduire et créditer le joueur qui a terminé, le cas échéant."
+    "defaultMessage": "Saisissez les points du mot, bonus compris, ou 0 pour passer. Enregistrez le dernier mot avant de lancer le décompte final."
   },
   "games.kinds.seven-wonders": {
     "defaultMessage": "Plateau"

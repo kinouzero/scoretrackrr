@@ -217,6 +217,7 @@ export function createYamsGame(input: unknown): YamsGame {
     throw new EngineError('invalid_rules');
   const definition = immutable(data);
   const options = yamsScoring(definition);
+  const possibleScores = yamsCategories.map((_, category) => yamsPossibleScores(category, options));
   const turns = definition.engine === 'yams-turns13';
   const emptyBonuses = (config: EngineConfig) =>
     Object.fromEntries(config.ownerIds.map((id) => [id, Array<number>(13).fill(0)]));
@@ -296,10 +297,7 @@ export function createYamsGame(input: unknown): YamsGame {
       if (
         !Array.isArray(row) ||
         row.length !== 13 ||
-        row.some(
-          (score, category) =>
-            score !== null && !yamsPossibleScores(category, options).includes(score),
-        )
+        row.some((score, category) => score !== null && !possibleScores[category]!.includes(score))
       )
         throw new EngineError('invalid_state');
     }
@@ -351,13 +349,11 @@ export function createYamsGame(input: unknown): YamsGame {
       config,
     );
   }
-  function validateAction(
-    stateInput: EngineState,
+  function checkedRecord(
+    state: YamsState,
     input: unknown,
-    configInput: EngineConfig,
-  ): ScoreCommand {
-    const config = validateConfig(configInput);
-    const state = checked(stateInput, config);
+    config: EngineConfig,
+  ): Extract<ScoreCommand, { type: 'record' }> {
     if (state.status === 'finished') throw new EngineError('finished');
     const action = parseCommand(input);
     if (
@@ -368,7 +364,7 @@ export function createYamsGame(input: unknown): YamsGame {
       throw new EngineError('invalid_command');
     const { category, points } = action.values;
     if (
-      !yamsPossibleScores(category!, options).includes(points!) ||
+      !possibleScores[category!]?.includes(points!) ||
       state.grid[action.ownerId]![category!] !== null
     )
       throw new EngineError('invalid_command');
@@ -379,6 +375,10 @@ export function createYamsGame(input: unknown): YamsGame {
       if (!roll.allowed || roll.points !== points) throw new EngineError('invalid_command');
     } else if (keys.length !== 2) throw new EngineError('invalid_command');
     return immutable(action);
+  }
+  function validateAction(stateInput: EngineState, input: unknown, configInput: EngineConfig) {
+    const config = validateConfig(configInput);
+    return checkedRecord(checked(stateInput, config), input, config);
   }
   function result(
     state: YamsState,
@@ -407,10 +407,7 @@ export function createYamsGame(input: unknown): YamsGame {
   ): readonly ScoreEvent[] {
     const config = validateConfig(configInput);
     const state = checked(stateInput, config);
-    const action = validateAction(state, input, config) as Extract<
-      ScoreCommand,
-      { type: 'record' }
-    >;
+    const action = checkedRecord(state, input, config);
     const next = result(state, action, config);
     return immutable([
       {
@@ -437,11 +434,11 @@ export function createYamsGame(input: unknown): YamsGame {
       event.rulesetVersion !== definition.rulesetVersion
     )
       throw new EngineError('invalid_event');
-    const action = validateAction(
+    const action = checkedRecord(
       state,
       { type: 'record', ownerId: event.ownerId, values: event.values },
       config,
-    ) as Extract<ScoreCommand, { type: 'record' }>;
+    );
     const next = result(state, action, config);
     if (event.delta !== next.totals[event.ownerId]! - state.totals[event.ownerId]!)
       throw new EngineError('invalid_event');
@@ -461,9 +458,11 @@ export function createYamsGame(input: unknown): YamsGame {
       checked(state, validateConfig(config)).grid,
     getActiveOwner: (state: EngineState, config: EngineConfig) => {
       const value = checked(state, validateConfig(config));
-      return turns && value.status !== 'finished'
-        ? config.ownerIds[value.eventCount % config.ownerIds.length]
-        : undefined;
+      if (value.status === 'finished') return undefined;
+      if (turns) return config.ownerIds[value.eventCount % config.ownerIds.length];
+      // Older grids allowed out-of-order scores. Fill the earliest incomplete round in setup order.
+      const counts = config.ownerIds.map((id) => value.grid[id]!.filter((n) => n !== null).length);
+      return config.ownerIds[counts.indexOf(Math.min(...counts))];
     },
     getExtraBonus: (state: EngineState, ownerId: string, config: EngineConfig) =>
       checked(state, validateConfig(config)).extraBonuses?.[ownerId]?.reduce(

@@ -1,4 +1,8 @@
 <script lang="ts">
+  import PageHeader from '#lib/components/PageHeader.svelte';
+  import SearchField from '#lib/components/SearchField.svelte';
+  import Pagination from '#lib/components/Pagination.svelte';
+  import RosterTabs from '#lib/components/RosterTabs.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import { onMount, tick } from 'svelte';
   import type { LocalDatabase } from '#lib/storage/database';
@@ -68,6 +72,10 @@
     error = '';
     const subscription = watch(() => repository.listTeams(options)).subscribe({
       next(result) {
+        if (options.page && !result.items.length) {
+          pageIndex = 0;
+          return;
+        }
         items = result.items;
         hasMore = result.hasMore;
         loading = false;
@@ -113,12 +121,7 @@
 </script>
 
 <svelte:head><title>{messages.nav.teams} · {messages.appName}</title></svelte:head>
-<div class="page-heading collection-heading">
-  <div>
-    <p class="eyebrow">{messages.nav.teams}</p>
-    <h1>{messages.teams.title}</h1>
-    <p>{messages.teams.intro}</p>
-  </div>
+<PageHeader icon="teams" title={messages.teams.title} description={messages.teams.intro}>
   <button
     bind:this={addButton}
     class="button"
@@ -126,28 +129,24 @@
     onclick={(event) => openEditor(null, event.currentTarget)}
     ><Icon name="plus" />{messages.teams.add}</button
   >
-</div>
-<div class="panel collection-filters">
-  <div class="filter-field">
-    <label for="team-search">{messages.teams.search}</label><input
-      id="team-search"
-      type="search"
-      bind:value={search}
-      oninput={() => {
-        pageIndex = 0;
-      }}
-    />
-  </div>
-  <div class="filter-options">
-    <button
-      class="button secondary"
-      disabled={!teams || !players}
-      onclick={() => {
-        drawing = true;
-        notice = '';
-      }}><Icon name="shuffle" />{messages.teams.random}</button
-    >
-  </div>
+</PageHeader>
+<RosterTabs active="teams" />
+<div class="collection-filters teams-controls">
+  <SearchField
+    id="team-search"
+    label={messages.teams.search}
+    placeholder={messages.teams.name}
+    bind:value={search}
+    oninput={() => (pageIndex = 0)}
+  />
+  <button
+    class="button secondary"
+    disabled={!teams || !players}
+    onclick={() => {
+      drawing = true;
+      notice = '';
+    }}><Icon name="shuffle" />{messages.teams.random}</button
+  >
 </div>
 <p class="profile-notice" role="status">{notice}</p>
 {#if error}<div class="notice error" role="alert">
@@ -167,7 +166,10 @@
       title={messages.teams.empty}
       detail={messages.teams.detail}
     />{/if}
-{:else if !error}<ul class="profile-grid collection-list" aria-label={messages.nav.teams}>
+{:else if !error}<ul
+    class="profile-grid collection-list teams-list"
+    aria-label={messages.nav.teams}
+  >
     {#each items as roster (roster.team.id)}<li>
         <article class="panel profile-card" aria-label={roster.team.name}>
           <div class="profile-identity">
@@ -196,35 +198,22 @@
             </p>{/if}
           <div class="profile-actions">
             <button
-              class="button secondary"
+              class="player-row-action"
+              title={messages.teams.editTitle}
               aria-label={messages.teams.edit(roster.team.name)}
               onclick={(event) => openEditor(roster, event.currentTarget)}
-              ><Icon name="edit" />{messages.teams.editTitle}</button
+              ><Icon name="edit" /></button
             ><button
-              class="button secondary"
+              class="player-row-action delete-player-action"
+              title={messages.teams.confirmDelete}
               aria-label={messages.teams.delete(roster.team.name)}
-              onclick={() => confirmDelete(roster)}
-              ><Icon name="trash" />{messages.teams.confirmDelete}</button
+              onclick={() => confirmDelete(roster)}><Icon name="trash" /></button
             >
           </div>
         </article>
       </li>{/each}
   </ul>{/if}
-{#if pageIndex > 0 || hasMore}<div class="profile-pagination">
-    <button
-      class="button secondary"
-      disabled={loading || pageIndex === 0}
-      onclick={() => {
-        pageIndex--;
-      }}><Icon name="arrow-left" />{messages.players.previous}</button
-    ><span>{messages.players.page(pageIndex + 1)}</span><button
-      class="button secondary"
-      disabled={loading || !hasMore}
-      onclick={() => {
-        pageIndex++;
-      }}><Icon name="arrow-right" />{messages.players.next}</button
-    >
-  </div>{/if}
+<Pagination bind:pageIndex {loading} {hasMore} label={messages.teams.title} />
 {#if editorOpen && teams && players}<TeamEditor
     {returnFocus}
     roster={editing}

@@ -1,4 +1,5 @@
 import Dexie, { type ObservabilitySet } from 'dexie';
+import { feedbackKey } from '#lib/application/darts-preferences';
 import type { PreferenceStorage } from '#lib/application/local-preferences';
 import { normalizeLanguagePreference } from '#lib/domain/settings';
 import { BackupRepository } from './backup';
@@ -14,7 +15,7 @@ const preferences = [
   'scoretrackrr.setup-presets.v1',
   'scoretrackrr.removed-presets.v1',
   'scoretrackrr.darts-sound',
-  'scoretrackrr.table-mode',
+  feedbackKey,
 ];
 
 export class MobileRecovery {
@@ -61,7 +62,7 @@ export class MobileRecovery {
     const language = normalizeLanguagePreference(saved.language);
     const settings = preferences.map((key) => {
       const raw =
-        key === 'scoretrackrr.removed-presets.v1'
+        key === 'scoretrackrr.removed-presets.v1' || key === feedbackKey
           ? (saved.preferences?.[key] ?? null)
           : saved.preferences?.[key];
       validateRecord(raw === null || (typeof raw === 'string' && raw.length <= 100_000));

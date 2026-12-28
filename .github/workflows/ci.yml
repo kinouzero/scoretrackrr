@@ -303,3 +303,82 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes --notes-file "$notes" "$COMPOSE_ARCHIVE"
           fi
+
+  testflight:
+    name: Sign and upload the tagged iPhone and iPad build
+    needs: [verify, publish]
+    if: github.event_name == 'push' && needs.verify.outputs.publish == 'true'
+    runs-on: macos-26
+    environment: testflight
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    concurrency:
+      group: scoretrackrr-apple-upload
+      cancel-in-progress: false
+    outputs:
+      build: ${{ steps.build.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm mobile:build
+      - run: pnpm exec cap sync ios
+      - name: Recheck the remote tag and master before signing
+        run: |
+          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
+          node scripts/release-eligibility.mjs
+      - name: Determine the next build for this iOS version
+        id: build
+        env:
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node scripts/apple-build.mjs
+      - name: Sign and upload to App Store Connect
+        env:
+          MOBILE_BUILD_NUMBER: ${{ steps.build.outputs.number }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node scripts/upload-ios.mjs
+
+  app-review:
+    name: Submit the processed build to App Review
+    needs: testflight
+    if: github.event_name == 'push' && needs.testflight.outputs.build != ''
+    runs-on: ubuntu-24.04
+    environment: testflight
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    concurrency:
+      group: scoretrackrr-app-review
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Recheck the remote tag and master before review
+        run: |
+          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
+          node scripts/release-eligibility.mjs
+      - name: Wait for Apple processing and submit the exact uploaded build
+        env:
+          MOBILE_BUILD_NUMBER: ${{ needs.testflight.outputs.build }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node scripts/submit-ios.mts

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { participantName } from '#lib/domain/participants';
   import { messages } from '#lib/i18n/index';
   import { createScorePreview } from '#lib/application/score-preview';
   import type { MatchRecord } from '#lib/domain/records';
@@ -22,13 +23,7 @@
       return undefined;
     }
   });
-  function owner(id: string) {
-    return (
-      match.teamsSnapshot.find((team) => team.id === id)?.name ??
-      match.playersSnapshot.find((player) => player.id === id)?.displayName ??
-      id
-    );
-  }
+  const owner = (id: string) => participantName(match, id);
 </script>
 
 <aside class="score-preview" aria-label={messages.play.preview}>

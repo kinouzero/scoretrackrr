@@ -84,55 +84,59 @@
 </script>
 
 <svelte:head><title>{messages.nav.home} · {messages.appName}</title></svelte:head>
-<section class="home-welcome">
-  <div>
-    <p class="eyebrow">{messages.home.eyebrow}</p>
-    <h1>{messages.home.title}</h1>
-    <p class="hero-intro">{messages.home.intro}</p>
-    <a class="button" href={resolve('/games')}>{messages.home.action}<Icon name="arrow-right" /></a>
-  </div>
-</section>
-
-<section class="home-recent" aria-labelledby="recent-title">
-  <div class="section-heading">
-    <h2 id="recent-title">{messages.home.recentTitle}</h2>
-    <a class="text-button" href={resolve('/matches')}
-      >{messages.home.allMatches}<Icon name="arrow-right" /></a
-    >
-  </div>
-  {#if resumeError}<p class="notice error" role="alert">{resumeError}</p>{/if}
-  {#if error}<p class="notice" role="status">{messages.matches.error}</p>
-  {:else if loading}<p aria-live="polite">{messages.matches.loading}</p>
-  {:else if recent.length}
-    <div class="recent-list">
-      {#each recent as match (match.id)}
-        {#if match.status === 'paused'}
-          <button
-            type="button"
-            class="recent-match"
-            disabled={!!resuming}
-            onclick={() => resume(match)}>{@render recentMatchContent(match)}</button
-          >
-        {:else}
-          <a class="recent-match" href={resolve(`/matches?match=${encodeURIComponent(match.id)}`)}
-            >{@render recentMatchContent(match)}</a
-          >
-        {/if}
-      {/each}
-    </div>
-  {:else}
-    <div class="home-empty">
-      <Icon name="player" size={28} />
-      <div>
-        <h3>{messages.home.emptyTitle}</h3>
-        <p>{messages.home.emptyBody}</p>
-      </div>
-      <a class="button secondary" href={resolve('/players')}
-        ><Icon name="player" />{messages.home.preparePlayers}</a
+<div class="home-overview">
+  <section class="home-welcome">
+    <div>
+      <p class="eyebrow"><Icon name="sparkle" size={16} />{messages.home.eyebrow}</p>
+      <h1>{messages.home.title}</h1>
+      <p class="hero-intro">{messages.home.intro}</p>
+      <a class="button" href={resolve('/games')}
+        >{messages.home.action}<Icon name="arrow-right" /></a
       >
     </div>
-  {/if}
-</section>
+  </section>
+
+  <section class="home-recent" aria-labelledby="recent-title">
+    <div class="section-heading">
+      <h2 id="recent-title">{messages.home.recentTitle}</h2>
+      <a class="text-button" href={resolve('/matches')}
+        >{messages.home.allMatches}<Icon name="arrow-right" /></a
+      >
+    </div>
+    {#if resumeError}<p class="notice error" role="alert">{resumeError}</p>{/if}
+    {#if error}<p class="notice" role="status">{messages.matches.error}</p>
+    {:else if loading}<p aria-live="polite">{messages.matches.loading}</p>
+    {:else if recent.length}
+      <div class="recent-list">
+        {#each recent as match (match.id)}
+          {#if match.status === 'paused'}
+            <button
+              type="button"
+              class="recent-match"
+              disabled={!!resuming}
+              onclick={() => resume(match)}>{@render recentMatchContent(match)}</button
+            >
+          {:else}
+            <a class="recent-match" href={resolve(`/matches?match=${encodeURIComponent(match.id)}`)}
+              >{@render recentMatchContent(match)}</a
+            >
+          {/if}
+        {/each}
+      </div>
+    {:else}
+      <div class="home-empty">
+        <Icon name="player" size={28} />
+        <div>
+          <h3>{messages.home.emptyTitle}</h3>
+          <p>{messages.home.emptyBody}</p>
+        </div>
+        <a class="button secondary" href={resolve('/players')}
+          ><Icon name="player" />{messages.home.preparePlayers}</a
+        >
+      </div>
+    {/if}
+  </section>
+</div>
 
 <section class="home-library" aria-labelledby="home-games-title">
   <div class="section-heading">

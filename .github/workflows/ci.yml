@@ -100,7 +100,7 @@ jobs:
     name: Verify iPhone and iPad archive
     needs: [verify, proxy]
     if: ${{ needs.verify.outputs.publish == 'true' }}
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -308,7 +308,7 @@ jobs:
     name: Sign and upload the tagged iPhone and iPad build
     needs: [verify, publish]
     if: github.event_name == 'push' && needs.verify.outputs.publish == 'true'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     environment: testflight
     timeout-minutes: 45
     permissions:

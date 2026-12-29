@@ -66,11 +66,14 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Select JDK 21 and install Android SDK 37
+      - &android-tools
+        name: Select JDK 21 and verify Android SDK 37
         run: |
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar" || test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          JAVA_HOME="$JAVA_HOME_21_X64" sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
       - run: pnpm mobile:android
       - name: Verify release packages with a disposable signing key
         if: github.ref_type != 'tag' || vars.ANDROID_SIGNING_CERT_SHA256 == ''
@@ -154,11 +157,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - name: Select JDK 21 and install Android SDK 37
-        run: |
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          JAVA_HOME="$JAVA_HOME_21_X64" sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+      - *android-tools
       - run: pnpm install --frozen-lockfile
       - name: Build and verify the release APK and app bundle without release credentials
         run: pnpm mobile:android:release

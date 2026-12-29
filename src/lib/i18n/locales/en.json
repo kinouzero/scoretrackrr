@@ -1,4 +1,46 @@
 {
+  "audience.turn": {
+    "defaultMessage": "{name} to play"
+  },
+  "audience.dealer": {
+    "defaultMessage": "Dealer · {name}"
+  },
+  "audience.average": {
+    "defaultMessage": "Avg. {value}"
+  },
+  "audience.finished": {
+    "defaultMessage": "{count, plural, =0 {Match over} one {{names} wins} other {Tie · {names}}}"
+  },
+  "audience.handoff": {
+    "defaultMessage": "Remove darts and press the board button"
+  },
+  "audience.next": {
+    "defaultMessage": "Next · {name}"
+  },
+  "audience.guessed": {
+    "defaultMessage": "Guessed this turn · {count}"
+  },
+  "audience.bids": {
+    "defaultMessage": "Bidding"
+  },
+  "audience.tricks": {
+    "defaultMessage": "Counting tricks"
+  },
+  "audience.cells": {
+    "defaultMessage": "{count}/{total} boxes filled"
+  },
+  "audience.left": {
+    "defaultMessage": "{count} {count, plural, one {point} other {points}} to go"
+  },
+  "audience.behind": {
+    "defaultMessage": "{count} {count, plural, one {point} other {points}} behind"
+  },
+  "audience.leading": {
+    "defaultMessage": "In the lead"
+  },
+  "audience.lowest": {
+    "defaultMessage": "Lowest score wins"
+  },
   "sharing.handoffTitle": {
     "defaultMessage": "Organizer transfer"
   },

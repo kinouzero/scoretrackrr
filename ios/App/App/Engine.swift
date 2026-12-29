@@ -340,7 +340,25 @@ struct PartyDraw: Decodable {
   let undo: Bool
 }
 
+// Only this public projection is handed to the external scene. It contains no forms or private cards.
+struct AudienceScore: Decodable, Equatable {
+  struct Side: Decodable, Equatable, Identifiable {
+    enum Role: String, Decodable { case active, winner, waiting, idle }
+
+    let id, name, score, primary, secondary: String
+    let role: Role
+    let progress: Double?
+    let marks: [Int]?
+  }
+
+  let title, round, headline, context, highlight: String
+  let players: [Side]
+  let deadline: Int64?
+  let seconds: Int?
+}
+
 struct Match: Decodable, Identifiable {
+  let audience: AudienceScore?
   var party: PartyDraw?
   var dealer: String?
   let id: String
@@ -417,6 +435,14 @@ struct Library: Decodable {
   static let empty = Library(
     results: [], byGame: [:], games: [], players: [], teams: [], matches: [], stats: [],
     teamStats: [], match: nil)
+
+  func audience(for openMatch: String?) -> AudienceScore? {
+    guard let match, match.id == openMatch,
+      match.status == "in_progress" || match.status == "finished"
+    else { return nil }
+    return match.audience
+  }
+
   var active: MatchRecord? {
     if let match, match.status == "in_progress",
       let current = matches.first(where: { $0.id == match.id })

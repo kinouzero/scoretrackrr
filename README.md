@@ -49,6 +49,12 @@ Open **Games → What shall we play?** and select the people at the table and yo
 
 You can check dice with the camera in 421, Yams and 5000 / 10000. Pétanque has an optional distance estimate using an A4 sheet. Time's Up! can use a deck you type on the device, with taps or tilt gestures to play.
 
+## Show scores on a second screen
+
+Turn on **External display** in **Settings → Live scores** on iOS or **Settings → Live match** on Android. Connect a display that supports a separate picture and keep the match open on your phone or tablet. Screen mirroring can reveal everything on your device.
+
+The scoreboard highlights the active player and adapts to the game. Follow checkout suggestions and recent visits in X01, marks in Cricket, or the countdown and remaining cards in Time's Up! Player names are visible. Photos, Skull King bids and the words on Time's Up! cards stay private. The result stays on screen until you close it.
+
 ## Games
 
 - **Darts and outdoor games** · X01, Cricket, Mölkky and Pétanque

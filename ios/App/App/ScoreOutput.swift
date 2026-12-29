@@ -47,14 +47,13 @@ final class ScoreOutput {
     {
       announce(match, after: previousMatch, undo: operation == "undo")
     }
-    let snapshot =
-      external || activity ? store.currentMatchForDisplay()?.remoteMatch(controls: false) : nil
-    let display = external ? snapshot : nil
+    let display = external ? store.library.audience(for: store.openMatch) : nil
     if ExternalScore.shared.match != display { ExternalScore.shared.match = display }
     if #available(iOS 16.2, *) {
       let controller = live as? LiveScoreController ?? LiveScoreController()
       live = controller
-      controller.publish(activity ? snapshot : nil, foreground: store.foreground) { [weak store] in
+      let snapshot = activity ? store.currentMatchForDisplay()?.remoteMatch(controls: false) : nil
+      controller.publish(snapshot, foreground: store.foreground) { [weak store] in
         store?.problem = $0
       }
     }

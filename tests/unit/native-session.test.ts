@@ -71,6 +71,10 @@ it('commits a score and undo atomically, supports rematches and keeps snapshots 
   const score = { id, action: 'points', values: { side: members[0], points: '3' } };
   const recorded = call('score', score);
   expect(recorded.view.match.players[0].score).toBe('3');
+  const audience = recorded.view.match.audience;
+  expect(audience.players[0]).toMatchObject({ progress: 3 / 11, secondary: 'Encore 8 points' });
+  expect(audience.headline).toContain('Ada');
+  expect(JSON.stringify(audience)).not.toMatch(/data:image|example\.org|avatar|photo/);
   const before = call('export').export;
   call('score', { ...score, values: { side: members[0], points: '7' } }, false);
   expect(call('export').export).toEqual(before);

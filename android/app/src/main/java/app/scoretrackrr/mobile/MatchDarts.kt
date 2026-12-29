@@ -224,6 +224,13 @@ private fun VisitLine(label: String, value: String) {
     }
 }
 
+internal fun cricketMark(count: Int): String = when {
+    count >= 3 -> "⊗"
+    count == 2 -> "×"
+    count == 1 -> "/"
+    else -> "–"
+}
+
 @Composable
 private fun CricketTable(players: List<JSONObject>, active: JSONObject?) {
     HorizontalDivider(color = white.copy(alpha = .24f))
@@ -235,13 +242,9 @@ private fun CricketTable(players: List<JSONObject>, active: JSONObject?) {
                 fontWeight = FontWeight.Bold, color = if (p != null && p.id == active?.id) mint else white)
             repeat(7) { i ->
                 val score = marks?.optInt(i) ?: 0
-                val label = when {
-                    p == null -> if (i == 6) tr(R.string.match_bull) else (20 - i).toString()
-                    score >= 3 -> "⊗"
-                    score == 2 -> "×"
-                    score == 1 -> "/"
-                    else -> "–"
-                }
+                val label = if (p == null) {
+                    if (i == 6) tr(R.string.match_bull) else (20 - i).toString()
+                } else cricketMark(score)
                 Text(label, Modifier.weight(1f), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
                     fontSize = if (p == null) 12.sp else 18.sp, color = if (score >= 3) mint else white)
             }

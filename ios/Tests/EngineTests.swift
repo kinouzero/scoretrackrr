@@ -193,6 +193,10 @@ struct EngineTests {
             let game = try scenario.start("darts", members: ids, values: ["start": "101"], teams: teams)
             let result = try scenario.view("board", ["id": game.id, "frame": "10.0@4.0@"])
             try require(result.match?.status == "finished", "Duel did not finish")
+            try require(
+                result.audience(for: game.id)?.players.first?.role == .winner
+                    && result.audience(for: nil) == nil,
+                "The winner should remain on the external display until the result is closed")
             return result
         }
         let solo = try duel(members, teams: false)

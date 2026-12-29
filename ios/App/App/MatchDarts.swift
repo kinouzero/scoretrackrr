@@ -1,5 +1,13 @@
 import SwiftUI
 
+enum CricketDisplay {
+  static let targets = ["20", "19", "18", "17", "16", "15", "25"]
+
+  static func symbol(for marks: Int) -> String {
+    ["–", "/", "×", "⊗"][min(3, max(0, marks))]
+  }
+}
+
 struct DartsBoard: View {
   @EnvironmentObject private var store: ScoreStore
   @Environment(\.horizontalSizeClass) private var size
@@ -163,16 +171,16 @@ struct DartsBoard: View {
     VStack(spacing: 6) {
       HStack(spacing: 2) {
         Text(L("Target")).frame(width: 82, alignment: .leading)
-        ForEach(["20", "19", "18", "17", "16", "15", "25"], id: \.self) { n in
+        ForEach(CricketDisplay.targets, id: \.self) { n in
           Text(n).frame(maxWidth: .infinity)
         }
       }.font(.caption.bold()).foregroundStyle(pale)
       ForEach(match.players) { player in
         HStack(spacing: 2) {
           Text(player.name).font(.caption.bold()).lineLimit(1).frame(width: 82, alignment: .leading)
-          ForEach(0..<7, id: \.self) { i in
+          ForEach(CricketDisplay.targets.indices, id: \.self) { i in
             let mark = player.marks.flatMap { $0.indices.contains(i) ? $0[i] : nil } ?? 0
-            Text(["–", "/", "×", "⊗"][min(3, max(0, mark))]).font(.body.bold())
+            Text(CricketDisplay.symbol(for: mark)).font(.body.bold())
               .foregroundStyle(mark >= 3 ? green : .white).frame(maxWidth: .infinity)
               .accessibilityLabel("\(mark)")
           }

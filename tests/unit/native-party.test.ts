@@ -87,6 +87,16 @@ it('preserves local progress across pause and restart without publishing words o
   const a = score('startTimer');
   const copy = call('snapshot').export;
   const b = card('guess');
+  expect(b.audience).toMatchObject({
+    seconds: b.seconds,
+    deadline: b.deadline,
+    headline: 'Ana to play',
+    highlight: '1 card remaining',
+    context: 'Guessed this turn · 1',
+  });
+  for (const secret of [a.party.card, b.party.card, b.party.name, b.party.revision]) {
+    expect(JSON.stringify(b.audience)).not.toContain(secret);
+  }
   call(
     'partyCard',
     { id, revision: a.revision, action: 'guess', cardRevision: a.party.revision },

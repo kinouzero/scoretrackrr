@@ -77,6 +77,13 @@ extension EngineTests {
                 && suggestions.suggestions?.contains(where: { $0.id == "darts" }) == true
                 && store.openMatch == match.id && progress.state == nil,
             "Reading the score timeline lost a visit or changed the active match")
+        let audience = store.library.audience(for: store.openMatch)
+        try require(
+            audience?.players.map(\.score) == ["70", "101"]
+                && audience?.players.last?.role == .active
+                && store.library.audience(for: nil) == nil
+                && store.library.audience(for: "different-match") == nil,
+            "The external display must follow the open scorecard only")
         let activity = accepted.remoteMatch(controls: false).liveScore
         let serialized = String(decoding: try JSONEncoder().encode(activity), as: UTF8.self)
         try require(

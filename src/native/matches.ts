@@ -1,4 +1,5 @@
 import { formByParticipant } from './performance';
+import { audienceScore } from './audience';
 import { remoteRules } from './remote';
 import { partyView } from './party';
 import { dealer } from './cards';
@@ -484,8 +485,13 @@ export function historyPage(m: MatchRecord, view: JournalView, page: number) {
   return { page, pages, total, entries };
 }
 
-export function detail(lib: Library, m: MatchRecord, lang: Lang, checkoutPage = 0) {
-  const view = journal(lib, m);
+function matchCard(
+  lib: Library,
+  m: MatchRecord,
+  view: JournalView,
+  lang: Lang,
+  checkoutPage: number,
+) {
   const known = gameCatalog.some((g) => g.id === catalogGameId(m.rulesSnapshot));
   const ongoing = m.status === 'in_progress';
   const pendingOwner = ongoing ? pendingFor(lib, m.id)?.owner : undefined;
@@ -533,7 +539,7 @@ export function detail(lib: Library, m: MatchRecord, lang: Lang, checkoutPage = 
     duration: display.duration,
     round: display.round,
     pendingOwner,
-    waitForButton: pendingOwner ? translate('granboard.waitForButton') : undefined,
+    waitForButton: pendingOwner ? translate('granboard.waitForButton', {}, lang) : undefined,
     players,
     hint: party ? cardsHint(lang, party.remaining, display.seconds === 0) : display.hint,
     actions: ongoing ? display.actions : [],
@@ -544,6 +550,18 @@ export function detail(lib: Library, m: MatchRecord, lang: Lang, checkoutPage = 
         : undefined,
   };
 }
+
+export type MatchCard = ReturnType<typeof matchCard>;
+
+export function detail(lib: Library, m: MatchRecord, lang: Lang, checkoutPage = 0) {
+  const view = journal(lib, m);
+  const card = matchCard(lib, m, view, lang, checkoutPage);
+  return {
+    ...card,
+    audience: audienceScore(card, m, view.state, lang),
+  };
+}
+
 function rankings(
   results: MatchResult[],
   scores?: Map<MatchResult, Readonly<Record<string, number>>>,

@@ -1,125 +1,226 @@
 package app.scoretrackrr.mobile
 
-import android.app.Activity
 import android.app.Presentation
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.os.Bundle
-import android.os.SystemClock
-import android.util.TypedValue
 import android.view.Display
-import android.view.Gravity
 import android.view.WindowManager
-import android.widget.Chronometer
-import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource as tr
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import kotlinx.coroutines.delay
 import org.json.JSONObject
+import kotlin.math.min
 
-/** Render a separate scoreboard on Android presentation displays. No forms, photos or hidden bids. */
-private class ScorePresentation(activity: Activity, display: Display) : Presentation(activity, display) {
-    private val page = LinearLayout(context)
-    private val white = Color.WHITE
-    private val blue = Color.rgb(161, 197, 255)
-    private val bright = Color.rgb(117, 244, 191)
-    private val pad = (context.resources.displayMetrics.density * 8).toInt()
+internal data class AudienceSide(
+    val name: String, val score: String, val role: String, val primary: String, val secondary: String,
+    val progress: Float?, val marks: List<Int>
+)
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        page.orientation = LinearLayout.VERTICAL
-        page.setBackgroundColor(Color.rgb(12, 21, 41))
-        page.setPadding(pad * 3, pad * 2, pad * 3, pad * 2)
-        setContentView(page)
+internal data class AudienceBoard(
+    val title: String, val round: String, val headline: String, val context: String, val highlight: String,
+    val players: List<AudienceSide>, val deadline: Long, val seconds: Int?
+)
+
+// Only the public projection crosses into the presentation window.
+internal fun JSONObject.audienceBoard(): AudienceBoard? {
+    if (optString("status") !in listOf("in_progress", "finished")) return null
+    val board = optJSONObject("audience") ?: return null
+    val sides = board.list("players").map { side ->
+        val marks = side.optJSONArray("marks")?.takeIf { it.length() == 7 }
+        AudienceSide(side.name, side.getString("score"), side.optString("role"), side.optString("primary"),
+            side.optString("secondary"), side.optDouble("progress").toFloat().takeIf { it in 0f..1f },
+            if (marks == null) emptyList() else List(7) { marks.optInt(it) })
     }
+    if (sides.isEmpty()) return null
+    return AudienceBoard(board.optString("title"), board.optString("round"), board.optString("headline"),
+        board.optString("context"), board.optString("highlight"), sides, board.optLong("deadline"),
+        board.optInt("seconds", -1).takeIf { it >= 0 })
+}
 
-    private fun text(label: String, tint: Int, maximum: Int) = TextView(context).apply {
-        text = label
-        gravity = Gravity.CENTER
-        setTextColor(tint)
-        setTypeface(typeface, Typeface.BOLD)
-        maxLines = 1
-        setAutoSizeTextTypeUniformWithConfiguration(9, maximum, 2, TypedValue.COMPLEX_UNIT_SP)
-    }
+// Maximize the smaller card dimension while reserving enough width for names and statistics.
+internal fun audienceColumns(count: Int, aspect: Float): Int = (1..count).maxBy { columns ->
+    val rows = (count + columns - 1) / columns
+    min(aspect / (1.25f * columns), 1f / rows)
+}
 
-    private fun row(weight: Float) = LinearLayout.LayoutParams(-1, 0, weight)
-    private fun cell() = LinearLayout.LayoutParams(0, -1, 1f)
+private val pale = Color(0xFFBCD2F5)
+private val mint = Color(0xFF80F5D0)
+private val amber = Color(0xFFFFCF78)
 
-    fun render(match: JSONObject, language: String) {
-        val strings = context.matchResources(language)
-        val players = match.list("players")
-        page.removeAllViews()
-        val top = LinearLayout(context)
-        val title = listOf(match.name, match.optString("round")).filter(String::isNotBlank).joinToString("   ·   ")
-        top.addView(text(title, white, 48), cell())
-        val deadline = match.optLong("deadline")
-        if (deadline > System.currentTimeMillis()) {
-            top.addView(Chronometer(context).apply {
-                gravity = Gravity.CENTER
-                setTextColor(bright)
-                textSize = 32f
-                isCountDown = true
-                base = SystemClock.elapsedRealtime() + deadline - System.currentTimeMillis()
-                setOnChronometerTickListener {
-                    if (SystemClock.elapsedRealtime() >= it.base) {
-                        it.stop()
-                        it.text = strings.getString(R.string.live_timer)
-                    }
-                }
-                start()
-            }, LinearLayout.LayoutParams(-2, -1))
+@Composable
+private fun BoardText(value: String, modifier: Modifier, color: Color = Color.White,
+                      align: Alignment = Alignment.Center, size: Int = 60) {
+    BoxWithConstraints(modifier, contentAlignment = align) {
+        val maximum = with(LocalDensity.current) { (maxHeight * .74f).toSp().value.coerceIn(7f, size.toFloat()) }
+        // Resizing the display or changing the number of rows must reset the previous auto-fit.
+        key(maximum) {
+            BasicText(value, style = TextStyle(color = color, fontWeight = FontWeight.Bold), maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = maximum.sp))
         }
-        page.addView(top, row(1f))
-        val columns = when (players.size) { 0, 1 -> 1; in 2..6 -> 2; in 7..9 -> 3; else -> 4 }
-        val groups = players.chunked(columns)
-        groups.forEach { group ->
-            val line = LinearLayout(context)
-            group.forEach { player ->
-                val winner = player.optBoolean("winner")
-                val active = player.optBoolean("active")
-                val color = when { winner -> bright; active -> blue; else -> white }
-                val box = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(pad, pad, pad, pad)
-                    background = GradientDrawable().apply {
-                        cornerRadius = pad.toFloat() * 2
-                        setColor(Color.rgb(28, 44, 75))
-                        if (winner || active) setStroke(maxOf(2, pad / 3), color)
-                    }
-                }
-                val name = player.optString("member").takeIf { active && it.isNotBlank() }
-                    ?.let { player.name + " · " + it } ?: player.name
-                box.addView(text(name, color, 48), row(1f))
-                box.addView(text(player.getString("score"), color, 170), row(2.5f))
-                line.addView(box, cell().apply { setMargins(pad, pad, pad, pad) })
-            }
-            page.addView(line, row(5f / groups.size))
-        }
-        val winners = players.filter { it.optBoolean("winner") }.joinToString(", ") { it.name }
-        val current = players.firstOrNull { it.optBoolean("active") }
-        val footer = when {
-            winners.isNotEmpty() -> strings.getString(R.string.live_winner, winners)
-            match.optString("status") == "finished" -> strings.getString(R.string.live_finished)
-            match.optString("pendingOwner").isNotBlank() -> match.optString("waitForButton")
-            current != null -> listOf(strings.getString(R.string.live_turn, current.optString("member").ifBlank { current.name }),
-                match.firstCheckout().joinToString("   →   ")).filter(String::isNotBlank).joinToString("     ")
-            else -> ""
-        }
-        if (footer.isNotBlank()) page.addView(text(footer, bright, 36), row(.8f))
     }
 }
 
 @Composable
-internal fun ExternalScores(activity: Activity, lifecycle: Lifecycle, store: Engine) {
+private fun BoardClock(board: AudienceBoard, modifier: Modifier) {
+    val end = board.deadline
+    fun remaining() = if (end > 0) secondsLeft(end, System.currentTimeMillis(), Int.MAX_VALUE)
+        else board.seconds ?: 0
+    var seconds by remember(end, board.seconds) { mutableIntStateOf(remaining()) }
+    LaunchedEffect(end, board.seconds) {
+        while (end > 0 && seconds > 0) {
+            delay((end - System.currentTimeMillis() - (seconds - 1) * 1000L).coerceIn(1L, 1000L))
+            seconds = remaining()
+        }
+    }
+    BoardText(if (seconds == 0) tr(R.string.live_timer) else tr(R.string.match_clock, seconds / 60, seconds % 60),
+        modifier, if (seconds <= 5) amber else mint, Alignment.CenterEnd, 100)
+}
+
+@Composable
+private fun AudienceCard(side: AudienceSide, modifier: Modifier) {
+    val accent = when (side.role) {
+        "winner" -> amber
+        "active" -> mint
+        "waiting" -> pale
+        else -> Color.White
+    }
+    val shape = RoundedCornerShape(percent = 7)
+    val frame = if (side.role == "idle") Modifier else Modifier.border(2.dp, accent, shape)
+    val surface = when (side.role) {
+        "winner" -> Color(0xFF393338)
+        "active" -> Color(0xFF1F3E51)
+        else -> Color(0xFF192B49)
+    }
+    Column(modifier.background(surface, shape).then(frame).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.weight(1.3f).fillMaxWidth(.94f), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+            val icon = when (side.role) {
+                "winner" -> LineIcons.StarFilled
+                "active" -> LineIcons.Play
+                "waiting" -> LineIcons.Pause
+                else -> null
+            }
+            if (icon != null) Icon(icon, null, Modifier.fillMaxHeight(.60f).aspectRatio(1f), tint = accent)
+            BoardText(side.name, Modifier.weight(1f, fill = false).fillMaxHeight(), accent, size = 94)
+        }
+        BoardText(side.score, Modifier.weight(4f).fillMaxWidth(.94f), accent, size = 380)
+        if (side.primary.isNotBlank()) BoardText(side.primary, Modifier.weight(1f).fillMaxWidth(.95f))
+        if (side.secondary.isNotBlank()) BoardText(side.secondary, Modifier.weight(.9f).fillMaxWidth(.95f), pale)
+        if (side.marks.isNotEmpty()) {
+            Row(Modifier.weight(1.9f).fillMaxWidth(.96f)) {
+                side.marks.forEachIndexed { index, count ->
+                    Column(Modifier.weight(1f)) {
+                        BoardText(if (index == 6) tr(R.string.match_bull) else (20 - index).toString(),
+                            Modifier.weight(1f).fillMaxWidth(), pale)
+                        BoardText(cricketMark(count), Modifier.weight(1.2f).fillMaxWidth(),
+                            if (count >= 3) mint else Color.White)
+                    }
+                }
+            }
+        }
+        side.progress?.let { progress ->
+            Box(Modifier.fillMaxWidth(.91f).padding(vertical = 2.dp).height(5.dp).background(Color.White.copy(alpha = .14f))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(progress).background(if (accent == Color.White) pale else accent))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudienceScores(board: AudienceBoard) {
+    val background = Brush.linearGradient(listOf(Color(0xFF112846), Color(0xFF060C1B)))
+    BoxWithConstraints(Modifier.fillMaxSize().background(background).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        val gap = minOf(maxWidth, maxHeight) * .017f
+        val title = listOf(board.title, board.round).filter(String::isNotBlank).joinToString("   ·   ")
+        Column(Modifier.fillMaxSize().padding(horizontal = maxWidth * .04f, vertical = maxHeight * .04f),
+            verticalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth().weight(.95f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                BoardText(title, Modifier.fillMaxHeight().weight(3f), pale, Alignment.CenterStart)
+                if (board.deadline > 0 || board.seconds != null)
+                    BoardClock(board, Modifier.fillMaxHeight().weight(1f))
+            }
+            if (board.headline.isNotBlank() || board.context.isNotBlank()) {
+                Row(Modifier.fillMaxWidth().weight(1.25f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    if (board.headline.isNotBlank()) {
+                        val won = board.players.any { it.role == "winner" }
+                        BoardText(board.headline, Modifier.weight(1f).fillMaxHeight(),
+                            if (won) amber else mint, Alignment.CenterStart, 95)
+                    }
+                    if (board.context.isNotBlank())
+                        BoardText(board.context, Modifier.weight(1f).fillMaxHeight(), align = Alignment.CenterEnd)
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(7.5f)) {
+                val columns = audienceColumns(board.players.size, maxWidth / maxHeight)
+                val width = (maxWidth - gap * (columns - 1)) / columns
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    board.players.chunked(columns).forEach { group ->
+                        Row(Modifier.fillMaxWidth().weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)) {
+                            group.forEach { side -> AudienceCard(side, Modifier.fillMaxHeight().width(width)) }
+                        }
+                    }
+                }
+            }
+            if (board.highlight.isNotBlank()) BoardText(board.highlight,
+                Modifier.fillMaxWidth().weight(1f), pale, size = 80)
+        }
+    }
+}
+
+internal class ScorePresentation(
+    private val host: ComponentActivity, display: Display, private val board: State<AudienceBoard>,
+    private val language: State<String>
+) : Presentation(host, display) {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window?.decorView?.apply {
+            setViewTreeLifecycleOwner(host)
+            setViewTreeSavedStateRegistryOwner(host)
+        }
+        setContentView(ComposeView(context).apply {
+            setContent {
+                val strings = remember(language.value) { context.matchResources(language.value) }
+                CompositionLocalProvider(LocalResources provides strings) { AudienceScores(board.value) }
+            }
+        })
+    }
+}
+
+@Composable
+internal fun ExternalScores(activity: ComponentActivity, lifecycle: Lifecycle, store: Engine) {
     if (LiveOption.Screen !in store.liveOptions) return
-    val match = store.current?.takeIf { it.optString("status") in listOf("in_progress", "finished") } ?: return
+    val audience = remember(store.current) { store.current?.audienceBoard() } ?: return
+    val board = rememberUpdatedState(audience)
+    val language = rememberUpdatedState(store.locale)
     val manager = remember(activity) { activity.getSystemService(DisplayManager::class.java) }
-    var display by remember { mutableStateOf<ScorePresentation?>(null) }
-    DisposableEffect(activity, manager) {
+    DisposableEffect(activity, lifecycle, manager) {
+        var display: ScorePresentation? = null
         fun update() {
             val connected = manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull()
                 ?.takeIf { lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && it.isValid }
@@ -128,7 +229,7 @@ internal fun ExternalScores(activity: Activity, lifecycle: Lifecycle, store: Eng
             display = null
             if (connected != null) {
                 try {
-                    display = ScorePresentation(activity, connected).also { it.show() }
+                    display = ScorePresentation(activity, connected, board, language).also { it.show() }
                 } catch (_: WindowManager.InvalidDisplayException) {
                     store.message = R.string.live_no_screen
                 } catch (_: WindowManager.BadTokenException) {
@@ -153,8 +254,5 @@ internal fun ExternalScores(activity: Activity, lifecycle: Lifecycle, store: Eng
             display?.dismiss()
             display = null
         }
-    }
-    LaunchedEffect(match, display, store.locale) {
-        display?.takeIf { it.isShowing }?.render(match, store.locale)
     }
 }

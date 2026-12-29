@@ -150,6 +150,10 @@ it.each([
 it('restores the winning visit and next starter after undoing the start of a new leg', () => {
   const { board, call, reload } = game('darts', { start: '101', legs: 'bestOf2' });
   const won = board('3.4@3.6@2.3@').view.match;
+  expect(won.audience.headline).toContain('board button');
+  expect(won.audience.context).toContain(won.players[1].name);
+  expect(won.audience.players[0]).toMatchObject({ role: 'waiting', score: '0' });
+  expect(won.audience.players[1].role).toBe('idle');
   expect(won.actions.map((a: { id: string }) => a.id)).toEqual(['nextLeg']);
   call('score', { action: 'handoff' }, false);
   board('BTN@');
@@ -181,6 +185,8 @@ it('ignores unknown BLE messages, discarded fragments and trailing darts after a
 it('rejects stray hits after winning a leg with manual entry until the next leg', () => {
   const { board, call } = game('darts', { start: '101', legs: 'bestOf2', entry: 'visit' });
   const ended = call('score', { action: 'visit', values: { total: '101' } }).view.match;
+  expect(ended.audience.headline).toContain(ended.players[1].name);
+  expect(ended.audience.players[0].role).toBe('waiting');
   expect(board('3.4@').view.match.history).toEqual(ended.history);
   expect(board('BTN@').view.match.players[1].active).toBe(true);
 });

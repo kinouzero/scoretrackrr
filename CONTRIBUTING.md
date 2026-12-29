@@ -82,7 +82,7 @@ Run `shasum -a 256 -c SHA256SUMS` inside the output directory. Verify the [APK c
 
 1. Restrict the `android-release` environment to protected release tags. Add `ANDROID_KEYSTORE_BASE64` as a single-line Base64 secret in place of `ANDROID_KEYSTORE_PATH`. Store the passwords and alias as environment secrets.
 2. Check that the workflow run number is higher than previously distributed build numbers. Set `ANDROID_SIGNING_CERT_SHA256` as a **repository variable** to enable the signing job. Leave it unset for verification only.
-3. On an approved version tag, check the APK and `APK-SHA256SUMS` on the release. The signed bundle is available as a workflow artifact for 30 days. GitHub delivery works with Google Play disabled.
+3. On an approved version tag, check the APK and `APK-SHA256SUMS` on the release. Additional builds of the same version keep the previous files and include a checksum named `<apk-filename>.sha256`. Download the matching pair and run `sha256sum --check <checksum-file>`. The signed bundle is available as a workflow artifact for 30 days. GitHub delivery works with Google Play disabled.
 
 ### Google Play internal testing
 
@@ -118,6 +118,12 @@ See the [release checklist](https://github.com/kinouzero/scoretrackrr/wiki/Devel
 ## Documentation screenshots
 
 Use synthetic data and native screenshot tools on the simulator and emulator. Update the wiki image inventory and run `pnpm check:docs`. Follow [wiki maintenance](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Wiki-Maintenance) to keep one wiki commit per release.
+
+## CI checks
+
+The CI workflow runs extended CodeQL checks on `master`, pull requests and a weekly schedule. Leave GitHub's default CodeQL setup off when this workflow is active. The Android analysis builds the scoring engine, app, unit tests and instrumentation tests. Only that job uses `-Pcodeql` to select Kotlin and Compose 2.4.20 for [extractor compatibility](https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/). Regular checks and packages use 2.5.0.
+
+Wait for `master` to pass before pushing the release tag. The iOS archive and upload require the `xcode-27` runner. If GitHub reports that no runner acquired a job and no steps ran, retry only that job with `gh run rerun RUN_ID --job JOB_ID`. Check the step logs before retrying any job that started a delivery.
 
 ## Releases
 

@@ -1,15 +1,13 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { describe, expect, it } from 'vitest';
 import { createX01Game, dartScore, x01Version } from '../../src/lib/domain/games/darts';
 import type { EngineState, ScoreCommand } from '../../src/lib/domain/engine/types';
-import { LocalDatabase } from '../../src/lib/storage/database';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
-import { MatchJournal } from '../../src/lib/storage/journal';
-import { seedJournal, timestamp } from '../fixtures/journal';
+import { timestamp, seedCatalog, individualMatch, startGame } from '../fixtures/journal';
+
 const config = { mode: 'individual' as const, ownerIds: ['alice', 'bob'] };
-const dart = (ownerId: string, sector: number, multiplier = 1): ScoreCommand => ({
-  type: 'record',
+const dart = (ownerId: string, sector: number, multiplier = 1) => ({
+  type: 'record' as const,
   ownerId,
   values: { sector, multiplier },
 });
@@ -157,66 +155,39 @@ describe('X01 sector scoring and visit rules', () => {
     expect(state).toEqual(game.initialState(config));
   });
   it('replays a corrected impact and confirmed undo from pinned local records', async () => {
-    const db = new LocalDatabase(crypto.randomUUID());
-    try {
-      await seedJournal(db);
-      await new CatalogRepository(db).initialize(timestamp);
-      const match = await new DeclarativeRepository(db).create({
-        id: 'darts-match',
-        versionId: x01Version(301, true, '').id,
-        mode: 'individual',
-        playerIds: ['alice', 'lucas'],
-        teams: [],
-        organizerPlayerId: 'alice',
-        cooperativeName: '',
-        createdAt: timestamp,
-      });
-      const journal = new MatchJournal(db);
-      async function submit(action: Record<string, unknown>) {
-        const previous = await journal.read(match.id);
-        return journal.submit({
-          matchId: match.id,
-          eventId: crypto.randomUUID(),
-          commandId: crypto.randomUUID(),
-          expectedVersion: previous.projection.lastEventSequence,
-          actorPlayerId: 'alice',
-          deviceId: 'test-device',
-          timestamp,
-          action: action as never,
-        });
-      }
-      await submit({ type: 'start' });
-      const first = await submit(dart('alice', 20, 3));
-      const corrected = await submit({
-        type: 'correct',
-        targetEventId: first.audit.at(-1)!.event.id,
-        replacement: dart('alice', 25, 2),
-      });
-      expect(corrected.state.totals.alice).toBe(251);
-      await submit({ type: 'undo', targetEventId: corrected.audit.at(-1)!.event.id });
-      db.close();
-      await db.open();
-      expect((await journal.read(match.id)).state.totals.alice).toBe(301);
-      const aggregate = await submit({
-        type: 'record',
-        ownerId: 'alice',
-        values: { total: 180, checkout: 0 },
-      });
-      expect(aggregate.state.totals.alice).toBe(121);
-      const revised = await submit({
-        type: 'correct',
-        targetEventId: aggregate.audit.at(-1)!.event.id,
-        replacement: { type: 'record', ownerId: 'alice', values: { total: 120, checkout: 0 } },
-      });
-      expect(revised.state.totals.alice).toBe(181);
-      await submit({ type: 'undo', targetEventId: revised.audit.at(-1)!.event.id });
-      db.close();
-      await db.open();
-      expect((await journal.read(match.id)).state.totals.alice).toBe(301);
-      expect(match.rulesSnapshot).toEqual(x01Version(301, true, timestamp));
-    } finally {
-      db.close();
-      await db.delete();
-    }
+    const db = openDatabase();
+    await seedCatalog(db);
+    const match = await new DeclarativeRepository(db).create(
+      individualMatch('darts-match', x01Version(301, true, '').id),
+    );
+    const { journal, submit } = await startGame(db, match.id);
+    const first = await submit(dart('alice', 20, 3));
+    const corrected = await submit({
+      type: 'correct',
+      targetEventId: first.audit.at(-1)!.event.id,
+      replacement: dart('alice', 25, 2),
+    });
+    expect(corrected.state.totals.alice).toBe(251);
+    await submit({ type: 'undo', targetEventId: corrected.audit.at(-1)!.event.id });
+    db.close();
+    await db.open();
+    expect((await journal.read(match.id)).state.totals.alice).toBe(301);
+    const aggregate = await submit({
+      type: 'record',
+      ownerId: 'alice',
+      values: { total: 180, checkout: 0 },
+    });
+    expect(aggregate.state.totals.alice).toBe(121);
+    const revised = await submit({
+      type: 'correct',
+      targetEventId: aggregate.audit.at(-1)!.event.id,
+      replacement: { type: 'record', ownerId: 'alice', values: { total: 120, checkout: 0 } },
+    });
+    expect(revised.state.totals.alice).toBe(181);
+    await submit({ type: 'undo', targetEventId: revised.audit.at(-1)!.event.id });
+    db.close();
+    await db.open();
+    expect((await journal.read(match.id)).state.totals.alice).toBe(301);
+    expect(match.rulesSnapshot).toEqual(x01Version(301, true, timestamp));
   });
 });

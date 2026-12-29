@@ -1,0 +1,27 @@
+{
+  "players": ["Zoé", "Alex"],
+  "scores": [
+    { "language": "fr", "phrase": "Ajoute vingt points à ZOE !", "points": 20 },
+    { "language": "en", "phrase": "Add 20 points to Zoé", "points": 20 },
+    { "language": "fr", "phrase": "Zéro point", "points": 0 },
+    { "language": "en", "phrase": "45", "points": 45 },
+    { "language": "fr", "phrase": "180", "points": 180 },
+    { "language": "fr", "phrase": "Ajoute quatre-vingt-sept points à Zoé.", "points": 87 }
+  ],
+  "rejected": {
+    "en": [
+      "Add 2 points for Alex",
+      "Add -1",
+      "Add 181",
+      "Add 20 more",
+      "20 to Zoe to Alex",
+      "two plus one",
+      "Add 1 to",
+      "20 points for someone",
+      "181",
+      "-10",
+      "1.2"
+    ],
+    "fr": ["Ajouter 10 et 20 points", "8 à Zo", "Ajoute 3 points à Alex"]
+  }
+}

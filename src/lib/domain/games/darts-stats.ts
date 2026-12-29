@@ -16,7 +16,22 @@ type Visit = {
   total?: number;
 };
 
-export function dartsScorecard(match: MatchRecord, audit: readonly AuditEntry[]) {
+export type DartObservation = {
+  id: string;
+  visitIndex: number;
+  sector?: number;
+  multiplier?: number;
+  remaining: number;
+  marks: number;
+  endOfLeg: boolean;
+  points?: number;
+};
+
+export function dartsScorecard(
+  match: MatchRecord,
+  audit: readonly AuditEntry[],
+  observe?: (observation: DartObservation) => void,
+) {
   const definition = match.rulesSnapshot.definition;
   const cricket = definition.engine === 'cricket';
   const base = cricket ? createCricketGame(definition) : createX01Game(definition);
@@ -60,6 +75,7 @@ export function dartsScorecard(match: MatchRecord, audit: readonly AuditEntry[])
       const stats = totals.get(id)!;
       const delta = next.totals[id]! - previous.totals[id]!;
       visitPoints += cricket ? delta : -delta;
+      let scoredMarks = 0;
       if ('marks' in previous && 'marks' in next) {
         const before = previous.marks[id]!;
         const marks = next.marks[id]!.reduce(
@@ -68,8 +84,21 @@ export function dartsScorecard(match: MatchRecord, audit: readonly AuditEntry[])
         );
         stats.marks += marks;
         visitMarks += marks;
+        const target = command.values.sector;
+        // An open opposing target can also earn points after our third mark.
+        scoredMarks = marks + (target ? delta / target : 0);
       }
       const { sector, multiplier, total } = command.values;
+      observe?.({
+        id,
+        visitIndex: stats.visits,
+        sector,
+        multiplier,
+        remaining: previous.totals[id]!,
+        marks: scoredMarks,
+        endOfLeg: next.status === 'finished',
+        points: next.dartsUsed === 0 ? visitPoints : undefined,
+      });
       if (sector !== undefined && multiplier !== undefined) darts.push({ sector, multiplier });
       if (next.dartsUsed === 0) {
         const bust = 'bust' in next && next.bust;

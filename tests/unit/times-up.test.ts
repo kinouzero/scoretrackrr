@@ -1,4 +1,4 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { describe, expect, it } from 'vitest';
 import {
   createTimesUpGame,
@@ -9,13 +9,12 @@ import {
 import type { EngineState, ScoreCommand } from '../../src/lib/domain/engine/types';
 import { createGame } from '../../src/lib/domain/games/engine';
 import { decodeGameTransfer, encodeGameTransfer } from '../../src/lib/domain/games/transfer';
-import { LocalDatabase } from '../../src/lib/storage/database';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
 import { MatchJournal } from '../../src/lib/storage/journal';
 import { TeamRepository } from '../../src/lib/storage/teams';
 import { BackupRepository } from '../../src/lib/storage/backup';
-import { seedJournal, timestamp } from '../fixtures/journal';
+import { timestamp, seedCatalog, startGame } from '../fixtures/journal';
+
 const config = { mode: 'teams' as const, ownerIds: ['blue', 'red'] };
 const game = createTimesUpGame(timesUpVersion('').definition);
 const base = Date.parse(timestamp);
@@ -134,42 +133,14 @@ describe('Times Up Party', () => {
     );
   });
   it('rejects a one-person team before creating any match records', async () => {
-    const db = new LocalDatabase(crypto.randomUUID());
-    try {
-      await seedJournal(db);
-      await new CatalogRepository(db).initialize(timestamp);
-      const blue = (await db.teams.get('blue'))!;
-      await new TeamRepository(db).saveTeam({ ...blue, format: 'free' }, ['alice']);
-      const before = await db.matches.count();
-      await expect(
-        new DeclarativeRepository(db).create({
-          id: 'invalid-times-match',
-          versionId: timesUpVersion('').id,
-          mode: 'teams',
-          playerIds: [],
-          teams: [
-            { id: 'blue', revision: (await db.teams.get('blue'))!.revision ?? 0 },
-            { id: 'red', revision: (await db.teams.get('red'))!.revision ?? 0 },
-          ],
-          organizerPlayerId: 'alice',
-          cooperativeName: '',
-          createdAt: timestamp,
-        }),
-      ).rejects.toThrow('invalid_record');
-      expect(await db.matches.count()).toBe(before);
-    } finally {
-      db.close();
-      await db.delete();
-    }
-  });
-  it('replays timers, corrects/undoes scoring and restores a full backup without a schema change', async () => {
-    const db = new LocalDatabase(crypto.randomUUID()),
-      copy = new LocalDatabase(crypto.randomUUID());
-    try {
-      await seedJournal(db);
-      await new CatalogRepository(db).initialize(timestamp);
-      const match = await new DeclarativeRepository(db).create({
-        id: 'times-match',
+    const db = openDatabase();
+    await seedCatalog(db);
+    const blue = (await db.teams.get('blue'))!;
+    await new TeamRepository(db).saveTeam({ ...blue, format: 'free' }, ['alice']);
+    const before = await db.matches.count();
+    await expect(
+      new DeclarativeRepository(db).create({
+        id: 'invalid-times-match',
         versionId: timesUpVersion('').id,
         mode: 'teams',
         playerIds: [],
@@ -180,55 +151,55 @@ describe('Times Up Party', () => {
         organizerPlayerId: 'alice',
         cooperativeName: '',
         createdAt: timestamp,
-      });
-      const journal = new MatchJournal(db);
-      async function submit(cmd: Record<string, unknown>) {
-        const view = await journal.read(match.id);
-        return journal.submit({
-          matchId: match.id,
-          eventId: crypto.randomUUID(),
-          commandId: crypto.randomUUID(),
-          expectedVersion: view.projection.lastEventSequence,
-          actorPlayerId: 'alice',
-          deviceId: 'test-device',
-          timestamp,
-          action: cmd as never,
-        });
-      }
-      await submit({ type: 'start' });
-      await submit(action(0));
-      db.close();
-      await db.open();
-      expect(
-        timerRemaining(game.inspect((await journal.read(match.id)).state, config), base + 15_000),
-      ).toBe(15_000);
-      const scored = await submit(action(2, 0, base + 30_000, 40));
-      const corrected = await submit({
-        type: 'correct',
-        targetEventId: scored.audit.at(-1)!.event.id,
-        replacement: action(2, 0, base + 30_000, 10),
-      });
-      expect(game.inspect(corrected.state, config)).toMatchObject({
-        round: 1,
-        cards: 30,
-        totals: { blue: 10, red: 0 },
-      });
-      const undone = await submit({
-        type: 'undo',
-        targetEventId: corrected.audit.at(-1)!.event.id,
-      });
-      expect(game.inspect(undone.state, config)).toMatchObject({
-        turn: 0,
-        cards: 40,
-        deadline: base + 30_000,
-      });
-      await new BackupRepository(copy).restore(await new BackupRepository(db).export(timestamp));
-      expect((await new MatchJournal(copy).read(match.id)).state).toEqual(undone.state);
-    } finally {
-      for (const database of [db, copy]) {
-        database.close();
-        await database.delete();
-      }
-    }
+      }),
+    ).rejects.toThrow('invalid_record');
+    expect(await db.matches.count()).toBe(before);
+  });
+  it('replays timers, corrects/undoes scoring and restores a full backup without a schema change', async () => {
+    const db = openDatabase(),
+      copy = openDatabase();
+    await seedCatalog(db);
+    const match = await new DeclarativeRepository(db).create({
+      id: 'times-match',
+      versionId: timesUpVersion('').id,
+      mode: 'teams',
+      playerIds: [],
+      teams: [
+        { id: 'blue', revision: (await db.teams.get('blue'))!.revision ?? 0 },
+        { id: 'red', revision: (await db.teams.get('red'))!.revision ?? 0 },
+      ],
+      organizerPlayerId: 'alice',
+      cooperativeName: '',
+      createdAt: timestamp,
+    });
+    const { journal, submit } = await startGame(db, match.id);
+    await submit(action(0));
+    db.close();
+    await db.open();
+    expect(
+      timerRemaining(game.inspect((await journal.read(match.id)).state, config), base + 15_000),
+    ).toBe(15_000);
+    const scored = await submit(action(2, 0, base + 30_000, 40));
+    const corrected = await submit({
+      type: 'correct',
+      targetEventId: scored.audit.at(-1)!.event.id,
+      replacement: action(2, 0, base + 30_000, 10),
+    });
+    expect(game.inspect(corrected.state, config)).toMatchObject({
+      round: 1,
+      cards: 30,
+      totals: { blue: 10, red: 0 },
+    });
+    const undone = await submit({
+      type: 'undo',
+      targetEventId: corrected.audit.at(-1)!.event.id,
+    });
+    expect(game.inspect(undone.state, config)).toMatchObject({
+      turn: 0,
+      cards: 40,
+      deadline: base + 30_000,
+    });
+    await new BackupRepository(copy).restore(await new BackupRepository(db).export(timestamp));
+    expect((await new MatchJournal(copy).read(match.id)).state).toEqual(undone.state);
   });
 });

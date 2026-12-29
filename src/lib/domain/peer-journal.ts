@@ -45,11 +45,12 @@ export function encodePeerJournal(match: MatchRecord, events: readonly ScoreEven
         ),
       ),
       rulesSnapshot: match.rulesSnapshot,
-      playersSnapshot: match.playersSnapshot.map(({ id, displayName, color, isGuest }) => ({
+      playersSnapshot: match.playersSnapshot.map(({ id, displayName, color }) => ({
         id,
         displayName,
         color,
-        isGuest,
+        // The v1 wire format requires this boolean even for ordinary profiles.
+        isGuest: false,
       })),
       teamsSnapshot: match.teamsSnapshot.map(({ id, name, color, playerIds }) => ({
         id,
@@ -127,6 +128,7 @@ export function decodePeerJournal(text: string) {
       !/^#[a-fA-F0-9]{6}$/.test(player.color)
     )
       throw new Error('INVALID_PEER_JOURNAL');
+    delete player.isGuest;
   }
   for (const team of match.teamsSnapshot) {
     exact(team, ['id', 'name', 'color', 'playerIds']);

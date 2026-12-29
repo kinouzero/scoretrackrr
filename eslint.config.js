@@ -1,13 +1,11 @@
 import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
-import svelte from 'eslint-plugin-svelte';
 import globals from 'globals';
 import ts from 'typescript-eslint';
 
 export default ts.config(
   {
     ignores: [
-      '.svelte-kit/**',
       'build/**',
       'build-ios/**',
       'dist/**',
@@ -15,22 +13,14 @@ export default ts.config(
       'android/**',
       'coverage/**',
       'node_modules/**',
-      'test-results/**',
-      'playwright-report/**',
       'src/lib/domain/engine/validators.generated.js',
     ],
   },
   js.configs.recommended,
   ...ts.configs.recommended,
-  ...svelte.configs.recommended,
   prettier,
-  ...svelte.configs.prettier,
   {
-    languageOptions: { globals: { ...globals.browser, ...globals.node, ...globals.serviceworker } },
-  },
-  {
-    files: ['**/*.svelte', '**/*.svelte.ts'],
-    languageOptions: { parserOptions: { parser: ts.parser } },
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
   },
   {
     files: ['src/lib/domain/**/*.ts'],
@@ -48,18 +38,7 @@ export default ts.config(
       'no-restricted-imports': [
         'error',
         {
-          patterns: [
-            'svelte',
-            'svelte/*',
-            'dexie',
-            '$app/*',
-            '$env/*',
-            '#lib/storage/*',
-            '#lib/application/*',
-            '#lib/components/*',
-            '#lib/multiplayer/*',
-            'node:*',
-          ],
+          patterns: ['dexie', '#lib/storage/*', '#lib/application/*', 'node:*'],
         },
       ],
       'no-restricted-globals': [

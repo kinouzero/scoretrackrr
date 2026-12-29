@@ -1,0 +1,36 @@
+<resources>
+    <string name="live_title">Partie en direct</string>
+    <string name="live_announcements">Annonces vocales</string>
+    <string name="live_local_tts">Installez une voix hors ligne pour cette langue dans les réglages de synthèse vocale de l’appareil.</string>
+    <string name="live_voice">Commandes vocales</string>
+    <string name="live_voice_description">Touchez le micro pendant une partie. Vérifiez chaque commande avant de valider. La reconnaissance hors ligne nécessite Android 12 ou une version ultérieure.</string>
+    <string name="live_notice">Score sur l’écran verrouillé</string>
+    <string name="live_permission">Autorisez les notifications de Scoretrackrr dans les réglages de l’appareil.</string>
+    <string name="live_external">Écran externe</string>
+    <string name="live_audience">Afficher les noms et les scores sur l’écran connecté pendant la consultation de la partie.</string>
+    <string name="live_no_screen">Impossible d’utiliser l’écran externe.</string>
+    <string name="live_unavailable">Cette fonctionnalité est indisponible sur cet appareil.</string>
+    <string name="live_microphone">Dicter une commande</string>
+    <string name="live_listening">Écoute en cours…</string>
+    <string name="live_example">Essayez « 60 points », « Ajoute 3 points à Alex », « Annule le dernier score » ou « Joueur suivant », selon le jeu.</string>
+    <string name="live_ambiguous">Vérifiez le nom, le tour et le score. Seules les actions disponibles et les noms sans ambiguïté sont acceptés.</string>
+    <string name="live_voice_unavailable">La reconnaissance hors ligne est indisponible. Vérifiez les langues vocales installées.</string>
+    <string name="live_voice_failed">Commande non reconnue. Touchez le micro pour réessayer.</string>
+    <string name="live_voice_permission">Autorisez l’accès au micro dans les réglages pour dicter une commande.</string>
+    <string name="live_approve">Confirmer la commande</string>
+    <string name="live_score">%1$s · Score %2$d</string>
+    <string name="live_next">Joueur suivant. Les fléchettes restantes compteront comme ratées.</string>
+    <string name="live_undo">Annuler le dernier score</string>
+    <string name="live_stale">La partie a changé. Réessayez.</string>
+    <string name="live_winner">Victoire de %1$s</string>
+    <string name="live_remaining">%1$s, reste %2$s</string>
+    <string name="live_turn">À %1$s de jouer</string>
+    <string name="live_checkout">Sortie possible, %1$s</string>
+    <string name="live_double">Double %1$s</string>
+    <string name="live_triple">Triple %1$s</string>
+    <string name="live_bull">Bull</string>
+    <string name="live_dbl_bull">Double bull</string>
+    <string name="live_finished">Partie terminée</string>
+    <string name="live_timer">Temps écoulé</string>
+    <string name="live_undo_done">Dernier score annulé</string>
+</resources>

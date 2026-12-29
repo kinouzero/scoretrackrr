@@ -1,4 +1,4 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { describe, expect, it } from 'vitest';
 import {
   createSixNimmtGame,
@@ -8,17 +8,16 @@ import {
 import { createGame } from '../../src/lib/domain/games/engine';
 import { decodeGameTransfer, encodeGameTransfer } from '../../src/lib/domain/games/transfer';
 import type { EngineState, ScoreCommand } from '../../src/lib/domain/engine/types';
-import { LocalDatabase } from '../../src/lib/storage/database';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
 import { MatchJournal } from '../../src/lib/storage/journal';
 import { BackupRepository } from '../../src/lib/storage/backup';
 import { LocalStatistics } from '../../src/lib/domain/statistics';
-import { seedJournal, timestamp } from '../fixtures/journal';
+import { timestamp, seedCatalog, individualMatch, startGame } from '../fixtures/journal';
+
 const config = { mode: 'individual' as const, ownerIds: ['alice', 'bob'] };
 const game = createSixNimmtGame(sixNimmtVersion('').definition);
-const score = (ownerId: string, points: number, round = 1): ScoreCommand => ({
-  type: 'record',
+const score = (ownerId: string, points: number, round = 1) => ({
+  type: 'record' as const,
   ownerId,
   values: { points, round },
 });
@@ -130,75 +129,46 @@ describe('6 qui prend classic66', () => {
     ).toBe('6-qui-prend');
   });
   it('reopens a winning round by correction, undoes its slot and restores the complete backup', async () => {
-    const db = new LocalDatabase(crypto.randomUUID()),
-      copy = new LocalDatabase(crypto.randomUUID());
-    try {
-      await seedJournal(db);
-      await new CatalogRepository(db).initialize(timestamp);
-      const match = await new DeclarativeRepository(db).create({
-        id: 'six-match',
-        versionId: sixNimmtVersion('').id,
-        mode: 'individual',
-        playerIds: ['alice', 'lucas'],
-        teams: [],
-        organizerPlayerId: 'alice',
-        cooperativeName: '',
-        createdAt: timestamp,
-      });
-      const journal = new MatchJournal(db);
-      async function submit(action: Record<string, unknown>) {
-        const view = await journal.read(match.id);
-        return journal.submit({
-          matchId: match.id,
-          eventId: crypto.randomUUID(),
-          commandId: crypto.randomUUID(),
-          expectedVersion: view.projection.lastEventSequence,
-          actorPlayerId: 'alice',
-          deviceId: 'test-device',
-          timestamp,
-          action: action as never,
-        });
-      }
-      await submit({ type: 'start' });
-      await submit(score('alice', 5));
-      const winning = await submit(score('lucas', 66));
-      expect(winning.projection.status).toBe('finished');
-      const corrected = await submit({
-        type: 'correct',
-        targetEventId: winning.audit.at(-1)!.event.id,
-        replacement: score('lucas', 65),
-      });
-      expect(corrected.projection.status).toBe('in_progress');
-      await submit({ type: 'undo', targetEventId: corrected.audit.at(-1)!.event.id });
-      expect(
-        game.inspect((await journal.read(match.id)).state, {
-          ...config,
-          ownerIds: ['alice', 'lucas'],
-        }).entries.lucas,
-      ).toBeNull();
-      await submit(score('lucas', 66));
-      await new BackupRepository(copy).restore(await new BackupRepository(db).export(timestamp));
-      expect((await new MatchJournal(copy).read(match.id)).projection.winnerIds).toEqual(['alice']);
-      const stats = new LocalStatistics();
-      stats.add(match, { alice: 5, lucas: 66 }, ['alice']);
-      stats.add({ ...match, id: 'six-second-match' }, { alice: 2, lucas: 70 }, ['alice']);
-      expect(stats.result().rows.find((row) => row.ownerId === 'alice')).toMatchObject({
-        best: 2,
-        played: 2,
-        wins: 2,
-      });
-      expect(stats.result().rows.find((row) => row.ownerId === 'lucas')?.best).toBe(66);
-      db.close();
-      await db.open();
-      expect((await new MatchJournal(db).read(match.id)).state.totals).toEqual({
-        alice: 5,
-        lucas: 66,
-      });
-    } finally {
-      for (const database of [db, copy]) {
-        database.close();
-        await database.delete();
-      }
-    }
+    const db = openDatabase(),
+      copy = openDatabase();
+    await seedCatalog(db);
+    const match = await new DeclarativeRepository(db).create(
+      individualMatch('six-match', sixNimmtVersion('').id),
+    );
+    const { journal, submit } = await startGame(db, match.id);
+    await submit(score('alice', 5));
+    const winning = await submit(score('lucas', 66));
+    expect(winning.projection.status).toBe('finished');
+    const corrected = await submit({
+      type: 'correct',
+      targetEventId: winning.audit.at(-1)!.event.id,
+      replacement: score('lucas', 65),
+    });
+    expect(corrected.projection.status).toBe('in_progress');
+    await submit({ type: 'undo', targetEventId: corrected.audit.at(-1)!.event.id });
+    expect(
+      game.inspect((await journal.read(match.id)).state, {
+        ...config,
+        ownerIds: ['alice', 'lucas'],
+      }).entries.lucas,
+    ).toBeNull();
+    await submit(score('lucas', 66));
+    await new BackupRepository(copy).restore(await new BackupRepository(db).export(timestamp));
+    expect((await new MatchJournal(copy).read(match.id)).projection.winnerIds).toEqual(['alice']);
+    const stats = new LocalStatistics();
+    stats.add(match, { alice: 5, lucas: 66 }, ['alice']);
+    stats.add({ ...match, id: 'six-second-match' }, { alice: 2, lucas: 70 }, ['alice']);
+    expect(stats.result().rows.find((row) => row.ownerId === 'alice')).toMatchObject({
+      best: 2,
+      played: 2,
+      wins: 2,
+    });
+    expect(stats.result().rows.find((row) => row.ownerId === 'lucas')?.best).toBe(66);
+    db.close();
+    await db.open();
+    expect((await new MatchJournal(db).read(match.id)).state.totals).toEqual({
+      alice: 5,
+      lucas: 66,
+    });
   });
 });

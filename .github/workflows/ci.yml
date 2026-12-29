@@ -5,38 +5,17 @@ on:
     tags: ['v[0-9]*.[0-9]*.[0-9]*']
   pull_request:
   workflow_dispatch:
-    inputs:
-      granboard_release_tag:
-        description: Published stable tag that needs its GranBoard relay image
-        type: string
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.granboard_release_tag && format('refs/tags/{0}', inputs.granboard_release_tag) || github.ref }}
-  cancel-in-progress: ${{ inputs.granboard_release_tag == '' && !startsWith(github.ref, 'refs/tags/') }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  proxy:
-    if: ${{ !inputs.granboard_release_tag }}
-    name: GranBoard proxy access
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sh tests/granboard-proxy.sh
-
   verify:
-    if: ${{ !inputs.granboard_release_tag }}
-    name: Application checks, browsers and coverage
+    name: Scoring, migration and release checks
     timeout-minutes: 30
     runs-on: ubuntu-24.04
-    container:
-      # Keep the bundled browsers in sync with @playwright/test in package.json.
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-      options: --user 1001 --ipc=host
-    defaults:
-      run:
-        shell: bash
     outputs:
       publish: ${{ steps.eligibility.outputs.publish }}
     steps:
@@ -53,6 +32,7 @@ jobs:
         id: eligibility
         run: |
           if [[ "$GITHUB_EVENT_NAME" == 'push' && "$GITHUB_REF" == refs/tags/* ]]; then
+            test "$GITHUB_REPOSITORY" = "kinouzero/scoretrackrr"
             git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master
             node scripts/release-eligibility.mjs
             echo 'publish=true' >> "$GITHUB_OUTPUT"
@@ -63,44 +43,44 @@ jobs:
       - run: pnpm check
       - run: pnpm lint
       - run: python3 -B -m unittest discover -s tests -p '*_test.py'
-      - run: pnpm mobile:build
-      - run: pnpm test:coverage --maxWorkers=4
       - run: pnpm build
-        env:
-          COVERAGE: '1'
-      - run: pnpm test:e2e --workers=2 --max-failures=1
-        id: browser
-        env:
-          COVERAGE: '1'
-      - run: pnpm coverage:report
+      - run: pnpm coverage
       - name: Upload source coverage reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: source-coverage
-          path: |
-            coverage/combined/
-            coverage/unit/coverage-summary.json
-            coverage/browser/coverage-summary.json
+          path: coverage/unit/
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload browser failure and retry diagnostics
-        if: ${{ !cancelled() && (steps.browser.outcome == 'success' || steps.browser.outcome == 'failure') }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  android:
+    name: Verify Android build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          name: browser-failure-diagnostics
-          path: |
-            test-results/**/trace.zip
-            test-results/**/error-context.md
-          if-no-files-found: ignore
-          retention-days: 7
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Select JDK 21 and install Android SDK 37
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          JAVA_HOME="$JAVA_HOME_21_X64" sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+      - run: pnpm mobile:android
+      - name: Verify release packages with a disposable signing key
+        if: github.ref_type != 'tag' || vars.ANDROID_SIGNING_CERT_SHA256 == ''
+        env:
+          ANDROID_BUILD_NUMBER: ${{ github.run_number }}
+        run: pnpm mobile:android:release
 
   ios:
     name: Verify iPhone and iPad archive
-    needs: [verify, proxy]
-    if: ${{ needs.verify.outputs.publish == 'true' }}
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,19 +93,13 @@ jobs:
       - run: pnpm mobile:ios
 
   publish:
-    name: GitHub release and container images
-    needs: [verify, proxy, ios]
-    if: >-
-      ${{ !cancelled() &&
-      ((needs.verify.result == 'success' && needs.proxy.result == 'success' && needs.ios.result == 'success' && needs.verify.outputs.publish == 'true') ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.granboard_release_tag != '')) }}
+    name: Create GitHub release
+    needs: [verify, android, ios]
+    if: ${{ needs.verify.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 5
     permissions:
       contents: write
-      packages: write
-    env:
-      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,182 +107,165 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      - name: Verify release source before publishing
-        id: source
+      - name: Recheck the remote tag and master before publishing
+        run: |
+          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
+          node scripts/release-eligibility.mjs
+      - name: Publish mobile release notes
         env:
-          RELEASE_TAG: ${{ inputs.granboard_release_tag || github.ref_name }}
-          RELAY_ONLY: ${{ github.event_name == 'workflow_dispatch' }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master
-          if [[ "$RELAY_ONLY" == true ]]; then
-            [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$ ]]
-            revision=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
-            git merge-base --is-ancestor "$revision" refs/remotes/origin/master
-            version=$(git show "$revision:package.json" | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).version')
-            test "$version" = "${RELEASE_TAG#v}"
-            published=$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease) | not')
-            test "$published" = true
-          else
-            node scripts/release-eligibility.mjs
-            revision="$GITHUB_SHA"
-            version="${RELEASE_TAG#v}"
-          fi
-          {
-            echo "version=$version"
-            echo "revision=$revision"
-          } >> "$GITHUB_OUTPUT"
-      - name: Prepare the tagged relay sources
-        id: relay_context
-        if: ${{ inputs.granboard_release_tag != '' }}
-        env:
-          RELEASE_SHA: ${{ steps.source.outputs.revision }}
-        run: |
-          context=$(mktemp -d "$RUNNER_TEMP/granboard-release.XXXXXXXX")
-          git archive "$RELEASE_SHA" LICENSE docker/granboard/relay.py | tar -x -C "$context"
-          cp docker/granboard/Dockerfile "$context/docker/granboard/Dockerfile"
-          echo "path=$context" >> "$GITHUB_OUTPUT"
-      - name: Check Docker Hub configuration
-        env:
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          test -n "$DOCKERHUB_USERNAME" || { echo 'Set DOCKERHUB_USERNAME as a repository variable or secret.' >&2; exit 1; }
-          test -n "$DOCKERHUB_TOKEN" || { echo 'Set the DOCKERHUB_TOKEN repository secret.' >&2; exit 1; }
-          [[ "$DOCKERHUB_USERNAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo 'Invalid Docker Hub username.' >&2; exit 1; }
-      - name: Set image names and version
-        id: images
-        env:
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          {
-            echo "ghcr=ghcr.io/${REPOSITORY,,}"
-            echo "dockerhub=docker.io/$DOCKERHUB_USERNAME/scoretrackrr"
-          } >> "$GITHUB_OUTPUT"
-      - name: Package and verify the release Compose files
-        id: compose_bundle
-        if: ${{ !inputs.granboard_release_tag }}
-        env:
-          GHCR_IMAGE: ${{ steps.images.outputs.ghcr }}
-          VERSION: ${{ steps.source.outputs.version }}
-        run: |
-          compose_archive="$RUNNER_TEMP/scoretrackrr-compose-$GITHUB_REF_NAME.tar.gz"
-          git archive --format=tar.gz --output="$compose_archive" HEAD \
-            compose.yaml compose.granboard.yaml docker/granboard/.env.example
-          bundle=$(mktemp -d "$RUNNER_TEMP/scoretrackrr-compose.XXXXXXXX")
-          tar -xzf "$compose_archive" -C "$bundle"
-          compose=(docker compose --env-file /dev/null -f "$bundle/compose.yaml")
-          web=$("${compose[@]}" config --images)
-          test "$("${compose[@]}" config --services)" = app
-          compose+=(-f "$bundle/compose.granboard.yaml")
-          test "$("${compose[@]}" config --services | sort)" = $'app\ngranboard'
-          images=$("${compose[@]}" config --images)
-          test "$web" = "$GHCR_IMAGE:$VERSION"
-          grep -Fxq "$web" <<< "$images"
-          grep -Fxq "$GHCR_IMAGE:granboard-$VERSION" <<< "$images"
-          echo "archive=$compose_archive" >> "$GITHUB_OUTPUT"
-      - name: Set up ARM emulation
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-        with:
-          buildkitd-config-inline: |
-            [registry."docker.io"]
-              mirrors = ["mirror.gcr.io"]
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Log in to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Publish the web image to both registries
-        if: ${{ !inputs.granboard_release_tag }}
-        id: web
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ${{ steps.images.outputs.ghcr }}:${{ steps.source.outputs.version }}
-            ${{ steps.images.outputs.ghcr }}:${{ github.ref_name }}
-            ${{ steps.images.outputs.dockerhub }}:${{ steps.source.outputs.version }}
-            ${{ steps.images.outputs.dockerhub }}:${{ github.ref_name }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.version=${{ steps.source.outputs.version }}
-            org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=release
-          cache-to: type=gha,mode=max,scope=release
-          provenance: true
-          sbom: true
-      - name: Publish the GranBoard relay image to both registries
-        id: relay
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: ${{ steps.relay_context.outputs.path || '.' }}
-          file: ${{ steps.relay_context.outputs.path || '.' }}/docker/granboard/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ${{ steps.images.outputs.ghcr }}:granboard-${{ steps.source.outputs.version }}
-            ${{ steps.images.outputs.dockerhub }}:granboard-${{ steps.source.outputs.version }}
-          labels: |
-            org.opencontainers.image.title=Scoretrackrr GranBoard Relay
-            org.opencontainers.image.description=Bluetooth relay for GranBoard 3s
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.version=${{ steps.source.outputs.version }}
-            org.opencontainers.image.revision=${{ steps.source.outputs.revision }}
-          cache-from: type=gha,scope=release-granboard
-          cache-to: type=gha,mode=max,scope=release-granboard
-          provenance: true
-          sbom: true
-      - name: Create GitHub release after publishing web and relay images
-        if: ${{ !inputs.granboard_release_tag }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          GHCR_IMAGE: ${{ steps.images.outputs.ghcr }}
-          DOCKERHUB_IMAGE: ${{ steps.images.outputs.dockerhub }}
-          VERSION: ${{ steps.source.outputs.version }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
-          WEB_DIGEST: ${{ steps.web.outputs.digest }}
-          RELAY_DIGEST: ${{ steps.relay.outputs.digest }}
-          COMPOSE_ARCHIVE: ${{ steps.compose_bundle.outputs.archive }}
         run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Keeping the existing release."
+            exit 0
+          fi
           notes="$RUNNER_TEMP/release-notes.md"
           cat > "$notes" <<EOF
-          ## Web image (linux/amd64 and linux/arm64)
+          ## Scoretrackrr for phones and tablets
 
-          - \`$GHCR_IMAGE:$VERSION\`
-          - \`$DOCKERHUB_IMAGE:$VERSION\`
+          See the [installation guide]($REPO_URL/wiki/Install-and-Update) for iPhone, iPad and Android.
 
-          Image digest: \`$WEB_DIGEST\`.
-
-          ## GranBoard relay image (linux/amd64 and linux/arm64)
-
-          - \`$GHCR_IMAGE:granboard-$VERSION\`
-          - \`$DOCKERHUB_IMAGE:granboard-$VERSION\`
-
-          Image digest: \`$RELAY_DIGEST\`.
-
-          Follow the [GranBoard relay setup guide]($REPO_URL/wiki/Hosting#optional-granboard-relay-for-iphone).
+          Read the [guide to saved games]($REPO_URL/wiki/Backups) before changing devices or moving from the 0.2.0 beta. Version 0.3.0 has a separate library.
           EOF
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo 'Release already exists; leaving its notes and assets unchanged.'
-          else
-            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes --notes-file "$notes" "$COMPOSE_ARCHIVE"
-          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes --notes-file "$notes"
+
+  android-distribution:
+    name: Sign Android packages
+    needs: [verify, publish]
+    if: github.event_name == 'push' && needs.verify.outputs.publish == 'true' && vars.ANDROID_SIGNING_CERT_SHA256 != ''
+    environment: android-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      bundle-sha256: ${{ steps.packages.outputs.sha256 }}
+    permissions:
+      contents: write
+    env:
+      ANDROID_BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Select JDK 21 and install Android SDK 37
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          JAVA_HOME="$JAVA_HOME_21_X64" sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+      - run: pnpm install --frozen-lockfile
+      - name: Build and verify the release APK and app bundle without release credentials
+        run: pnpm mobile:android:release
+      - name: Recheck the version tag and master before signing
+        run: |
+          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
+          node scripts/release-eligibility.mjs
+      - name: Sign and verify the APK and app bundle
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+        run: python3 -B scripts/android_release.py sign
+      - name: Record the verified bundle digest for Google Play
+        id: packages
+        run: |
+          directory="dist/android/${GITHUB_REF_NAME#v}-$ANDROID_BUILD_NUMBER"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+          cd "$directory"
+          awk '/-mobile\.aab$/ { print "sha256=" $1 }' SHA256SUMS >> "$GITHUB_OUTPUT"
+      - name: Keep the signed bundle for Google Play
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-bundles-${{ github.ref_name }}-${{ github.run_number }}
+          path: |
+            ${{ steps.packages.outputs.directory }}/*-mobile.aab
+            ${{ steps.packages.outputs.directory }}/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+      - name: Attach the verified APK to this release without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
+          node scripts/release-eligibility.mjs
+          cd "dist/android/${GITHUB_REF_NAME#v}-$ANDROID_BUILD_NUMBER"
+          sha256sum --check SHA256SUMS
+          grep '\.apk$' SHA256SUMS > APK-SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" "scoretrackrr-${GITHUB_REF_NAME#v}-$ANDROID_BUILD_NUMBER-mobile.apk" APK-SHA256SUMS
+
+  google-play-internal:
+    name: Verify and update Google Play internal testing
+    needs: [verify, android-distribution]
+    if: github.event_name == 'push' && needs.verify.outputs.publish == 'true'
+    environment: google-play-internal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: scoretrackrr-google-play-internal
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-bundles-${{ github.ref_name }}-${{ github.run_number }}
+          path: ${{ runner.temp }}/play
+          digest-mismatch: error
+      - name: Verify the tag and signed bundle before Google authentication
+        env:
+          ANDROID_BUNDLE_SHA256: ${{ needs.android-distribution.outputs.bundle-sha256 }}
+        run: |
+          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
+          node scripts/release-eligibility.mjs
+          cd "$RUNNER_TEMP/play"
+          [[ "$ANDROID_BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$ANDROID_BUNDLE_SHA256" "scoretrackrr-${GITHUB_REF_NAME#v}-$GITHUB_RUN_NUMBER-mobile.aab" | sha256sum --check
+      - name: Report pending Play Console setup
+        if: vars.GOOGLE_PLAY_INTERNAL_ENABLED != 'true'
+        run: |
+          echo '::notice::Signed bundle verified. Google Play upload is disabled.'
+          echo 'Complete the first internal rollout in Play Console, then enable delivery. The signed bundle is available for 30 days.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Request a short-lived Google Play token
+        if: vars.GOOGLE_PLAY_INTERNAL_ENABLED == 'true'
+        id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          access_token_lifetime: 600s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Deliver the signed app bundle to internal testers
+        if: vars.GOOGLE_PLAY_INTERNAL_ENABLED == 'true'
+        env:
+          GOOGLE_PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          ANDROID_BUNDLE_SHA256: ${{ needs.android-distribution.outputs.bundle-sha256 }}
+        run: node scripts/google-play-internal.mts
 
   testflight:
     name: Sign and upload the tagged iPhone and iPad build
     needs: [verify, publish]
     if: github.event_name == 'push' && needs.verify.outputs.publish == 'true'
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     environment: testflight
     timeout-minutes: 55
     permissions:
@@ -332,7 +289,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm mobile:build
-      - run: pnpm exec cap sync ios
       - name: Recheck the remote tag and master before signing
         run: |
           git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
@@ -350,10 +306,11 @@ jobs:
             [[ "$number" =~ ^[1-9][0-9]*$ ]] || exit 1
             echo "MOBILE_BUILD_NUMBER=$number" >> "$GITHUB_ENV"
           fi
-      - name: Determine the next build for this iOS version
+      - name: Verify the Scoretrackrr app and determine its next iOS build
         id: build
         timeout-minutes: 3
         env:
+          IOS_APP_ID: ${{ vars.IOS_APP_ID }}
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
@@ -364,7 +321,7 @@ jobs:
           MOBILE_BUILD_NUMBER: ${{ steps.build.outputs.number }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: bash scripts/build-ios.sh ci-archive
-      - name: Sign the App Store IPA with the distribution certificate and profile
+      - name: Sign the iPhone and iPad app and its Live Activities extension
         timeout-minutes: 10
         env:
           MOBILE_BUILD_NUMBER: ${{ steps.build.outputs.number }}
@@ -372,6 +329,7 @@ jobs:
           APPLE_DISTRIBUTION_P12_BASE64: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 }}
           APPLE_DISTRIBUTION_P12_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
           APPLE_APP_STORE_PROFILE_BASE64: ${{ secrets.APPLE_APP_STORE_PROFILE_BASE64 }}
+          APPLE_WIDGET_APP_STORE_PROFILE_BASE64: ${{ secrets.APPLE_WIDGET_APP_STORE_PROFILE_BASE64 }}
         run: python3 -B scripts/sign_ios.py
       - name: Recheck the remote tag and master before upload
         run: |
@@ -384,6 +342,7 @@ jobs:
         env:
           MOBILE_BUILD_NUMBER: ${{ steps.build.outputs.number }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          IOS_APP_ID: ${{ vars.IOS_APP_ID }}
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
@@ -420,6 +379,7 @@ jobs:
         env:
           MOBILE_BUILD_NUMBER: ${{ needs.testflight.outputs.build }}
           IPA_USES_NON_EXEMPT_ENCRYPTION: ${{ needs.testflight.outputs.encryption }}
+          IOS_APP_ID: ${{ vars.IOS_APP_ID }}
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}

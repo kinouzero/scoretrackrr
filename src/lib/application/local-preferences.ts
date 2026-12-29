@@ -19,7 +19,7 @@ export function readPreference<T>(
   }
 }
 function preferenceChanged(key: string) {
-  if (import.meta.env.MODE === 'mobile' && !key.startsWith('scoretrackrr.entry.'))
+  if (typeof window !== 'undefined' && !key.startsWith('scoretrackrr.entry.'))
     window.dispatchEvent(new Event('scoretrackrr:preference'));
 }
 

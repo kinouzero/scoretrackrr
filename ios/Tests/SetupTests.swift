@@ -1,0 +1,122 @@
+import Foundation
+
+extension EngineTests {
+    static func verifyClub(script: URL) throws {
+        let scenario = try Scenario(script: script)
+        try scenario.addPlayers(["Alice", "Béa", "Camille", "Danny", "Éric"])
+        let ids = try scenario.view().players.map(\.id)
+        let group = try scenario.view("friendGroup", ["name": "Friday", "members": ids])
+        try require(group.friendGroups?.first?.members == ids, "Group order lost")
+        let event = try scenario.view(
+            "competition", ["name": "Pairs", "members": ids, "gameId": "petanque", "format": "melee"])
+        let next = event.competitions?.first?.next
+        try require(next?.round == 1 && next?.pairs?.count == 2 && next?.bye != nil, "Rotating pair preview lost")
+        let first = try scenario.view(
+            "create", ["tableName": "A", "members": Array(ids.prefix(2)), "gameId": "yams"])
+        let second = try scenario.view(
+            "create", ["tableName": "B", "members": Array(ids.suffix(2)), "gameId": "qwixx"])
+        guard let a = first.match?.id, let b = second.match?.id else { throw Check("Missing table") }
+        try require(second.playTables?.count == 2 && second.active?.id == b, "Selected table unavailable")
+        let selected = try scenario.view("match", ["id": a])
+        try require(selected.active?.id == a, "Selected the wrong active table")
+        try require(
+            selected.friendGroups?.first?.members == ids && selected.competitions?.first?.next?.round == 1
+                && selected.matches.count == 2 && second.active?.id == b,
+            "Selecting another table dropped library data or changed the previous view")
+        let reopened = try scenario.view("match", ["id": b])
+        try require(reopened.active?.id == b && selected.active?.id == a, "Table change leaked across views")
+        let closed = try scenario.view("closeTable", ["id": a])
+        try require(closed.playTables?.count == 1 && closed.active?.id == b, "Other table paused")
+    }
+
+    static func verifyCompetition(script: URL) throws {
+        let scenario = try Scenario(script: script, lang: "en")
+        let ids = try scenario.addPlayers(["Léa", "Arthur"])
+        let room = try scenario.view("competition", ["name": "Friday", "format": "night", "members": ids])
+        guard let night = room.competitions?.first, night.next?.ids == ids else {
+            throw Check("Missing lineup for game night")
+        }
+        let playing = try scenario.view("create", ["gameId": "qwixx", "competitionId": night.id, "expected": 0])
+        guard let id = playing.match?.id, playing.competitions?.first?.pending == id else {
+            throw Check("Missing pending match")
+        }
+        let final = try scenario.view("score", ["id": id, "action": "score", "values": ["p0_blue": "4"]])
+        try require(final.competitions?.first?.table.first?.points == 1, "Game night points incorrect")
+        try require(final.byGame["qwixx"]?.stats.first?.form?.bestPoints == 10, "Points record lost")
+        guard let game = final.games.first(where: { $0.id == "qwixx" }) else { throw Check("Missing Qwixx") }
+        let suite = "app.scoretrackrr.quick." + UUID().uuidString
+        guard let defaults = UserDefaults(suiteName: suite) else { throw Check("No preferences") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        try require(game.quickStart(in: final, defaults: defaults)?["repeatId"] as? String == id, "No repeat")
+        defaults.set(["teams": "false"], forKey: "setup.qwixx")
+        let order = Array(ids.reversed())
+        defaults.set(order, forKey: "setupOrder.qwixx")
+        guard let request = game.quickStart(in: final, defaults: defaults) else { throw Check("No setup") }
+        try require(request["members"] as? [String] == order, "Saved order ignored")
+        let other = try scenario.view("create", request)
+        try require(other.competitions?.first?.played.count == 1, "Quick start altered game night")
+        defaults.set(order + ["missing"], forKey: "setupOrder.qwixx")
+        try require(
+            game.quickStart(in: final, defaults: defaults)?["repeatId"] as? String == id,
+            "The shortcut silently dropped a missing player")
+    }
+
+    static func verifySetup(_ games: [Game]) throws {
+        for gameID in ["darts", "cricket"] {
+            guard let game = games.first(where: { $0.id == gameID }) else {
+                throw Check("Missing darts game")
+            }
+            try require(game.allowsSets(["legs": "bestOf2"]), "Best-of series must allow sets")
+            try require(!game.allowsSets(["legs": "1"]), "Single-leg games must not offer sets")
+            let invalid = game.restoredOptions(["cork": "1", "legs": "invalid", "sets": "2"])
+            try require(invalid.isEmpty, "Invalid preset or stale cork was restored")
+            let long = game.restoredOptions(["legs": "bestOf8", "sets": "2"])
+            try require(long == ["legs": "bestOf8"], "Too many legs in a set")
+            let series = ["legs": "bestOf2", "sets": "2", "startingRule": "loser"]
+            try require(game.participantLimit(series) == 2, "A series can only have two sides")
+            try require(game.restoredOptions(series) == series, "Valid match settings dropped")
+            var single = series
+            single["legs"] = "1"
+            try require(game.activeOptions(single) == ["legs": "1"], "Stale multi-leg settings")
+        }
+        guard let six = games.first(where: { $0.id == "6-qui-prend" }),
+            let timer = games.first(where: { $0.id == "times-up" })
+        else { throw Check("Missing setup metadata") }
+        let regular = ["passCards": "true", "variableRows": "true"]
+        var surprises = regular
+        surprises["expansion"] = "surprises"
+        try require(
+            six.participantLimit(regular) == 10 && six.restoredOptions(regular) == regular,
+            "Unexpected 6 nimmt! settings")
+        try require(
+            six.participantLimit(surprises) == 8
+                && six.restoredOptions(surprises) == [
+                    "expansion": "surprises", "passCards": "false", "variableRows": "false",
+                ],
+            "Incompatible 6 nimmt! expansion or player limit")
+        let invalid = timer.restoredOptions(["durationSeconds": "0", "cardCount": "1001", "unknown": "200"])
+        try require(invalid.isEmpty, "Invalid values restored into timer fields")
+        var lineup = SetupLineup()
+        lineup.apply(["missing", "b", "b", "a", "c"], available: ["a", "b", "c"], limit: 2)
+        try require(lineup.adjusted && lineup.members == ["b", "a"], "Invalid favorite or lost order")
+        lineup.corkWinner = "b"
+        lineup.members.reverse()
+        try require(lineup.corkWinner == "b", "Reordering changed the cork winner")
+        lineup.members.removeFirst()
+        try require(lineup.corkWinner.isEmpty, "Hidden stale cork after returning to one player")
+        lineup.add("a", limit: 2)
+        lineup.add("c", limit: 2)
+        try require(lineup.members == ["b", "a"] && !lineup.adjusted, "New player exceeded the limit")
+        lineup.corkWinner = "a"
+        lineup.switchMode()
+        lineup.add("team", limit: 2)
+        lineup.add("team", limit: 2)
+        lineup.add(nil, limit: 2)
+        try require(lineup.members == ["team"] && lineup.corkWinner.isEmpty, "Mixed teams and players")
+        lineup.switchMode()
+        try require(lineup.members == ["b", "a"], "Changing mode lost the player order")
+        lineup.corkWinner = "b"
+        lineup.apply(["a", "b"], available: ["a", "b"], limit: 2)
+        try require(!lineup.adjusted && lineup.corkWinner.isEmpty, "Restoring a favorite reused the cork")
+    }
+}

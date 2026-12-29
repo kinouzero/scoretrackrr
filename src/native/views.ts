@@ -1,0 +1,83 @@
+import { gameCatalog } from '#lib/domain/games/catalog';
+import type { MatchRecord } from '#lib/domain/records';
+import { translate } from '#lib/i18n/index';
+import { tableRows } from './club';
+import { competitionViews } from './competitions';
+import { gameOptions } from './games';
+import { find, tables, teamMembers, type Library } from './library';
+import { type createMatchList, detail, gameName } from './matches';
+import { deckCatalog } from './party';
+import type { Lang } from './types';
+
+// A patch always replaces the selected scorecard. It cannot change profiles,
+// favorites, table assignments or historical stats. All other operations
+// (including a finish or a correction that reopens play) get a full view.
+const liveCommands = new Set(['partyCard', 'board', 'remote', 'undo', 'correct', 'score']);
+
+export function renderView(
+  lib: Library,
+  lang: Lang,
+  matchList: ReturnType<typeof createMatchList>,
+  match: MatchRecord | undefined,
+  op: string,
+  checkoutPage?: number,
+  original?: MatchRecord,
+) {
+  const card = match && detail(lib, match, lang, op === 'match' ? checkoutPage : undefined);
+  if (original && match && card && original.id === match.id) {
+    if (op === 'match') return { patch: { match: card } };
+    if (
+      liveCommands.has(op) &&
+      original.status === 'in_progress' &&
+      match.status === 'in_progress'
+    ) {
+      if (original === match) return { patch: { match: card } };
+      const { matches } = matchList(lib, lang);
+      const linked = lib.data.competitions?.some((event) => event.matchIds.includes(match.id));
+      return {
+        patch: {
+          match: card,
+          matches,
+          competitions: linked ? competitionViews(lib, matches) : undefined,
+        },
+      };
+    }
+  }
+  const t = tables(lib);
+  const { quick, ...list } = matchList(lib, lang);
+  const games = gameCatalog.map(({ id }) => ({
+    id,
+    quickId: quick[id],
+    name: gameName(id, lang),
+    kind: translate('games.kinds.' + (id === 'cricket' ? 'darts' : id), {}, lang),
+    description: translate('games.descriptions.' + id, {}, lang),
+    favorite: !!find(t.games, id).favorite,
+    ...gameOptions(id, lang),
+  }));
+  const players = t.players
+    .filter((p) => !p.deletedAt && !p.archivedAt)
+    .map((p) => ({
+      id: p.id,
+      name: p.displayName,
+      email: p.email,
+      photo: p.avatarImage,
+      avatar: p.avatar ?? 'initials',
+      color: p.color,
+    }));
+  const teams = t.teams
+    .filter((g) => !g.deletedAt && !g.archivedAt)
+    .map((g) => ({ id: g.id, name: g.name, color: g.color, members: teamMembers(g) }));
+  return {
+    view: {
+      games,
+      partyDecks: deckCatalog(lib),
+      players,
+      teams,
+      ...list,
+      playTables: tableRows(lib),
+      friendGroups: lib.data.friendGroups ?? [],
+      competitions: competitionViews(lib, list.matches),
+      match: card,
+    },
+  };
+}

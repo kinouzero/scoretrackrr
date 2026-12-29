@@ -1,17 +1,10 @@
-import 'fake-indexeddb/auto';
-import { afterEach, expect, it } from 'vitest';
+import { openDatabase } from '../fixtures/database';
+import { expect, it } from 'vitest';
 import { resumePausedMatch } from '../../src/lib/application/resume-match';
-import { LocalDatabase, MatchJournal, seedJournal, timestamp } from '../fixtures/journal';
-const databases: LocalDatabase[] = [];
-afterEach(async () => {
-  for (const db of databases.splice(0)) {
-    db.close();
-    await db.delete();
-  }
-});
+import { MatchJournal, seedJournal, timestamp } from '../fixtures/journal';
+
 async function setup() {
-  const db = new LocalDatabase(`resume-${crypto.randomUUID()}`);
-  databases.push(db);
+  const db = openDatabase(`resume-${crypto.randomUUID()}`);
   await seedJournal(db);
   const journal = new MatchJournal(db);
   let index = 0;

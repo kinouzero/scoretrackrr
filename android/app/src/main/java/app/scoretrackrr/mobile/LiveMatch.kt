@@ -1,0 +1,201 @@
+package app.scoretrackrr.mobile
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource as tr
+import org.json.JSONObject
+import java.text.NumberFormat
+import java.util.Locale
+
+internal enum class LiveOption(val key: String) {
+    Speech("spokenScores"), Voice("voiceInput"), Lock("scoreNotification"), Screen("externalScores")
+}
+
+@Composable
+internal fun LiveSettings(store: Engine) {
+    val context = LocalContext.current
+    val enabled = store.liveOptions
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) store.setLiveOption(LiveOption.Lock, true)
+        else store.message = R.string.live_permission
+    }
+    Panel {
+        Section(LineIcons.Screen, tr(R.string.live_title))
+        Toggle(tr(R.string.live_announcements), LiveOption.Speech in enabled) {
+            store.setLiveOption(LiveOption.Speech, it)
+        }
+        Toggle(tr(R.string.live_voice), LiveOption.Voice in enabled, Build.VERSION.SDK_INT >= 31) {
+            store.setLiveOption(LiveOption.Voice, it)
+        }
+        if (LiveOption.Voice in enabled || Build.VERSION.SDK_INT < 31) Muted(tr(R.string.live_voice_description))
+        HorizontalDivider()
+        Toggle(tr(R.string.live_notice), LiveOption.Lock in enabled) { on ->
+            if (on && Build.VERSION.SDK_INT >= 33 &&
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else if (on && !context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+                store.message = R.string.live_permission
+            } else store.setLiveOption(LiveOption.Lock, on)
+        }
+        Toggle(tr(R.string.live_external), LiveOption.Screen in enabled) { store.setLiveOption(LiveOption.Screen, it) }
+        if (LiveOption.Screen in enabled) Muted(tr(R.string.live_audience))
+    }
+}
+
+internal const val RESUME_GAME = "xyz.scoretrackrr.kinou.RESUME_GAME"
+
+internal fun JSONObject.activeMatch(): JSONObject? {
+    val matches = optJSONArray("matches") ?: return null
+    val selected = optJSONObject("match")?.optString("id")
+    var first: JSONObject? = null
+    for (index in 0 until matches.length()) {
+        val row = matches.optJSONObject(index) ?: continue
+        if (row.optString("status") != "in_progress") continue
+        if (selected == null || row.optString("id") == selected) return row
+        if (first == null) first = row
+    }
+    return first
+}
+
+internal data class LiveScore(val id: String, val title: String, val totals: String, val deadline: Long)
+
+internal fun JSONObject.notificationState(language: String): LiveScore? {
+    val active = activeMatch() ?: return null
+    val scores = active.optJSONArray("liveScores")
+    val format = NumberFormat.getNumberInstance(Locale.forLanguageTag(language)).apply { isGroupingUsed = false }
+    val totals = if (scores == null) "" else (0 until scores.length()).mapNotNull { i ->
+        (scores.opt(i) as? Number)?.takeIf { it.toDouble().isFinite() }?.let { format.format(it) }
+    }.joinToString("  ·  ", limit = 6, truncated = "…")
+    return LiveScore(active.id, active.name, totals, active.optLong("liveDeadline"))
+}
+
+internal class LockScreenScore(private val context: Context) {
+    private val manager = context.getSystemService(NotificationManager::class.java)
+    private val channel = "live-score"
+    private val notificationID = 601
+
+    fun clear() {
+        manager.cancel(notificationID)
+    }
+
+    @SuppressLint("MissingPermission") // Both Android 13 permission and channel state are checked at every update.
+    fun publish(view: JSONObject, language: String): Boolean {
+        val status = view.notificationState(language)
+        if (status == null) {
+            clear()
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            clear()
+            return false
+        }
+        val resources = context.matchResources(language)
+        val now = System.currentTimeMillis()
+        val running = status.deadline > now
+        manager.createNotificationChannel(NotificationChannel(channel,
+            resources.getString(R.string.live_notice), NotificationManager.IMPORTANCE_LOW).apply {
+            setShowBadge(false)
+            enableVibration(false)
+            setSound(null, null)
+        })
+        if (!manager.areNotificationsEnabled() ||
+            manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        // This surface can be read without unlocking, so keep names and profile photos out of it.
+        val launch = Intent(context, MainActivity::class.java).setAction(RESUME_GAME)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pending = PendingIntent.getActivity(context, 1, launch, PendingIntent.FLAG_IMMUTABLE)
+        val card = Notification.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_monochrome)
+            .setContentTitle(status.title)
+            .setContentText(status.totals)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setContentIntent(pending)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setLocalOnly(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setShowWhen(running)
+        if (running) {
+            card.setWhen(status.deadline).setUsesChronometer(true).setChronometerCountDown(true)
+                .setTimeoutAfter(status.deadline - now)
+        } else card.setTimeoutAfter(12 * 60 * 60 * 1000L)
+        manager.notify(notificationID, card.build())
+        return true
+    }
+}
+
+/** Separate optional device services from the scoring and persistence failure paths. */
+internal class LiveFeatures(private val store: Engine) {
+    private val app get() = store.getApplication<Application>()
+    private var speaker: LocalAnnouncer? = null
+    private var language = ""
+    private var muted = false
+    private var card: LockScreenScore? = null
+
+    private inline fun attempt(block: () -> Unit) {
+        try { block() } catch (_: RuntimeException) { store.message = R.string.live_unavailable }
+    }
+
+    fun update() {
+        val options = store.liveOptions
+        attempt {
+            if (LiveOption.Lock in options) {
+                val notice = card ?: LockScreenScore(app).also { card = it }
+                if (!notice.publish(store.view, store.locale)) store.message = R.string.live_permission
+            } else {
+                card?.clear()
+                card = null
+            }
+        }
+        attempt {
+            if (LiveOption.Speech !in options || store.current == null || language != store.locale) {
+                speaker?.close()
+                speaker = null
+            }
+            if (LiveOption.Speech in options && store.current != null && speaker == null) {
+                language = store.locale
+                speaker = LocalAnnouncer(app, language) { store.message = R.string.live_local_tts }
+            }
+        }
+    }
+
+    fun muteSpeech(mute: Boolean) {
+        muted = mute
+        if (mute) attempt { speaker?.stop() }
+    }
+
+    fun expired() {
+        if (!muted) attempt { speaker?.say(app.matchResources(language).getString(R.string.live_timer)) }
+    }
+
+    fun announce(before: JSONObject?, op: String, action: String) {
+        if (muted || speaker == null || op !in listOf("create", "rematch", "resume", "score", "board", "remote", "correct", "undo")) return
+        val after = store.current ?: return
+        attempt {
+            val texts = app.matchResources(language)
+            val lines = announcedLines(before, after, op == "undo" || action == "undo") { id, args ->
+                texts.getString(id, *args)
+            }
+            speaker?.say(lines.joinToString(". "))
+        }
+    }
+
+    fun close() {
+        attempt { speaker?.close() }
+    }
+}

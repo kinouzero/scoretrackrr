@@ -1,18 +1,8 @@
-import 'fake-indexeddb/auto';
-import { afterEach, expect, it, vi } from 'vitest';
+import { openDatabase } from '../fixtures/database';
+import { expect, it, vi } from 'vitest';
 import { feedbackKey, defaultFeedback } from '#lib/application/darts-preferences';
 import { MobileRecovery } from '#lib/storage/mobile-recovery';
-import { LocalDatabase, MatchJournal, seedJournal, timestamp } from '../fixtures/journal';
-
-const open: LocalDatabase[] = [];
-function database(name: string = crypto.randomUUID()) {
-  const db = new LocalDatabase(name);
-  open.push(db);
-  return db;
-}
-afterEach(async () => {
-  for (const db of open.splice(0)) await db.delete();
-});
+import { type LocalDatabase, MatchJournal, seedJournal, timestamp } from '../fixtures/journal';
 
 function fixture() {
   let data: string | undefined;
@@ -39,7 +29,7 @@ function fixture() {
 
 it('restores a lost WebView store from the private copy, retaining journal ownership and projections', async () => {
   const { attach, values, warn } = fixture();
-  const before = database();
+  const before = openDatabase();
   await seedJournal(before);
   await before.readOrCreateDeviceId('first-device');
   await before.saveLanguage('en');
@@ -60,7 +50,7 @@ it('restores a lost WebView store from the private copy, retaining journal owner
   });
   await attach(before).initialize();
   values.clear();
-  const after = database();
+  const after = openDatabase();
   await attach(after).initialize();
   for (const table of before.tables) {
     expect(await after.table(table.name).toArray(), table.name).toEqual(await table.toArray());
@@ -74,11 +64,10 @@ it('restores a lost WebView store from the private copy, retaining journal owner
 
 it('preserves the latest local commit across a restart and does not resurrect deleted profiles', async () => {
   const { attach, files } = fixture();
-  const db = database();
+  const db = openDatabase();
   await db.players.add({
     id: 'removed',
     displayName: 'Removed',
-    isGuest: true,
     createdAt: timestamp,
     updatedAt: timestamp,
     color: '#153e35',
@@ -87,11 +76,11 @@ it('preserves the latest local commit across a restart and does not resurrect de
   await db.players.delete('removed');
   await db.saveLanguage('en');
   db.close();
-  const next = database(db.name);
+  const next = openDatabase(db.name);
   await attach(next).initialize();
   expect(await next.readLanguage()).toBe('en');
   expect(files.read).not.toHaveBeenCalled();
-  const restored = database();
+  const restored = openDatabase();
   await attach(restored).initialize();
   expect(await restored.readLanguage()).toBe('en');
   expect(await restored.players.count()).toBe(0);
@@ -99,13 +88,13 @@ it('preserves the latest local commit across a restart and does not resurrect de
 
 it('mirrors commits from a second connection and retries failed copies without losing the previous one', async () => {
   const { attach, files, warn } = fixture();
-  const db = database();
+  const db = openDatabase();
   const copy = attach(db);
   await copy.initialize();
   const initial = await files.read();
   const stop = copy.listen();
   try {
-    const writer = database(db.name);
+    const writer = openDatabase(db.name);
     files.replace.mockRejectedValueOnce(new Error('disk full'));
     await writer.saveTheme('dark');
     await copy.flush();
@@ -113,7 +102,7 @@ it('mirrors commits from a second connection and retries failed copies without l
     expect(await files.read()).toEqual(initial);
     await copy.flush();
     expect(warn).toHaveBeenLastCalledWith(false);
-    const restored = database();
+    const restored = openDatabase();
     await attach(restored).initialize();
     expect(await restored.readTheme()).toBe('dark');
   } finally {
@@ -123,7 +112,7 @@ it('mirrors commits from a second connection and retries failed copies without l
 
 it('never seeds a new database over unreadable recovery data', async () => {
   const { attach, files } = fixture();
-  const db = database();
+  const db = openDatabase();
   files.read.mockRejectedValueOnce(new Error('locked'));
   await expect(attach(db).initialize()).rejects.toThrow('locked');
   files.read.mockResolvedValueOnce(

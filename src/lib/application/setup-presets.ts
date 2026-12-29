@@ -6,24 +6,28 @@ export interface SetupPreset {
   options: Record<string, unknown>;
 }
 const key = 'scoretrackrr.setup-presets.v1';
+export const MAX_SETUP_PRESETS = 40;
+
+export function isSetupPreset(item: unknown): item is SetupPreset {
+  return (
+    isRecord(item) &&
+    typeof item.id === 'string' &&
+    item.id.length <= 128 &&
+    typeof item.name === 'string' &&
+    item.name.trim().length > 0 &&
+    item.name.length <= 60 &&
+    typeof item.gameId === 'string' &&
+    item.gameId.length <= 128 &&
+    isRecord(item.options) &&
+    isDraftValue(item.options)
+  );
+}
 export function isSetupPresets(value: unknown): value is SetupPreset[] {
   return (
     Array.isArray(value) &&
-    value.length <= 40 &&
-    new Set(value.map((item) => (isRecord(item) ? item.id : null))).size === value.length &&
-    value.every(
-      (item) =>
-        isRecord(item) &&
-        typeof item.id === 'string' &&
-        item.id.length <= 128 &&
-        typeof item.name === 'string' &&
-        item.name.trim().length > 0 &&
-        item.name.length <= 60 &&
-        typeof item.gameId === 'string' &&
-        item.gameId.length <= 128 &&
-        isRecord(item.options) &&
-        isDraftValue(item.options),
-    )
+    value.length <= MAX_SETUP_PRESETS &&
+    value.every(isSetupPreset) &&
+    new Set(value.map((item) => item.id)).size === value.length
   );
 }
 export function readPresets(): SetupPreset[] {

@@ -7,6 +7,8 @@ import { uploadIos } from '../../scripts/upload-ios.mjs';
 
 const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const release = {
+  GITHUB_REPOSITORY: 'kinouzero/scoretrackrr',
+  IOS_APP_ID: '6853679433',
   GITHUB_EVENT_NAME: 'push',
   GITHUB_REF: `refs/tags/v${pkg.version}`,
   APPLE_TEAM_ID: 'TESTTEAM01',
@@ -32,6 +34,7 @@ it('gives ci-upload a private, short-lived key file and no other CI secrets', ()
         PATH: release.PATH,
         DEVELOPER_DIR: release.DEVELOPER_DIR,
         APPLE_TEAM_ID: release.APPLE_TEAM_ID,
+        ASC_APP_ID: release.IOS_APP_ID,
         ASC_KEY_ID: release.ASC_KEY_ID,
         ASC_ISSUER_ID: release.ASC_ISSUER_ID,
         MOBILE_BUILD_NUMBER: release.MOBILE_BUILD_NUMBER,
@@ -79,6 +82,8 @@ it('removes the key and its directory even when the upload fails', () => {
 });
 
 it.each([
+  ['GITHUB_REPOSITORY', 'kinouzero/canabicultarr'],
+  ['IOS_APP_ID', '6853680478'],
   ['GITHUB_EVENT_NAME', 'workflow_dispatch'],
   ['GITHUB_REF', 'refs/heads/master'],
   ['GITHUB_REF', 'refs/tags/v999.999.999'],

@@ -1,23 +1,11 @@
-import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
-import { LocalDatabase } from '../../src/lib/storage/database';
+import { openDatabase } from '../fixtures/database';
+import { describe, expect, it } from 'vitest';
 import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
 import { MatchJournal } from '../../src/lib/storage/journal';
 import { LocalRepository } from '../../src/lib/storage/repository';
 import { seedJournal, timestamp } from '../fixtures/journal';
 
-const databases: LocalDatabase[] = [];
-function open(name: string = crypto.randomUUID()) {
-  const db = new LocalDatabase(name);
-  databases.push(db);
-  return db;
-}
-afterEach(async () => {
-  for (const db of databases) db.close();
-  for (const db of databases) await db.delete();
-  databases.length = 0;
-});
 const gameId = `custom-${'12345678-1234-1234-1234-123456789abc'}`;
 const definition = {
   gameId,
@@ -32,7 +20,7 @@ const definition = {
   publishedAt: timestamp,
 };
 async function setup() {
-  const db = open();
+  const db = openDatabase();
   const catalog = new CatalogRepository(db);
   await catalog.initialize(timestamp);
   return { db, catalog };
@@ -114,7 +102,7 @@ describe('local catalog and immutable versions', () => {
       favorite: true,
     });
     db.close();
-    expect(await new CatalogRepository(open(db.name)).readVersion(first.id)).toEqual(first);
+    expect(await new CatalogRepository(openDatabase(db.name)).readVersion(first.id)).toEqual(first);
   });
   it('rejects conflicting publications without overwriting an existing rule version', async () => {
     const { db, catalog } = await setup();
@@ -126,7 +114,7 @@ describe('local catalog and immutable versions', () => {
         rulesetVersion: '2-a',
         expectedVersionId: definition.versionId,
       }),
-      new CatalogRepository(open(db.name)).publishCounter({
+      new CatalogRepository(openDatabase(db.name)).publishCounter({
         ...definition,
         versionId: 'v2-b',
         rulesetVersion: '2-b',

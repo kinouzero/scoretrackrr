@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import pkg from '../package.json' with { type: 'json' };
 import releaseNotes from '../ios/AppStore/whats-new.json' with { type: 'json' };
 import { appleCredentials, appStoreClient } from './app-store-connect.mjs';
-import { appId, buildFilter } from './apple-build.mjs';
+import { appId, buildFilter, verifyAppleTarget } from './apple-build.mjs';
 
 type Api = ReturnType<typeof appStoreClient>;
 type Version = {
@@ -18,7 +18,11 @@ type Version = {
 };
 const app = { data: { type: 'apps', id: appId } };
 const platform = 'IOS';
-class ReviewInProgress extends Error {}
+class ReviewInProgress extends Error {
+  constructor() {
+    super('Another build is in App Review. The new build is available for testing only.');
+  }
+}
 
 async function processedBuild(
   api: Api,
@@ -97,10 +101,14 @@ async function prepareNotes(api: Api, version: Version) {
   }
 }
 
-async function checkItems(api: Api, submissionId: string, versionId?: string) {
-  const items = await api('GET', `reviewSubmissions/${submissionId}/items`, {
+function reviewItems(api: Api, submissionId: string) {
+  return api('GET', `reviewSubmissions/${submissionId}/items`, {
     include: 'appStoreVersion',
   });
+}
+
+async function checkItems(api: Api, submissionId: string, versionId?: string) {
+  const items = await reviewItems(api, submissionId);
   if (!items.length) return false;
   const [item] = items;
   if (
@@ -160,9 +168,7 @@ export async function submitReview(
       const selected = await selectedBuild(current.id);
       if (selected === buildId) return 'Already submitted';
       if (selected && (state === 'WAITING_FOR_REVIEW' || state === 'IN_REVIEW'))
-        throw new ReviewInProgress(
-          'Another build is in App Review. The new build is available for testing only.',
-        );
+        throw new ReviewInProgress();
     }
     throw new Error(
       `Version ${version} cannot be edited. Check its review status or publish a new version. Existing reviews are never withdrawn.`,
@@ -174,7 +180,26 @@ export async function submitReview(
     'filter[state]':
       'READY_FOR_REVIEW,WAITING_FOR_REVIEW,IN_REVIEW,UNRESOLVED_ISSUES,CANCELING,COMPLETING',
   });
-  if (pending.length > 1 || (pending.length && pending[0].attributes.state !== 'READY_FOR_REVIEW'))
+  // A new version may reach TestFlight before Apple finishes reviewing the previous one.
+  const pendingState = pending[0]?.attributes.state;
+  if (
+    !current &&
+    pending.length === 1 &&
+    (pendingState === 'WAITING_FOR_REVIEW' || pendingState === 'IN_REVIEW')
+  ) {
+    const items = await reviewItems(api, pending[0].id);
+    const previous = versions.find(
+      ({ id }) => id === items[0]?.relationships?.appStoreVersion?.data?.id,
+    );
+    if (
+      items.length === 1 &&
+      previous &&
+      previous.attributes.appVersionState === pendingState &&
+      previous.relationships?.build?.data?.id
+    )
+      throw new ReviewInProgress();
+  }
+  if (pending.length > 1 || (pending.length && pendingState !== 'READY_FOR_REVIEW'))
     throw new Error('Resolve the pending iOS submission in App Store Connect first.');
   let draft = pending[0];
   const attached = draft && (await checkItems(api, draft.id, current?.id));
@@ -262,8 +287,10 @@ if (import.meta.main) {
   )
     throw new Error('App Review requires a pushed version tag matching package.json.');
   const number = process.env.MOBILE_BUILD_NUMBER ?? '';
+  const api = appStoreClient(appleCredentials());
+  await verifyAppleTarget(api, process.env);
   const result = await publishProcessedBuild(
-    appStoreClient(appleCredentials()),
+    api,
     pkg.version,
     number,
     undefined,

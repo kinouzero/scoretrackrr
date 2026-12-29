@@ -1,23 +1,15 @@
-import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
-import { LocalDatabase } from '../../src/lib/storage/database';
+import { openDatabase } from '../fixtures/database';
+import { describe, expect, it } from 'vitest';
 import { LocalRepository } from '../../src/lib/storage/repository';
 import { TeamRepository } from '../../src/lib/storage/teams';
 import type { TeamRecord } from '../../src/lib/domain/records';
 
 const timestamp = '2026-11-16T12:00:00.000Z';
 const later = '2026-11-16T13:00:00.000Z';
-const databases: LocalDatabase[] = [];
-function open(name: string = crypto.randomUUID()) {
-  const database = new LocalDatabase(name);
-  databases.push(database);
+function open(name?: string) {
+  const database = openDatabase(name);
   return { database, players: new LocalRepository(database), teams: new TeamRepository(database) };
 }
-afterEach(async () => {
-  for (const database of databases) database.close();
-  for (const database of databases) await database.delete();
-  databases.length = 0;
-});
 function team(id = 'blue'): TeamRecord {
   return {
     id,
@@ -36,7 +28,6 @@ async function seed() {
       id,
       displayName: id,
       color: '#153e35',
-      isGuest: id === 'hugo',
       createdAt: timestamp,
       updatedAt: timestamp,
     });

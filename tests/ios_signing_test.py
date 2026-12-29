@@ -13,8 +13,10 @@ from scripts import sign_ios
 
 
 TEAM = "AB12345678"
-BUNDLE = "app.scoretrackrr.mobile"
+BUNDLE = "xyz.scoretrackrr.kinou"
 PROFILE_ID = "789D1411-BB7E-4F62-B97A-4CC4DC5B95B2"
+WIDGET_PROFILE_ID = "789D1411-BB7E-4F62-B97A-4CC4DC5B95B3"
+APP_GROUP = "com.apple.security.application-groups"
 CERTIFICATE = b"fixture distribution certificate"
 IDENTITY_SELECTOR = "ABCD" * 10
 
@@ -38,17 +40,30 @@ class SigningTest(unittest.TestCase):
             "APPLE_DISTRIBUTION_P12_BASE64": base64.b64encode(b"fixture p12").decode(),
             "APPLE_DISTRIBUTION_P12_PASSWORD": "fixture",
             "APPLE_APP_STORE_PROFILE_BASE64": base64.b64encode(b"fixture profile").decode(),
+            "APPLE_WIDGET_APP_STORE_PROFILE_BASE64": base64.b64encode(b"fixture widget profile").decode(),
         }
-        (self.root / "package.json").write_text(json.dumps({"version": "1.2.3"}))
-        (self.root / "capacitor.config.json").write_text(json.dumps({"appId": BUNDLE}))
+        (self.root / "package.json").write_text(json.dumps({"version": "1.2.3", "appId": BUNDLE}))
         self.ci = self.root / "build-ios/ci"
-        app = self.ci / "Scoretrackrr.xcarchive/Products/Applications/App.app"
-        app.mkdir(parents=True)
-        (app / "Info.plist").write_bytes(plistlib.dumps({
+        self.app = self.ci / "Scoretrackrr.xcarchive/Products/Applications/App.app"
+        self.app.mkdir(parents=True)
+        (self.app / "Info.plist").write_bytes(plistlib.dumps({
             "CFBundleIdentifier": BUNDLE,
+            "CFBundleSupportedPlatforms": ["iPhoneOS"],
+            "UIDeviceFamily": [1, 2],
             "CFBundleShortVersionString": "1.2.3",
             "CFBundleVersion": "6",
+            "NSSupportsLiveActivities": True,
             "ITSAppUsesNonExemptEncryption": False,
+        }))
+        self.widget = self.app / "PlugIns/ResumeWidget.appex"
+        self.widget.mkdir(parents=True)
+        (self.widget / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": BUNDLE + ".widget",
+            "CFBundleSupportedPlatforms": ["iPhoneOS"],
+            "UIDeviceFamily": [1, 2],
+            "CFBundleShortVersionString": "1.2.3",
+            "CFBundleVersion": "6",
+            "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
         }))
         self.profile = {
             "UUID": PROFILE_ID,
@@ -62,6 +77,16 @@ class SigningTest(unittest.TestCase):
                 "com.apple.developer.icloud-container-environment": ["Production", "Development"],
                 "com.apple.developer.icloud-container-identifiers": ["iCloud." + BUNDLE],
                 "com.apple.developer.ubiquity-container-identifiers": ["iCloud." + BUNDLE],
+                "get-task-allow": False,
+                "beta-reports-active": True,
+            },
+        }
+        self.widget_profile = {
+            **self.profile,
+            "UUID": WIDGET_PROFILE_ID,
+            "Entitlements": {
+                "application-identifier": f"{TEAM}.{BUNDLE}.widget",
+                "com.apple.developer.team-identifier": TEAM,
                 "get-task-allow": False,
                 "beta-reports-active": True,
             },
@@ -85,7 +110,11 @@ class SigningTest(unittest.TestCase):
         status = 0
         if tool == "security":
             if args[1] == "cms":
-                output = plistlib.dumps(self.profile)
+                data = Path(args[args.index("-i") + 1]).read_bytes()
+                output = plistlib.dumps({
+                    b"fixture profile": self.profile,
+                    b"fixture widget profile": self.widget_profile,
+                }[data])
             elif args[1] == "import":
                 status = self.import_status
             elif args[1] == "create-keychain":
@@ -107,8 +136,11 @@ class SigningTest(unittest.TestCase):
             self.assertIn("-exportArchive", args)
             self.assertNotIn("-allowProvisioningUpdates", args)
             self.assertIn(self.chain, self.keychains)
-            installed, = self.home.rglob("*.mobileprovision")
-            self.assertEqual(installed.read_bytes(), b"fixture profile")
+            installed = {path.stem: path.read_bytes() for path in self.home.rglob("*.mobileprovision")}
+            self.assertEqual(installed, {
+                PROFILE_ID: b"fixture profile",
+                WIDGET_PROFILE_ID: b"fixture widget profile",
+            })
             options = Path(args[args.index("-exportOptionsPlist") + 1])
             self.options = plistlib.loads(options.read_bytes())
             export = Path(args[args.index("-exportPath") + 1])
@@ -134,7 +166,9 @@ class SigningTest(unittest.TestCase):
         self.assertEqual(self.options["iCloudContainerEnvironment"], "Production")
         self.assertEqual(self.options["signingStyle"], "manual")
         self.assertEqual(self.options["signingCertificate"], IDENTITY_SELECTOR)
-        self.assertEqual(self.options["provisioningProfiles"], {BUNDLE: PROFILE_ID})
+        self.assertEqual(self.options["provisioningProfiles"], {
+            BUNDLE: PROFILE_ID, BUNDLE + ".widget": WIDGET_PROFILE_ID,
+        })
         self.assertIs(self.options["manageAppVersionAndBuildNumber"], False)
         self.assertIs(self.options["testFlightInternalTestingOnly"], False)
         self.assert_restored()
@@ -147,10 +181,78 @@ class SigningTest(unittest.TestCase):
 
     def test_missing_signing_secrets_fail_before_keychain_access(self):
         for field in ("APPLE_DISTRIBUTION_P12_BASE64", "APPLE_DISTRIBUTION_P12_PASSWORD",
-                      "APPLE_APP_STORE_PROFILE_BASE64"):
+                      "APPLE_APP_STORE_PROFILE_BASE64", "APPLE_WIDGET_APP_STORE_PROFILE_BASE64"):
             with self.subTest(field=field), self.assertRaisesRegex(RuntimeError, field):
                 sign_ios.sign(self.root, {**self.env, field: ""})
         subprocess.run.assert_not_called()
+
+    def test_widget_must_belong_to_this_archive_before_keychain_access(self):
+        info = self.widget / "Info.plist"
+        original = plistlib.loads(info.read_bytes())
+        for field in ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion",
+                      "UIDeviceFamily", "CFBundleSupportedPlatforms", "NSExtension"):
+            with self.subTest(field=field), self.assertRaises(RuntimeError):
+                info.write_bytes(plistlib.dumps({**original, field: {} if field == "NSExtension" else "unexpected"}))
+                sign_ios.sign(self.root, self.env)
+        info.write_bytes(plistlib.dumps(original))
+        other = self.widget.with_name("Other.appex")
+        other.mkdir()
+        with self.assertRaisesRegex(RuntimeError, "ResumeWidget"):
+            sign_ios.sign(self.root, self.env)
+        other.rmdir()
+        self.widget.rename(other)
+        with self.assertRaisesRegex(RuntimeError, "ResumeWidget"):
+            sign_ios.sign(self.root, self.env)
+        subprocess.run.assert_not_called()
+
+    def test_rejects_embedded_watch_before_keychain_access(self):
+        path = self.app / "Watch"
+        path.mkdir()
+        with self.assertRaisesRegex(RuntimeError, "watch"):
+            sign_ios.sign(self.root, self.env)
+        path.rmdir()
+        path.symlink_to(self.root / "missing")
+        with self.assertRaisesRegex(RuntimeError, "watch"):
+            sign_ios.sign(self.root, self.env)
+        subprocess.run.assert_not_called()
+
+    def test_checks_the_primary_app_before_keychain_access(self):
+        info = self.app / "Info.plist"
+        original = plistlib.loads(info.read_bytes())
+        for field, value in {
+            "CFBundleIdentifier": BUNDLE + ".other",
+            "CFBundleShortVersionString": "1.2.4",
+            "CFBundleVersion": "7",
+            "CFBundleSupportedPlatforms": ["iPhoneSimulator"],
+            "UIDeviceFamily": [1, 2, 4],
+            "NSSupportsLiveActivities": False,
+            "ITSAppUsesNonExemptEncryption": "false",
+        }.items():
+            with self.subTest(field=field):
+                info.write_bytes(plistlib.dumps({**original, field: value}))
+                with self.assertRaisesRegex(RuntimeError, "Archive"):
+                    sign_ios.sign(self.root, self.env)
+        subprocess.run.assert_not_called()
+
+    def test_allows_existing_profiles_with_an_unused_app_group(self):
+        for profile in (self.profile, self.widget_profile):
+            profile["Entitlements"][APP_GROUP] = ["group." + BUNDLE]
+        sign_ios.sign(self.root, self.env)
+        self.assertEqual(self.options["provisioningProfiles"], {
+            BUNDLE: PROFILE_ID, BUNDLE + ".widget": WIDGET_PROFILE_ID,
+        })
+        self.assert_restored()
+
+    def test_requires_separate_app_and_extension_profiles(self):
+        with patch.dict(self.widget_profile, {"UUID": PROFILE_ID}):
+            with self.assertRaisesRegex(RuntimeError, "separate"):
+                sign_ios.sign(self.root, self.env)
+        with self.assertRaisesRegex(RuntimeError, "widget"):
+            sign_ios.sign(self.root, {
+                **self.env, "APPLE_WIDGET_APP_STORE_PROFILE_BASE64": self.env["APPLE_APP_STORE_PROFILE_BASE64"],
+            })
+        self.assertIsNone(self.options)
+        self.assert_restored()
 
     def test_rejects_import_without_disclosing_the_password(self):
         self.import_status = 1
@@ -168,6 +270,7 @@ class SigningTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             sign_ios.sign(self.root, self.env)
         self.assertEqual(existing.read_bytes(), b"existing profile")
+        self.assertEqual(list(self.home.rglob("*.mobileprovision")), [existing])
         self.assertEqual(self.keychains, self.original)
         self.assertIsNone(self.chain)
         self.assertIsNone(self.options)
@@ -189,9 +292,10 @@ class SigningTest(unittest.TestCase):
         self.assert_restored()
 
     def test_rejects_a_profile_for_another_certificate_before_export(self):
-        self.profile["DeveloperCertificates"] = [b"other certificate"]
-        with self.assertRaises(RuntimeError):
-            sign_ios.sign(self.root, self.env)
+        for profile in (self.profile, self.widget_profile):
+            with patch.dict(profile, {"DeveloperCertificates": [b"other certificate"]}):
+                with self.assertRaisesRegex(RuntimeError, "certificate"):
+                    sign_ios.sign(self.root, self.env)
         self.assertIsNone(self.options)
         self.assert_restored()
 

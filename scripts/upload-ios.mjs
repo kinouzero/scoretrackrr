@@ -14,11 +14,15 @@ import { appId } from './apple-build.mjs';
 export function uploadIos(env, run = execFileSync, phase = 'ci-upload') {
   if (phase !== 'ci-upload') throw new Error('Invalid iOS release phase. Expected ci-upload.');
   if (
+    env.GITHUB_REPOSITORY !== 'kinouzero/scoretrackrr' ||
+    env.IOS_APP_ID !== appId ||
     env.GITHUB_EVENT_NAME !== 'push' ||
     env.GITHUB_REF !== `refs/tags/v${pkg.version}` ||
     !/^\d+\.\d+\.\d+$/.test(pkg.version)
   ) {
-    throw new Error('iOS upload requires a pushed stable tag matching package.json.');
+    throw new Error(
+      'iOS upload requires the Scoretrackrr repository, Apple app ID and matching stable tag.',
+    );
   }
   if (!/^[A-Z0-9]{10}$/.test(env.APPLE_TEAM_ID ?? '')) {
     throw new Error('Set APPLE_TEAM_ID to the 10-character Apple Developer team ID.');

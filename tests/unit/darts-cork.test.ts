@@ -1,10 +1,9 @@
-import 'fake-indexeddb/auto';
-import { afterEach, expect, it } from 'vitest';
+import { openDatabase } from '../fixtures/database';
+import { expect, it } from 'vitest';
 import { dartsCorkOrder } from '../../src/lib/domain/games/darts-cork';
 import { x01Version } from '../../src/lib/domain/games/darts';
 import { yamsVersion } from '../../src/lib/domain/games/yams';
 import { cricketVersion } from '../../src/lib/domain/games/cricket';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
 import {
   DeclarativeRepository,
   type CreateDeclarativeInput,
@@ -13,28 +12,13 @@ import { BackupRepository } from '../../src/lib/storage/backup';
 import { replayJournal } from '../../src/lib/domain/journal';
 import { matchOptions } from '../../src/lib/application/match-options';
 import { ruleGuide } from '../../src/lib/application/rule-guide';
-import { LocalDatabase, MatchJournal, seedJournal, timestamp } from '../fixtures/journal';
-const databases: LocalDatabase[] = [];
-afterEach(async () => {
-  for (const db of databases.splice(0)) {
-    db.close();
-    await db.delete();
-  }
-});
+import { MatchJournal, timestamp, seedCatalog, individualMatch } from '../fixtures/journal';
+
 async function setup() {
-  const db = new LocalDatabase(crypto.randomUUID());
-  databases.push(db);
-  await seedJournal(db);
-  await new CatalogRepository(db).initialize(timestamp);
+  const db = openDatabase();
+  await seedCatalog(db);
   const input: CreateDeclarativeInput = {
-    id: 'cork',
-    versionId: x01Version(301, false, '').id,
-    mode: 'individual',
-    playerIds: ['alice', 'lucas', 'emma'],
-    teams: [],
-    organizerPlayerId: 'alice',
-    cooperativeName: '',
-    createdAt: timestamp,
+    ...individualMatch('cork', x01Version(301, false, '').id, ['alice', 'lucas', 'emma']),
     dartsCorkWinnerId: 'emma',
   };
   return { db, input, repository: new DeclarativeRepository(db) };
@@ -157,8 +141,7 @@ it('preserves cork evidence in JSON backups and localized presentation descripto
   const match = await repository.create(input);
   expect(matchOptions(match)).toContainEqual({ key: 'dartsCork', values: { name: 'emma' } });
   expect(ruleGuide(match).play).toContainEqual({ key: 'ruleGuide.dartsCork.play' });
-  const target = new LocalDatabase(crypto.randomUUID());
-  databases.push(target);
+  const target = openDatabase();
   await new BackupRepository(target).restore(await new BackupRepository(db).export(timestamp));
   const restored = await target.matches.get(match.id);
   expect(restored?.settingsSnapshot).toEqual(match.settingsSnapshot);

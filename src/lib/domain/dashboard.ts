@@ -162,3 +162,28 @@ function activity(
     games: [...games.values()].sort(byVolume),
   };
 }
+
+// Compute every head-to-head table in one pass for the native stats screen.
+// An individual duel never counts a teammate or an opponent in a group game.
+export function standings(results: readonly MatchResult[], scope: Scope) {
+  const all = new Map<string, RecordRow>();
+  const duels = new Map<string, Map<string, RecordRow>>();
+  for (const match of results) {
+    const entries = match[scope];
+    for (const entry of entries) count(all, entry);
+    if (entries.length !== 2 || match.mode !== (scope === 'teams' ? 'teams' : 'individual'))
+      continue;
+    for (const [index, entry] of entries.entries()) {
+      const opponents = duels.get(entry.id) ?? new Map<string, RecordRow>();
+      const opponent = entries[1 - index]!;
+      count(opponents, { ...opponent, outcome: entry.outcome });
+      duels.set(entry.id, opponents);
+    }
+  }
+  return [...all.values()]
+    .sort((a, b) => b.wins - a.wins || a.losses - b.losses || byVolume(a, b))
+    .map((row) => ({
+      ...row,
+      opponents: [...(duels.get(row.id)?.values() ?? [])].sort(byVolume),
+    }));
+}

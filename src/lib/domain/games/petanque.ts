@@ -103,12 +103,12 @@ export function petanqueCommand(
   let remainingFirst = 0;
   let remainingSecond = 0;
   if (end.type === 'points') {
+    const side = sides.find((candidate) => candidate.id === end.teamId);
     if (
-      !teamIds.includes(end.teamId) ||
+      !side ||
       !Number.isInteger(end.points) ||
       end.points < 1 ||
-      end.points >
-        (sides.find((side) => side.id === end.teamId)?.playerIds.length ?? 0) * boulesPerPlayer
+      end.points > side.playerIds.length * boulesPerPlayer
     )
       throw new EngineError('invalid_command');
     ownerId = end.teamId;

@@ -1,4 +1,4 @@
-import { isRecord, readPreference, writePreference } from './local-preferences';
+import { isRecord } from './local-preferences';
 
 export const feedbackKey = 'scoretrackrr.darts-feedback';
 export const defaultFeedback = {
@@ -25,11 +25,17 @@ function valid(value: unknown): value is FeedbackSettings {
   );
 }
 
-let fallback: FeedbackSettings | undefined;
-export function feedbackSettings(): FeedbackSettings {
-  return fallback ?? readPreference(feedbackKey, valid) ?? defaultFeedback;
+let settings: FeedbackSettings = defaultFeedback;
+export function feedbackSettings() {
+  return settings;
 }
-
-export function saveFeedback(settings: FeedbackSettings) {
-  fallback = writePreference(feedbackKey, settings) ? undefined : { ...settings };
+export function restoreFeedback(value: unknown) {
+  settings = defaultFeedback;
+  if (typeof value !== 'string' || value.length > 100000) return;
+  try {
+    const saved: unknown = JSON.parse(value);
+    if (valid(saved)) settings = saved;
+  } catch {
+    // A malformed optional color preference must not block scoring.
+  }
 }

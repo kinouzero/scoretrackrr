@@ -1,6 +1,5 @@
-import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
-import { LocalDatabase } from '../../src/lib/storage/database';
+import { openDatabase } from '../fixtures/database';
+import { describe, expect, it } from 'vitest';
 import { LocalRepository } from '../../src/lib/storage/repository';
 import { TeamRepository } from '../../src/lib/storage/teams';
 import { MatchJournal } from '../../src/lib/storage/journal';
@@ -14,19 +13,8 @@ import {
 } from '../../src/lib/domain/games/petanque';
 import { seedJournal, timestamp } from '../fixtures/journal';
 
-const databases: LocalDatabase[] = [];
-afterEach(async () => {
-  for (const db of databases) db.close();
-  for (const db of databases) await db.delete();
-  databases.length = 0;
-});
-function open(name: string = crypto.randomUUID()) {
-  const db = new LocalDatabase(name);
-  databases.push(db);
-  return db;
-}
 async function setup(overrides: Partial<CreatePetanqueInput> = {}) {
-  const db = open();
+  const db = openDatabase();
   await seedJournal(db);
   const repository = new PetanqueRepository(db);
   const input: CreatePetanqueInput = {
@@ -115,7 +103,7 @@ describe('Pétanque local play', () => {
       winnerIds: [],
     });
     db.close();
-    expect(await new MatchJournal(open(db.name)).read(match.id)).toEqual(reopened);
+    expect(await new MatchJournal(openDatabase(db.name)).read(match.id)).toEqual(reopened);
   });
 
   it.each([
@@ -171,7 +159,6 @@ describe('Pétanque local play', () => {
       id: 'fifth',
       displayName: 'Fifth',
       color: '#153e35',
-      isGuest: true,
       createdAt: timestamp,
       updatedAt: timestamp,
     });
@@ -322,9 +309,9 @@ describe('Pétanque local play', () => {
   });
 
   it('creates a stable device identity across concurrent connections without removing older settings', async () => {
-    const db = open();
+    const db = openDatabase();
     await db.saveDeviceName('Old phone');
-    const other = open(db.name);
+    const other = openDatabase(db.name);
     const ids = await Promise.all([
       db.readOrCreateDeviceId('candidate-a'),
       other.readOrCreateDeviceId('candidate-b'),

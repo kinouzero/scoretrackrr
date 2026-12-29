@@ -223,7 +223,6 @@ export async function seedDemoData(database: LocalDatabase, now = new Date()) {
         displayName: `${name} · Démo`,
         color: colors[index]!,
         avatar: avatars[index]!,
-        isGuest: false,
         createdAt: at,
         updatedAt: at,
       });

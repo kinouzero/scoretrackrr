@@ -2,8 +2,9 @@ import { expect, it, vi } from 'vitest';
 import { publishProcessedBuild, submitReview } from '../../scripts/submit-ios.mts';
 import { appId } from '../../scripts/apple-build.mjs';
 import notes from '../../ios/AppStore/whats-new.json' with { type: 'json' };
+import pkg from '../../package.json' with { type: 'json' };
 
-const { version } = notes;
+const { version } = pkg;
 const valid = {
   id: 'build-4',
   attributes: {
@@ -191,6 +192,35 @@ it('still rejects an ambiguous submission instead of reporting TestFlight succes
   await expect(publishProcessedBuild(api, version, '4', wait)).rejects.toThrow(
     /pending iOS submission/,
   );
+});
+
+it.each(['WAITING_FOR_REVIEW', 'IN_REVIEW'])(
+  'keeps a new version on TestFlight while its predecessor is %s',
+  async (state) => {
+    const { api, wait } = fixture(
+      [valid],
+      [appVersion(state, '0.2.0', 'previous-build')],
+      [{ id: 'previous-review', attributes: { state } }],
+      [{ ...item, attributes: { state } }],
+    );
+    expect(await publishProcessedBuild(api, version, '4', wait)).toMatch(
+      /^::warning::Another build is in App Review/,
+    );
+    expect(api.mock.calls.every(([method]) => method === 'GET')).toBe(true);
+  },
+);
+
+it('does not hide a mixed submission when the previous version is in review', async () => {
+  const { api, wait } = fixture(
+    [valid],
+    [appVersion('WAITING_FOR_REVIEW', '0.2.0', 'previous-build')],
+    [waiting],
+    [item, item],
+  );
+  await expect(publishProcessedBuild(api, version, '4', wait)).rejects.toThrow(
+    /pending iOS submission/,
+  );
+  expect(api.mock.calls.every(([method]) => method === 'GET')).toBe(true);
 });
 
 it.each([

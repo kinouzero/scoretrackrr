@@ -1,4 +1,4 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createYamsGame,
@@ -12,13 +12,13 @@ import {
   yamsTotals,
 } from '../../src/lib/domain/games/yams';
 import type { EngineState, ScoreCommand } from '../../src/lib/domain/engine/types';
-import { LocalDatabase } from '../../src/lib/storage/database';
 import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
 import { BackupRepository } from '../../src/lib/storage/backup';
 import { createRematch } from '../../src/lib/storage/rematch';
 import { MatchJournal } from '../../src/lib/storage/journal';
-import { seedJournal, timestamp } from '../fixtures/journal';
+import { timestamp, seedCatalog, individualMatch } from '../fixtures/journal';
+
 const config = { mode: 'individual' as const, ownerIds: ['alice', 'bob'] };
 const record = (ownerId: string, category: number, points: number): ScoreCommand => ({
   type: 'record',
@@ -145,30 +145,17 @@ describe('simple thirteen-category Yams', () => {
   });
 });
 
-const databases: LocalDatabase[] = [];
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  for (const db of databases) db.close();
-  for (const db of databases) await db.delete();
-  databases.length = 0;
 });
 describe('Yams append-only integration', () => {
   it('recalculates upper bonus on correction, undoes a winning cell and reopens after persistence', async () => {
-    const db = new LocalDatabase(crypto.randomUUID());
-    databases.push(db);
-    await seedJournal(db);
-    await new CatalogRepository(db).initialize(timestamp);
+    const db = openDatabase();
+    await seedCatalog(db);
     const version = yamsVersion(true, timestamp);
-    const match = await new DeclarativeRepository(db).create({
-      id: 'yams-match',
-      versionId: version.id,
-      mode: 'individual',
-      playerIds: ['alice', 'lucas'],
-      teams: [],
-      organizerPlayerId: 'alice',
-      cooperativeName: '',
-      createdAt: timestamp,
-    });
+    const match = await new DeclarativeRepository(db).create(
+      individualMatch('yams-match', version.id),
+    );
     const journal = new MatchJournal(db);
     let n = 0;
     const send = async (action: unknown) =>
@@ -196,8 +183,7 @@ describe('Yams append-only integration', () => {
     await send({ type: 'undo', targetEventId: last });
     expect((await journal.read(match.id)).projection.status).toBe('in_progress');
     db.close();
-    const reopened = new LocalDatabase(db.name);
-    databases.push(reopened);
+    const reopened = openDatabase(db.name);
     const restored = await new MatchJournal(reopened).read(match.id);
     expect(restored.state.totals.alice).toBe(57);
     expect(restored.audit).toHaveLength(n);
@@ -427,19 +413,10 @@ describe('configurable turn-based Yams', () => {
 
 describe('configured Yams persistence', () => {
   async function prepare(options: Partial<YamsOptions> = {}) {
-    const db = new LocalDatabase(crypto.randomUUID());
-    databases.push(db);
-    await seedJournal(db);
-    await new CatalogRepository(db).initialize(timestamp);
+    const db = openDatabase();
+    await seedCatalog(db);
     const input = {
-      id: 'configured-yams',
-      versionId: yamsVersion(true, timestamp).id,
-      mode: 'individual' as const,
-      playerIds: ['alice', 'lucas'],
-      teams: [],
-      organizerPlayerId: 'alice',
-      cooperativeName: '',
-      createdAt: timestamp,
+      ...individualMatch('configured-yams', yamsVersion(true, timestamp).id),
       yamsOptions: { ...defaultYamsOptions, ...options },
     };
     return { db, input };
@@ -528,8 +505,7 @@ describe('configured Yams persistence', () => {
     const next = await journal.read(rematch.id);
     expect(next.state.totals).toEqual({ alice: 0, lucas: 0 });
     expect(await journal.inspect(match.id)).toEqual(original);
-    const destination = new LocalDatabase(crypto.randomUUID());
-    databases.push(destination);
+    const destination = openDatabase();
     const backup = await new BackupRepository(db).export(timestamp);
     await new BackupRepository(destination).restore(backup);
     expect((await new MatchJournal(destination).inspect(match.id)).match.rulesSnapshot).toEqual(

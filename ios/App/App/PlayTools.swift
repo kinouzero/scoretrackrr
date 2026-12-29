@@ -1,0 +1,538 @@
+import Charts
+import SwiftUI
+
+private func playingTime(_ seconds: Int) -> String {
+  Duration.seconds(seconds).formatted(
+    .time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
+}
+
+private struct PlaySheet<Content: View>: View {
+  @Environment(\.dismiss) private var dismiss
+  let title: String
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    NavigationStack {
+      content()
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button {
+              dismiss()
+            } label: {
+              Label(L("Close"), systemImage: "xmark")
+            }
+          }
+        }
+    }
+  }
+}
+
+struct PlayTools: View {
+  @EnvironmentObject private var store: ScoreStore
+  @State private var suggest = false
+  @State private var darts = false
+  @Environment(\.dynamicTypeSize) private var size
+
+  var body: some View {
+    let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+    layout {
+      Button {
+        suggest = true
+      } label: {
+        Label(L("What shall we play?"), systemImage: "dice")
+      }
+      Button {
+        darts = true
+      } label: {
+        Label(L("Darts lab"), systemImage: "scope").lineLimit(size > .large ? 2 : 1)
+          .minimumScaleFactor(0.82)
+      }
+    }.buttonStyle(ActionStyle(outline: true))
+      .sheet(isPresented: $suggest) { PlayPicker().editor(store) }
+      .sheet(isPresented: $darts) { DartsLab().editor(store) }
+  }
+}
+
+private struct PlayPicker: View {
+  @EnvironmentObject private var store: ScoreStore
+  @Environment(\.dismiss) private var dismiss
+  var event: Competition?
+  @State var members: [String] = []
+  @State var teams = false
+  @State private var minutes = "60"
+  @State private var count = 2
+  @State private var response: EngineReply?
+  @State private var names: [String] = []
+  @State private var game: Game?
+  @State private var add = false
+
+  private var choices: [Choice] {
+    if teams { return store.library.teams.map { Choice(id: $0.id, name: $0.name) } }
+    return store.library.players.map { Choice(id: $0.id, name: $0.name) }
+  }
+
+  var body: some View {
+    if let game {
+      GameSetup(game: game, initial: members, grouped: teams) { self.game = nil }
+    } else {
+      PlaySheet(
+        title: event == nil
+          ? L(response?.groups == nil ? "What shall we play?" : "Balance teams")
+          : L("Change participants")
+      ) {
+        List {
+          if let groups = response?.groups {
+            let people = Dictionary(uniqueKeysWithValues: choices.map { ($0.id, $0.name) })
+            ForEach(groups.indices, id: \.self) { i in
+              VStack(alignment: .leading) {
+                TextField(L("Team"), text: $names[i]).fieldBox()
+                Text(groups[i].compactMap { people[$0] }.joined(separator: " · "))
+              }
+            }
+            Button {
+              let data: [[String: Any]] = groups.indices.map {
+                ["name": names[$0], "members": groups[$0]]
+              }
+              if store.run("createTeams", ["groups": data]) != nil { dismiss() }
+            } label: {
+              Label(L("Save teams"), systemImage: "checkmark")
+            }
+            .buttonStyle(ActionStyle(primary: true))
+            .disabled(names.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+          } else if let rows = response?.suggestions {
+            if rows.isEmpty { Text(L("No games fit. Try more time or change the lineup.")) }
+            ForEach(rows) { row in
+              if let choice = store.library.games.first(where: { $0.id == row.id }) {
+                Button {
+                  game = choice
+                } label: {
+                  HStack {
+                    Label(choice.name, systemImage: "play.fill")
+                    Spacer()
+                    Text((row.samples > 0 ? L("Average") : L("Estimate")) + " · \(row.minutes) min")
+                      .font(.footnote).foregroundStyle(.secondary)
+                  }.frame(minHeight: 44)
+                }.buttonStyle(.borderless)
+              }
+            }
+          } else {
+            if event == nil {
+              PeopleTabs(teams: $teams).onChange(of: teams) { _ in members = [] }
+              ChoiceMenu(
+                title: L("Time available"),
+                choices: [15, 30, 45, 60, 90, 120, 180, 240].map {
+                  Choice(id: String($0), name: "\($0) min")
+                }, selected: $minutes)
+              if !teams && members.count >= 4 {
+                Stepper(
+                  L("Number of teams") + " · \(count)", value: $count,
+                  in: 2...min(16, members.count / 2))
+              }
+            }
+            Button {
+              add = true
+            } label: {
+              Label(teams ? L("Add team") : L("Add player"), systemImage: "plus")
+            }.buttonStyle(.borderless)
+            OrderedRoster(
+              options: choices, ordered: $members, maximum: event == nil ? 64 : 16, teams: teams)
+          }
+        }
+        .environment(\.editMode, .constant(response == nil ? .active : .inactive))
+        .listStyle(.plain).scrollDismissesKeyboard(.interactively)
+        .onChange(of: members.count) { count = min(count, max(2, $0 / 2)) }
+        .safeAreaInset(edge: .bottom) { buttons.padding().background(.regularMaterial) }
+        .sheet(isPresented: $add) {
+          if teams {
+            TeamEditor { if let id = $0 { members.append(id) } }
+          } else {
+            PlayerEditor { if let id = $0 { members.append(id) } }
+          }
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var buttons: some View {
+    if response != nil {
+      Button {
+        response = nil
+      } label: {
+        Label(L("Back"), systemImage: "arrow.left")
+      }.buttonStyle(ActionStyle())
+    } else if let event {
+      Button {
+        if store.run(
+          "changeNight", ["id": event.id, "expected": event.played.count, "members": members])
+          != nil
+        {
+          dismiss()
+        }
+      } label: {
+        Label(L("Save"), systemImage: "checkmark")
+      }.buttonStyle(ActionStyle(primary: true)).disabled(members.count < 2)
+    } else {
+      VStack {
+        if !teams && members.count >= 4 {
+          Button {
+            search("balance")
+          } label: {
+            Label(L("Balance teams"), systemImage: "person.2")
+          }.buttonStyle(ActionStyle())
+        }
+        Button {
+          search("suggest")
+        } label: {
+          Label(L("Suggest games"), systemImage: "dice")
+        }
+        .buttonStyle(ActionStyle(primary: true)).disabled(members.isEmpty)
+      }
+    }
+  }
+
+  private func search(_ action: String) {
+    do {
+      let result = try store.insights([
+        "action": action, "members": members, "teams": teams,
+        "minutes": Int(minutes) ?? 60, "count": count,
+      ])
+      names = (result.groups ?? []).indices.map { L("Team") + " \($0+1)" }
+      response = result
+    } catch { store.problem = L("Could not load these results. Check the participants.") }
+  }
+}
+
+struct SecretBids: View {
+  let fields: [Field]
+  @Binding var values: FormValues
+  @State private var presented = false
+  @State private var selections: FormValues = [:]
+  @State private var ready = false
+  @Environment(\.scenePhase) private var phase
+
+  private func discard() {
+    selections = [:]
+    ready = false
+  }
+
+  var body: some View {
+    Button {
+      presented = true
+    } label: {
+      Label(L("Secret bids"), systemImage: "eye.slash")
+    }
+    .buttonStyle(ActionStyle(outline: true))
+    .fullScreenCover(isPresented: $presented, onDismiss: discard) {
+      PlaySheet(title: L("Secret bids")) {
+        ScrollView {
+          VStack(spacing: 24) {
+            if selections.count < fields.count {
+              let field = fields[selections.count]
+              Text("\(selections.count + 1) / \(fields.count)").font(.headline)
+              if !ready { Text(L("Pass the phone to")) }
+              Text(field.label).font(.largeTitle.bold())
+              if ready {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 70))]) {
+                  ForEach((field.min ?? 0)...(field.max ?? 0), id: \.self) { number in
+                    Button(String(number)) {
+                      ready = false
+                      selections[field.id] = String(number)
+                    }.buttonStyle(ActionStyle(primary: true))
+                  }
+                }
+              } else {
+                Button {
+                  ready = true
+                } label: {
+                  Label(L("Place my bid"), systemImage: "hand.tap")
+                }
+                .buttonStyle(ActionStyle(primary: true))
+              }
+            } else {
+              Button {
+                values = selections
+                presented = false
+              } label: {
+                Label(L("Reveal bids"), systemImage: "eye")
+              }.buttonStyle(ActionStyle(primary: true))
+            }
+          }.padding()
+        }
+      }.onChange(of: phase) { if $0 != .active { ready = false } }
+    }
+  }
+}
+
+struct NightActions: View {
+  let event: Competition
+  @EnvironmentObject private var store: ScoreStore
+  @State private var changing = false
+  @State private var sharing = false
+  @State private var report: NightRecap?
+
+  var body: some View {
+    if let next = event.next {
+      Button {
+        changing = true
+      } label: {
+        Label(L("Change participants"), systemImage: "person.2")
+      }
+      .buttonStyle(ActionStyle(outline: true))
+      .sheet(isPresented: $changing) {
+        PlayPicker(event: event, members: next.ids, teams: event.teams).overlay(alignment: .top) {
+          ProblemBanner()
+        }
+      }
+    }
+    if event.table.contains(where: { $0.played > 0 }) {
+      Button {
+        do {
+          report = try store.insights(["action": "recap", "id": event.id]).recap
+          sharing = true
+        } catch { store.problem = L("Could not load these results. Check the participants.") }
+      } label: {
+        Label(L("Night recap"), systemImage: "medal")
+      }
+      .buttonStyle(ActionStyle(outline: true))
+      .sheet(isPresented: $sharing) {
+        PlaySheet(title: L("Night recap")) {
+          if let report {
+            ScrollView {
+              recap(report).card().padding()
+              if let image = render(report) {
+                ShareLink(item: image, preview: SharePreview(event.name, image: image)) {
+                  Label(L("Share recap"), systemImage: "square.and.arrow.up")
+                }.buttonStyle(ActionStyle(primary: true)).padding(.horizontal)
+              } else {
+                Text(L("Could not create the results card."))
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private func recap(_ report: NightRecap) -> some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Label("Scoretrackrr", systemImage: "trophy.fill").font(.headline)
+      Text(event.name).font(.title.bold())
+      Text(
+        L("Matches") + " · \(report.count)   " + L("Playing time") + " · "
+          + playingTime(report.seconds))
+      Divider()
+      ForEach(event.table.filter { $0.rank <= 3 && $0.played > 0 }) { row in
+        HStack {
+          Text("#\(row.rank)").foregroundStyle(.secondary)
+          Text(row.name).bold()
+          Spacer()
+          Text(String(format: L("%d points"), row.points))
+        }
+      }
+      if !report.top.isEmpty { Text(L("Most wins") + " · " + report.top.joined(separator: ", ")) }
+      if report.comeback > 0 {
+        Text(L("Biggest comeback") + " · \(report.player) (+\(report.comeback))")
+      }
+    }.monospacedDigit()
+  }
+
+  private func render(_ report: NightRecap) -> Image? {
+    let renderer = ImageRenderer(
+      content: recap(report).foregroundStyle(.white).padding(28)
+        .frame(width: 440).background(Color(hex: "#192E55"))
+        .environment(\.colorScheme, .dark).environment(\.dynamicTypeSize, .large))
+    renderer.scale = 2
+    return renderer.uiImage.map { Image(uiImage: $0) }
+  }
+}
+
+struct SeasonsButton: View {
+  let filters: StatsFilters
+  @EnvironmentObject private var store: ScoreStore
+  @State private var open = false
+  var body: some View {
+    Button {
+      open = true
+    } label: {
+      Label(L("Seasons and awards"), systemImage: "medal")
+    }
+    .buttonStyle(ActionStyle(outline: true))
+    .sheet(isPresented: $open) {
+      let start =
+        filters.game.isEmpty
+        ? store.library.results.first?.gameId ?? store.library.games.first?.id ?? "" : filters.game
+      Seasons(game: start, teams: filters.teams).editor(store)
+    }
+  }
+}
+
+private struct Seasons: View {
+  @EnvironmentObject private var store: ScoreStore
+  @State var game: String
+  @State var teams: Bool
+  @State private var period = "All time"
+  @State private var start = Date()
+  @State private var end = Date()
+  @State private var report: SeasonReport?
+
+  private var interval: DateInterval? {
+    let calendar = Calendar.current
+    switch period {
+    case "Month": return calendar.dateInterval(of: .month, for: start)
+    case "Year": return calendar.dateInterval(of: .year, for: start)
+    case "Custom dates":
+      let first = calendar.startOfDay(for: start)
+      let last = calendar.startOfDay(for: max(start, end))
+      return DateInterval(
+        start: first, end: calendar.date(byAdding: .day, value: 1, to: last) ?? last)
+    default: return nil
+    }
+  }
+
+  private func refresh() {
+    var request: [String: Any] = ["gameId": game, "action": "season", "teams": teams]
+    if let interval {
+      request["from"] = Int(interval.start.timeIntervalSince1970 * 1000)
+      request["to"] = Int(interval.end.timeIntervalSince1970 * 1000)
+    }
+    do { report = try store.insights(request).season } catch {
+      report = nil
+      store.problem = L("Could not load these results. Check the participants.")
+    }
+  }
+
+  var body: some View {
+    PlaySheet(title: L("Seasons and awards")) {
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 12) {
+          VStack(spacing: 10) {
+            PeopleTabs(teams: $teams)
+            ChoiceMenu(
+              title: L("Game"),
+              choices: store.library.games.map { Choice(id: $0.id, name: $0.name) }, selected: $game
+            )
+            ChoiceMenu(
+              title: L("Period"),
+              choices: ["All time", "Month", "Year", "Custom dates"].map {
+                Choice(id: $0, name: L($0))
+              }, selected: $period)
+            if period != "All time" {
+              DatePicker(
+                period == "Custom dates" ? L("Start") : L("Reference date"), selection: $start,
+                displayedComponents: .date
+              )
+              .onChange(of: start) { if end < $0 { end = $0 } }
+              if period == "Custom dates" {
+                DatePicker(
+                  L("End"), selection: $end, in: Calendar.current.startOfDay(for: start)...,
+                  displayedComponents: .date)
+              }
+            }
+          }.card()
+          if let report {
+            if report.count == 0 {
+              Text(L("No finished matches for this selection."))
+            } else {
+              Text(
+                L("Matches") + " · \(report.count)   " + L("Playing time") + " · "
+                  + playingTime(report.seconds))
+              Text(L("Average") + " · " + playingTime(report.average))
+              Text(L("Elo starts at 1,500 for each game and period.")).font(.footnote)
+                .foregroundStyle(.secondary)
+              ForEach(report.rows) { row in seasonRow(row) }
+            }
+          }
+        }.padding()
+      }.background(Color.canvas)
+        .task(id: [
+          game, String(teams), period, String(start.timeIntervalSince1970),
+          String(end.timeIntervalSince1970),
+        ]) { refresh() }
+    }
+  }
+
+  private func seasonRow(_ row: SeasonReport.Row) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Text(row.name).font(.headline)
+        Spacer()
+        Text("\(row.rating) Elo").bold().monospacedDigit().foregroundStyle(Color.ocean)
+      }
+      Text(L("Wins") + " · \(row.wins)/\(row.played)   " + L("Current streak") + " · \(row.run)")
+      Text(L("Playing time") + " · " + playingTime(row.seconds))
+      let labels = [
+        "first": "First win", "streak": "10 wins in a row", "veteran": "25 matches",
+        "maximum": "180 points", "yams": "Yams", "complete": "Perfect Yams",
+      ]
+      let badges = row.badges.compactMap { labels[$0] }.map(L)
+      if !badges.isEmpty {
+        Label(badges.joined(separator: " · "), systemImage: "medal.fill").foregroundStyle(
+          Color.ocean)
+      }
+    }.font(.subheadline).card()
+  }
+}
+
+struct TimelineButton: View {
+  let match: Match
+  @EnvironmentObject private var store: ScoreStore
+  @State private var open = false
+  @State private var data: ScoreTimeline?
+  var body: some View {
+    Button {
+      open = true
+    } label: {
+      Label(L("Score progression"), systemImage: "chart.xyaxis.line")
+    }
+    .buttonStyle(ActionStyle(outline: true))
+    .sheet(isPresented: $open) {
+      PlaySheet(title: L("Score progression")) {
+        ScrollView {
+          if let data { timeline(data).padding() } else { ProgressView() }
+        }.background(Color.canvas)
+          .task(id: match.revision) {
+            do { data = try store.insights(["action": "chart", "id": match.id]).chart } catch {
+              open = false
+              store.problem = L("Could not load these results. Check the participants.")
+            }
+          }
+      }
+    }
+  }
+
+  private func timeline(_ chart: ScoreTimeline) -> some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text(match.name).font(.title2.bold())
+      if chart.turns.count > 1 {
+        if chart.marks { Text(L("Cricket marks")).font(.headline) }
+        Chart {
+          ForEach(chart.lines) { line in
+            ForEach(chart.turns.indices, id: \.self) { i in
+              LineMark(
+                x: .value(L("Action"), chart.turns[i]),
+                y: .value(chart.marks ? L("Cricket marks") : L("Score"), line.values[i]),
+                series: .value("ID", line.id)
+              )
+              .foregroundStyle(by: .value(L("Players"), line.name))
+              .symbol(by: .value(L("Players"), line.name))
+            }
+          }
+        }.chartXAxisLabel(L("Action")).frame(minHeight: 240).card()
+      }
+      VStack(alignment: .leading, spacing: 10) {
+        Label(L("Playing time") + " · " + playingTime(chart.seconds), systemImage: "clock")
+        if chart.samples > 0 {
+          Text(L("Average") + " · " + playingTime(chart.average))
+        }
+        if let left = chart.remaining {
+          if left > 0 { Text(L("Estimated time left") + " · " + playingTime(left)) }
+        }
+      }.monospacedDigit().card()
+      Text(L("Lead changes") + " · \(chart.changeCount)").font(.headline)
+      ForEach(chart.changes, id: \.turn) { change in
+        Label(L("Action") + " \(change.turn) · " + change.name, systemImage: "flag.fill")
+      }
+    }
+  }
+}

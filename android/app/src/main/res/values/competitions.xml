@@ -1,0 +1,32 @@
+<resources>
+    <string name="event_all">Game nights &amp; tournaments</string>
+    <string name="event_new">New event</string>
+    <string name="event_format">Event format</string>
+    <string name="event_night">Game night</string>
+    <string name="event_league">League</string>
+    <string name="event_groups">Group stage + playoffs</string>
+    <string name="event_knockout">Knockout</string>
+    <string name="event_group_a">Group A</string>
+    <string name="event_group_b">Group B</string>
+    <string name="event_semi">Semi-final</string>
+    <string name="event_final">Final</string>
+    <string name="event_next">Next match</string>
+    <string name="event_finish">Finish game night</string>
+    <string name="event_delete">Delete event</string>
+    <string name="event_keep">Matches will stay in your history.</string>
+    <string name="event_end">End this game night and keep the standings?</string>
+    <string name="event_pt">pt</string>
+    <string name="event_pts">pts</string>
+    <string name="event_champion">Champion</string>
+    <string name="event_night_hint">Points equal the number of participants minus your rank. Ties share a rank.</string>
+    <string name="event_league_hint">Each pair plays once. Win 3 points, draw 1.</string>
+    <string name="event_groups_hint">Two groups, 3 points per win and 1 per draw. The top two in each group reach the semi-finals.</string>
+    <string name="event_knockout_hint">Winners advance. A draw means a replay.</string>
+    <string name="event_missing">Missing participants</string>
+    <string name="event_name">Name</string>
+    <string name="event_play">Play</string>
+    <string name="event_results">Matches %1$d · Wins %2$d</string>
+    <string name="event_save">Save</string>
+    <string name="event_belote">Each team needs two players.</string>
+    <string name="event_times">Each team needs at least two players. Each match can have up to 12 players.</string>
+</resources>

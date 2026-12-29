@@ -1,3 +1,6 @@
-"NSBluetoothAlwaysUsageDescription" = "Connectez votre cible GranBoard pour enregistrer les impacts et contrôler les lumières pendant la partie.";
-"NSCameraUsageDescription" = "Prenez une photo pour l’avatar d’un joueur.";
+"NSBluetoothAlwaysUsageDescription" = "Connectez votre cible GranBoard pour la tester, enregistrer les impacts et contrôler les lumières.";
+"NSCameraUsageDescription" = "Prenez la photo d’un joueur, lisez les dés ou mesurez les distances à la pétanque sur cet appareil.";
+"NSMicrophoneUsageDescription" = "Écoutez une commande de score en touchant Écouter.";
+"NSSpeechRecognitionUsageDescription" = "Reconnaître votre commande de score sur cet appareil avant votre confirmation.";
 "NSPhotoLibraryUsageDescription" = "Choisissez une photo pour l’avatar d’un joueur.";
+"NSMotionUsageDescription" = "Utilisez l’inclinaison du téléphone pour valider ou passer une carte dans Time’s Up! si vous activez cette option.";

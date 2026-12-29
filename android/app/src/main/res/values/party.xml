@@ -1,0 +1,22 @@
+<resources>
+    <string name="party_cards">Cards</string>
+    <string name="party_paper">Physical cards</string>
+    <string name="party_create">New deck</string>
+    <string name="party_name">Deck name</string>
+    <string name="party_words">One word or phrase per line</string>
+    <string name="party_instructions">Use your own words. Enter up to 1,000 different cards, 100 characters each. Decks stay on this device.</string>
+    <string name="party_bad">Check the name, length and duplicate cards.</string>
+    <string name="party_remove">Remove this deck? Games already started keep their cards.</string>
+    <string name="party_size">Random draw · Maximum number of cards %1$d</string>
+    <string name="party_tilt">Use tilt controls</string>
+    <string name="party_how">Hold the phone upright, tilt the screen down for a correct answer or up to pass, then return to upright.</string>
+    <string name="party_accept">Got it</string>
+    <string name="party_pass">Pass</string>
+    <string name="party_undo">Undo last card</string>
+    <string name="party_empty">All cards guessed</string>
+    <string name="party_pending">Correct answers · %1$d</string>
+    <string name="party_unavailable">Tilt controls unavailable. Use the buttons.</string>
+    <string name="party_limit">64 decks saved. Remove a deck to create another.</string>
+    <string name="party_hide">Card hidden</string>
+    <string name="party_save">Save deck</string>
+</resources>

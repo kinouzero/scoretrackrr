@@ -1,12 +1,11 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { describe, expect, it } from 'vitest';
 import { combination421, createFour21Game, four21Version } from '../../src/lib/domain/games/four21';
 import type { EngineState, ScoreCommand } from '../../src/lib/domain/engine/types';
-import { LocalDatabase } from '../../src/lib/storage/database';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
 import { MatchJournal } from '../../src/lib/storage/journal';
-import { seedJournal, timestamp } from '../fixtures/journal';
+import { timestamp, seedCatalog, individualMatch, startGame } from '../fixtures/journal';
+
 const config = { mode: 'individual' as const, ownerIds: ['alice', 'bob'] };
 const game = createFour21Game(four21Version('').definition);
 const roll = (ownerId: string, dice = [4, 2, 1], throws = 1): ScoreCommand => ({
@@ -108,49 +107,22 @@ describe('421 Charge 21 explicit variant', () => {
     expect(state).toEqual(game.initialState(config));
   });
   it('pins the selected variant and replays corrections and undo after database reopen', async () => {
-    const db = new LocalDatabase(crypto.randomUUID());
-    try {
-      await seedJournal(db);
-      await new CatalogRepository(db).initialize(timestamp);
-      const match = await new DeclarativeRepository(db).create({
-        id: 'four21-match',
-        versionId: four21Version('').id,
-        mode: 'individual',
-        playerIds: ['alice', 'lucas'],
-        teams: [],
-        organizerPlayerId: 'alice',
-        cooperativeName: '',
-        createdAt: timestamp,
-      });
-      const journal = new MatchJournal(db);
-      async function submit(action: Record<string, unknown>) {
-        const view = await journal.read(match.id);
-        return journal.submit({
-          matchId: match.id,
-          eventId: crypto.randomUUID(),
-          commandId: crypto.randomUUID(),
-          expectedVersion: view.projection.lastEventSequence,
-          actorPlayerId: 'alice',
-          deviceId: 'test-device',
-          timestamp,
-          action: action as never,
-        });
-      }
-      await submit({ type: 'start' });
-      await submit(roll('alice'));
-      const entry = await submit(roll('lucas', [6, 5, 2]));
-      expect((await journal.read(match.id)).state.totals.lucas).toBe(10);
-      await submit({ type: 'undo', targetEventId: entry.audit.at(-1)!.event.id });
-      expect((await journal.read(match.id)).state.totals.lucas).toBe(0);
-      await submit(roll('lucas', [6, 5, 4]));
-      db.close();
-      await db.open();
-      const replay = await new MatchJournal(db).read(match.id);
-      expect(replay.state.totals.lucas).toBe(10);
-      expect(match.rulesSnapshot).toEqual(four21Version(timestamp));
-    } finally {
-      db.close();
-      await db.delete();
-    }
+    const db = openDatabase();
+    await seedCatalog(db);
+    const match = await new DeclarativeRepository(db).create(
+      individualMatch('four21-match', four21Version('').id),
+    );
+    const { journal, submit } = await startGame(db, match.id);
+    await submit(roll('alice'));
+    const entry = await submit(roll('lucas', [6, 5, 2]));
+    expect((await journal.read(match.id)).state.totals.lucas).toBe(10);
+    await submit({ type: 'undo', targetEventId: entry.audit.at(-1)!.event.id });
+    expect((await journal.read(match.id)).state.totals.lucas).toBe(0);
+    await submit(roll('lucas', [6, 5, 4]));
+    db.close();
+    await db.open();
+    const replay = await new MatchJournal(db).read(match.id);
+    expect(replay.state.totals.lucas).toBe(10);
+    expect(match.rulesSnapshot).toEqual(four21Version(timestamp));
   });
 });

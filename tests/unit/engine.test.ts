@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createDeclarativeGame, replayEvents } from '../../src/lib/domain/engine/declarative';
+import { evaluate } from '../../src/lib/domain/engine/expressions';
+import { copyBoundedJson } from '../../src/lib/domain/engine/validation';
 import {
   EngineError,
   type DeclarativeRules,
@@ -251,6 +253,84 @@ describe('versioned replay and immutability', () => {
 });
 
 describe('untrusted input boundaries', () => {
+  it('distinguishes plain records from non-JSON object and array shapes', () => {
+    const plain = Object.assign(Object.create(null), { points: 2 });
+    expect(copyBoundedJson(plain)).toEqual({ points: 2 });
+    const accessor = Object.defineProperty([], 0, {
+      get() {
+        throw new Error('Array accessor executed');
+      },
+    });
+    for (const invalid of [
+      new Date(0),
+      { [Symbol('metadata')]: 1 },
+      Array(1),
+      Object.assign([], { extra: 1 }),
+      accessor,
+    ]) {
+      expect(() => copyBoundedJson(invalid)).toThrow(
+        expect.objectContaining({ code: 'input_limit' }),
+      );
+    }
+  });
+
+  it('limits JSON width, depth and total work independently', () => {
+    const object = (size: number) =>
+      Object.fromEntries(Array.from({ length: size }, (_, i) => [i, null]));
+    const nested = (depth: number) =>
+      Array.from({ length: depth }).reduce<unknown>((value) => [value], 0);
+    // The outer array, eight rows and 1,015 scalar entries occupy exactly 1,024 nodes.
+    const rows = Array.from({ length: 8 }, () => Array<number>(127).fill(0));
+    rows[0]!.pop();
+    for (const valid of [object(128), Array(128).fill(0), nested(20), rows])
+      expect(copyBoundedJson(valid)).toEqual(valid);
+    rows[0]!.push(0);
+    for (const invalid of [object(129), Array(129).fill(0), nested(21), rows])
+      expect(() => copyBoundedJson(invalid)).toThrow(
+        expect.objectContaining({ code: 'input_limit' }),
+      );
+  });
+
+  it('rejects missing inputs and unknown operations when evaluating a stale expression', () => {
+    expect(() => evaluate(input(), {})).toThrow(
+      expect.objectContaining({ code: 'invalid_command' }),
+    );
+    const unknown = { op: 'unsupported', left: constant(1), right: constant(2) };
+    for (const score of [
+      unknown,
+      { op: 'if', condition: unknown, then: constant(1), else: constant(0) },
+    ])
+      expect(() => evaluate(score as Expression, {})).toThrow(
+        expect.objectContaining({ code: 'invalid_rules' }),
+      );
+  });
+
+  it('accepts a final record at the event limit and rejects an additional action', () => {
+    const game = createDeclarativeGame(rules());
+    const state = { ...game.initialState(config), eventCount: 9999 };
+    const last = apply(game, state, 'blue', 1).state;
+    expect(last.eventCount).toBe(10_000);
+    expect(() => game.decide(last, record('red', 2), config)).toThrow(
+      expect.objectContaining({ code: 'input_limit' }),
+    );
+  });
+
+  it('rejects restored matches whose status or declared winners disagree with the score', () => {
+    const game = createDeclarativeGame(rules());
+    const finished = apply(game, game.initialState(config), 'blue', 13).state;
+    for (const state of [
+      { ...finished, status: 'in_progress' as const, winnerIds: [] },
+      { ...finished, winnerIds: ['red'] },
+      { ...finished, winnerIds: [] },
+      { ...finished, totals: { blue: 12, red: 0 } },
+    ]) {
+      expect(() => game.getView(state, config)).toThrow(
+        expect.objectContaining({ code: 'invalid_state' }),
+      );
+    }
+    expect(game.getView(finished, config).winnerIds).toEqual(['blue']);
+  });
+
   it('accepts bounded shared subexpressions but rejects an oversized expression tree', () => {
     function tree(level: number): Expression {
       if (level === 0) return constant(1);

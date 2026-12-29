@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
-import { appId, nextBuildNumber } from '../../scripts/apple-build.mjs';
+import { appId, nextBuildNumber, verifyAppleTarget } from '../../scripts/apple-build.mjs';
 import { appStoreClient } from '../../scripts/app-store-connect.mjs';
 
 const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -16,6 +16,34 @@ function fixture(...responses: Response[]) {
   for (const response of responses) request.mockResolvedValueOnce(response);
   return { api: appStoreClient(credentials, request, wait), request, wait };
 }
+
+const destination = { GITHUB_REPOSITORY: 'kinouzero/scoretrackrr', IOS_APP_ID: '6853679433' };
+const record = { id: destination.IOS_APP_ID, attributes: { bundleId: 'xyz.scoretrackrr.kinou' } };
+
+it('checks the Apple record against the project before delivery or review', async () => {
+  const { api, request } = fixture(Response.json({ data: record }));
+  await verifyAppleTarget(api, destination);
+  expect(new URL(String(request.mock.calls[0]?.[0])).pathname).toBe('/v1/apps/6853679433');
+});
+
+it.each([
+  { IOS_APP_ID: '' },
+  { IOS_APP_ID: '6853680478' },
+  { GITHUB_REPOSITORY: 'other/scoretrackrr' },
+])('rejects a mismatched release environment %j before contacting Apple', async (change) => {
+  const { api, request } = fixture();
+  await expect(verifyAppleTarget(api, { ...destination, ...change })).rejects.toThrow(/IOS_APP_ID/);
+  expect(request).not.toHaveBeenCalled();
+});
+
+it.each([
+  { ...record, id: '6853680478' },
+  { ...record, attributes: { bundleId: 'xyz.canabicultarr.kinou' } },
+  null,
+])('rejects an incorrect or missing Apple record %j', async (data) => {
+  const { api } = fixture(Response.json({ data }));
+  await expect(verifyAppleTarget(api, destination)).rejects.toThrow(/bundle ID/);
+});
 
 function builds(versions: readonly string[], next?: string) {
   return Response.json({

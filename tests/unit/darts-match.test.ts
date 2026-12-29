@@ -1,4 +1,4 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { describe, expect, it } from 'vitest';
 import {
   createDartsMatchGame,
@@ -8,11 +8,9 @@ import { x01Version } from '../../src/lib/domain/games/darts';
 import { cricketVersion } from '../../src/lib/domain/games/cricket';
 import { createGame } from '../../src/lib/domain/games/engine';
 import type { EngineConfig, EngineState, ScoreCommand } from '../../src/lib/domain/engine/types';
-import { LocalDatabase } from '../../src/lib/storage/database';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
-import { MatchJournal } from '../../src/lib/storage/journal';
-import { seedJournal, timestamp } from '../fixtures/journal';
+import { seedCatalog, individualMatch, startGame } from '../fixtures/journal';
+
 const config = { mode: 'individual' as const, ownerIds: ['alice', 'bob'] };
 const options: DartsMatchOptions = {
   legsToWin: 3,
@@ -253,92 +251,65 @@ describe('pinned multi-leg darts matches', () => {
     }
   });
   it('pins settings, replays across leg boundaries, persists a final victory and reopens it on undo', async () => {
-    const db = new LocalDatabase(crypto.randomUUID());
-    try {
-      await seedJournal(db);
-      await new CatalogRepository(db).initialize(timestamp);
-      const pinned = {
-        legsToWin: 2,
-        legsFormat: 'bestOf' as const,
-        startingRule: 'loser' as const,
-        firstStarterId: 'lucas',
-      };
-      const match = await new DeclarativeRepository(db).create({
-        id: 'darts-series',
-        versionId: x01Version(301, false, '').id,
-        mode: 'individual',
-        playerIds: ['alice', 'lucas'],
-        teams: [],
-        organizerPlayerId: 'alice',
-        cooperativeName: '',
-        createdAt: timestamp,
-        dartsMatch: pinned,
-      });
-      const game = createDartsMatchGame(match.rulesSnapshot.definition, pinned);
-      const cfg = { mode: 'individual' as const, ownerIds: ['alice', 'lucas'] };
-      const journal = new MatchJournal(db);
-      async function submit(action: Record<string, unknown>) {
-        const previous = await journal.read(match.id);
-        return journal.submit({
-          matchId: match.id,
-          eventId: crypto.randomUUID(),
-          commandId: crypto.randomUUID(),
-          expectedVersion: previous.projection.lastEventSequence,
-          actorPlayerId: 'alice',
-          deviceId: 'test-device',
-          timestamp,
-          action: action as never,
+    const db = openDatabase();
+    await seedCatalog(db);
+    const pinned = {
+      legsToWin: 2,
+      legsFormat: 'bestOf' as const,
+      startingRule: 'loser' as const,
+      firstStarterId: 'lucas',
+    };
+    const match = await new DeclarativeRepository(db).create({
+      ...individualMatch('darts-series', x01Version(301, false, '').id),
+      dartsMatch: pinned,
+    });
+    const game = createDartsMatchGame(match.rulesSnapshot.definition, pinned);
+    const cfg = { mode: 'individual' as const, ownerIds: ['alice', 'lucas'] };
+    const { journal, submit } = await startGame(db, match.id);
+    let finalId = '';
+    let firstLegWinnerId = '';
+    for (let leg = 0; leg < 2; leg++) {
+      for (let i = 0; i < 10; i++) {
+        const view = await journal.read(match.id);
+        const position = game.inspect(view.state, cfg).legState as EngineState & { turn: number };
+        if (position.status === 'finished') break;
+        const id = game.getLegConfig(view.state, cfg).ownerIds[position.turn]!;
+        const result = await submit({
+          type: 'record',
+          ownerId: id,
+          values: {
+            total: id === 'alice' ? (position.totals[id] === 301 ? 180 : 121) : 0,
+            checkout: 0,
+          },
         });
+        finalId = result.audit.at(-1)!.event.id;
       }
-      await submit({ type: 'start' });
-      let finalId = '';
-      let firstLegWinnerId = '';
-      for (let leg = 0; leg < 2; leg++) {
-        for (let i = 0; i < 10; i++) {
-          const view = await journal.read(match.id);
-          const position = game.inspect(view.state, cfg).legState as EngineState & { turn: number };
-          if (position.status === 'finished') break;
-          const id = game.getLegConfig(view.state, cfg).ownerIds[position.turn]!;
-          const result = await submit({
-            type: 'record',
-            ownerId: id,
-            values: {
-              total: id === 'alice' ? (position.totals[id] === 301 ? 180 : 121) : 0,
-              checkout: 0,
-            },
-          });
-          finalId = result.audit.at(-1)!.event.id;
-        }
-        if (leg === 0) {
-          firstLegWinnerId = finalId;
-          await submit(next('lucas'));
-          db.close();
-          await db.open();
-        }
+      if (leg === 0) {
+        firstLegWinnerId = finalId;
+        await submit(next('lucas'));
+        db.close();
+        await db.open();
       }
-      expect((await journal.read(match.id)).projection).toMatchObject({
-        status: 'finished',
-        winnerId: 'alice',
-      });
-      const before = await journal.read(match.id);
-      await expect(
-        submit({
-          type: 'correct',
-          targetEventId: firstLegWinnerId,
-          replacement: { type: 'record', ownerId: 'alice', values: { total: 120, checkout: 0 } },
-        }),
-      ).rejects.toThrow();
-      expect((await journal.read(match.id)).projection).toEqual(before.projection);
-      await submit({ type: 'undo', targetEventId: finalId });
-      db.close();
-      await db.open();
-      const reopened = await journal.read(match.id);
-      expect(reopened.projection.status).toBe('in_progress');
-      expect(game.getProgress(reopened.state, cfg).wins.alice).toBe(1);
-      expect(match.settingsSnapshot.dartsMatch).toEqual(pinned);
-    } finally {
-      db.close();
-      await db.delete();
     }
+    expect((await journal.read(match.id)).projection).toMatchObject({
+      status: 'finished',
+      winnerId: 'alice',
+    });
+    const before = await journal.read(match.id);
+    await expect(
+      submit({
+        type: 'correct',
+        targetEventId: firstLegWinnerId,
+        replacement: { type: 'record', ownerId: 'alice', values: { total: 120, checkout: 0 } },
+      }),
+    ).rejects.toThrow();
+    expect((await journal.read(match.id)).projection).toEqual(before.projection);
+    await submit({ type: 'undo', targetEventId: finalId });
+    db.close();
+    await db.open();
+    const reopened = await journal.read(match.id);
+    expect(reopened.projection.status).toBe('in_progress');
+    expect(game.getProgress(reopened.state, cfg).wins.alice).toBe(1);
+    expect(match.settingsSnapshot.dartsMatch).toEqual(pinned);
   });
 });

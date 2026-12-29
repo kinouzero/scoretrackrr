@@ -1,0 +1,173 @@
+package app.scoretrackrr.mobile
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.Locale
+
+class FeaturesTest {
+    @Test fun liveUpdatesKeepPublishedScoreboardsAndRefreshLinkedEvents() {
+        val cache = ScorecardCache()
+        val previous = payload("players" to listOf("Lee"), "matches" to listOf("old"),
+            "competitions" to listOf("opening"))
+        cache.applyTo(payload("base" to 1, "view" to previous))
+        val selected = cache.applyTo(payload("base" to 2, "patch" to payload(
+            "match" to payload("id" to "a")))).getJSONObject("view")
+        assertFalse(previous.has("match"))
+        assertEquals("a", selected.getJSONObject("match").getString("id"))
+        assertEquals("Lee", selected.getJSONArray("players").getString(0))
+        val update = payload("match" to payload("id" to "b"), "matches" to listOf("new"),
+            "competitions" to listOf("final"))
+        val latest = cache.applyTo(payload("base" to 3, "patch" to update)).getJSONObject("view")
+        assertEquals("old", selected.getJSONArray("matches").getString(0))
+        assertEquals("opening", selected.getJSONArray("competitions").getString(0))
+        assertEquals("new", latest.getJSONArray("matches").getString(0))
+        assertEquals("final", latest.getJSONArray("competitions").getString(0))
+        assertThrows(IllegalStateException::class.java) {
+            cache.applyTo(payload("base" to 5, "patch" to update))
+        }
+        assertEquals(3, cache.base)
+        cache.applyTo(payload("base" to 6, "view" to payload()))
+        assertFalse(cache.applyTo(payload("base" to 7, "patch" to update))
+            .getJSONObject("view").has("players"))
+    }
+
+    @Test fun quickStartUsesTheWholeSavedOrderOrFallsBackToTheLastAvailableGame() {
+        val game = payload("id" to "skull-king", "min" to 2, "max" to 8, "teams" to "none",
+            "options" to listOf(payload("id" to "loot", "type" to "toggle", "value" to "true")),
+            "quickId" to "last")
+        val players = indexedProfiles("ana", "bea", "cam")
+        fun launch(vararg ids: String) = quickStart(game,
+            payload("order" to ids.toList(), "loot" to "true"), players, emptyMap())
+        val pair = launch("cam", "ana")
+        assertEquals(listOf("cam", "ana"), pair?.get("members"))
+        assertEquals(mapOf("loot" to "false"), pair?.get("values"))
+        assertEquals(mapOf("loot" to "true"), launch("bea", "ana", "cam")?.get("values"))
+        assertEquals(mapOf("repeatId" to "last"), launch("cam", "ana", "deleted"))
+        assertEquals(mapOf("repeatId" to "last"), launch("cam", "ana", "ana"))
+        game.remove("quickId")
+        assertNull(launch("ana"))
+    }
+
+    @Test fun quickStartDoesNotLaunchIncompleteOrOverlappingTeams() {
+        val game = payload("id" to "times-up", "teams" to "only", "min" to 2, "max" to 4)
+        val players = indexedProfiles("ana", "bea", "cam", "dan")
+        val saved = payload("teams" to true, "order" to listOf("blue", "red"))
+        fun launch(vararg members: String) = quickStart(game, saved, players, mapOf(
+            "blue" to payload("id" to "blue", "members" to listOf("ana", "bea")),
+            "red" to payload("id" to "red", "members" to members.toList())))
+        assertNull(launch("cam"))
+        assertNull(launch("cam", "ana"))
+        assertNull(launch("cam", "deleted"))
+        assertEquals(true, launch("cam", "dan")?.get("teams"))
+    }
+
+    @Test fun profilesKeepRecordsAndTrendsOptionalAndShowDuelsInChronologicalOrder() {
+        val form = payload("current" to 0, "best" to 3)
+        val row = payload("form" to form, "recent" to listOf("draws", "wins", "losses"))
+        assertEquals(PlayerForm(0, 3, null, null), row.playerForm(Locale.US))
+        form.put("bestPoints", -2.5).put("trend", 0)
+        assertEquals(PlayerForm(0, 3, 0, "-2,5"), row.playerForm(Locale.FRANCE))
+        assertEquals(listOf("losses", "wins", "draws"), row.recentOutcomes(5))
+        assertEquals(listOf("wins", "draws"), row.recentOutcomes(2))
+        assertTrue(payload().recentOutcomes(5).isEmpty())
+    }
+
+    private fun match(revision: String, status: String = "in_progress") = payload(
+        "id" to "game", "draftRevision" to revision, "revision" to revision, "status" to status
+    )
+
+    @Test fun draftsAreBoundToOneMatchAndTurnAndKeepPartialValuesAcrossActions() {
+        val draft = ScoreDraft("game", "turn", "score", mapOf(
+            "score" to mapOf("category" to "full", "points" to ""),
+            "roll" to mapOf("die1" to "3", "die2" to "4")
+        ))
+        val text = draft.encode()
+        assertEquals(draft, ScoreDraft.decode(text, "game", "turn"))
+        assertNull(ScoreDraft.decode(text, "another", "turn"))
+        assertNull(ScoreDraft.decode(text, "game", "next"))
+        assertNull(ScoreDraft.decode("{", "game", "turn"))
+        val malformed = JSONObject(text)
+        malformed.getJSONObject("values").getJSONObject("roll").put("die2", JSONArray())
+        assertNull(ScoreDraft.decode(malformed.toString(), "game", "turn"))
+    }
+
+    @Test fun switchingInputModesRetainsBothSetsOfFieldsButClearingTheLastOneDropsTheDraft() {
+        fun update(draft: ScoreDraft?, action: String, values: Map<String, String>) =
+            ScoreDraft.edit(draft, "game", "turn", action, "visit", values)
+        val total = mapOf("total" to "70")
+        val dart = mapOf("sector" to "12", "multiplier" to "3")
+        val combined = update(update(null, "visit", total), "dart", dart)
+        assertEquals(mapOf("visit" to total, "dart" to dart), combined?.values)
+        assertEquals("dart", combined?.action)
+        val cleared = update(combined, "dart", emptyMap())
+        assertEquals(mapOf("visit" to total), cleared?.values)
+        assertNull(update(cleared, "visit", mapOf("total" to "")))
+    }
+
+    @Test fun draftsAreDiscardedAfterCountedActionsOrEndingTheMatch() {
+        val draft = ScoreDraft("game", "turn", "score", mapOf("score" to mapOf("points" to "0")))
+        val text = draft.encode()
+        assertEquals(draft, ScoreDraft.restore(text, match("turn").put("revision", "timer")))
+        assertEquals(draft, ScoreDraft.restore(text, match("turn", "paused").put("revision", "pause")))
+        assertNull(ScoreDraft.restore(text, match("next")))
+        assertNull(ScoreDraft.restore(text, match("turn", "cancelled")))
+        assertNull(ScoreDraft.restore(text, match("turn", "finished")))
+    }
+
+    @Test fun resultCardPreservesOfficialWinnersInsteadOfInferringRankingFromScores() {
+        fun player(name: String, score: String, winner: Boolean = false) =
+            payload("name" to name, "winner" to winner, "score" to score, "photo" to "private")
+        val rows = listOf(player("A", "19"), player("B", "-4", true),
+            player("C", "83"), player("D", "-4", true))
+        val end = match("end", "finished").put("players", JSONArray(rows))
+        val card = resultRows(end)
+        assertEquals(listOf("B", "D", "A", "C"), card.map { it.name })
+        assertEquals(ResultRow("B", "-4", true, null, null), card.first())
+        assertFalse(card.toString().contains("private"))
+        rows[1].put("sets", 1).put("legs", 0)
+        assertEquals(ResultRow("B", "-4", true, 0, 1), resultRows(end.put("gameId", "cricket")).first())
+    }
+
+    @Test fun notificationShowsAnonymousTotalsOnlyAndIgnoresInactiveMatches() {
+        val inactive = match("old", "paused").put("name", "Pétanque")
+        val active = match("turn").put("name", "Cricket").put("participants", "A · B").put("summary", "A 24")
+        active.put("liveScores", JSONArray(listOf(24, "private", -1.5)))
+        assertNull(payload("matches" to listOf(inactive)).notificationState("en"))
+        val view = payload("matches" to listOf(inactive, active))
+        assertEquals(LiveScore("game", "Cricket", "24  ·  -1,5", 0), view.notificationState("fr"))
+        assertEquals(LiveScore("game", "Cricket", "24  ·  -1.5", 0), view.notificationState("en"))
+        active.put("status", "finished")
+        assertNull(view.notificationState("en"))
+    }
+
+    @Test fun multipleTablesShowTheSelectedMatchOnTheLockScreen() {
+        val first = payload("id" to "a", "name" to "301", "status" to "in_progress")
+        val second = payload("id" to "b", "name" to "Yams", "status" to "in_progress")
+        val view = payload("match" to payload("id" to "b"), "matches" to listOf(first, second))
+        assertEquals("b", view.notificationState("en")?.id)
+        assertEquals("Yams", view.notificationState("en")?.title)
+        second.put("status", "paused")
+        assertEquals("a", view.notificationState("en")?.id)
+    }
+
+    @Test fun hapticsDoNotFireForReadsOrRepeatedNotifications() {
+        val before = match("1")
+        assertNull(scoreFeedback("match", null, before))
+        assertNull(scoreFeedback("board", before, match("1")))
+        assertEquals(Feedback.Confirm, scoreFeedback("score", before, match("2")))
+        assertEquals(Feedback.Victory, scoreFeedback("board", before, match("2", "finished")))
+    }
+
+    @Test fun diagnosticsCountActualSegmentsAndPhysicalButtonPressesOnly() {
+        val first = payload("sector" to 20, "multiplier" to 3)
+        val bull = payload("sector" to 25, "multiplier" to 2)
+        val report = BoardReport().receive(payload("hits" to listOf(first, bull)))
+            .receive(payload("button" to true))
+            .receive(payload("sound" to "triple", "hits" to emptyList<Any>()))
+        assertEquals(BoardReport(2, 1, 25, 2), report)
+        assertEquals(BoardReport(3, 1, 0, 1), report.receive(payload("hits" to listOf(
+            payload("sector" to 0, "multiplier" to 1)))))
+    }
+}

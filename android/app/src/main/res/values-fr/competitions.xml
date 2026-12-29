@@ -1,0 +1,32 @@
+<resources>
+    <string name="event_all">Soirées et tournois</string>
+    <string name="event_new">Nouvel événement</string>
+    <string name="event_format">Format</string>
+    <string name="event_night">Soirée multi-jeux</string>
+    <string name="event_league">Championnat</string>
+    <string name="event_groups">Poules puis élimination</string>
+    <string name="event_knockout">Élimination directe</string>
+    <string name="event_group_a">Poule A</string>
+    <string name="event_group_b">Poule B</string>
+    <string name="event_semi">Demi-finale</string>
+    <string name="event_final">Finale</string>
+    <string name="event_next">Prochaine partie</string>
+    <string name="event_finish">Terminer la soirée</string>
+    <string name="event_delete">Supprimer l’événement</string>
+    <string name="event_keep">Les parties resteront dans votre historique.</string>
+    <string name="event_end">Terminer la soirée et conserver le classement ?</string>
+    <string name="event_pt">pt</string>
+    <string name="event_pts">pts</string>
+    <string name="event_champion">Vainqueur</string>
+    <string name="event_night_hint">Soustrayez votre rang du nombre de participants. Les ex æquo ont le même rang.</string>
+    <string name="event_league_hint">Chaque paire se rencontre une fois. Victoire 3 points, nul 1 point.</string>
+    <string name="event_groups_hint">Deux poules, 3 points par victoire et 1 par nul. Les deux premiers de chaque poule vont en demi-finales.</string>
+    <string name="event_knockout_hint">Le vainqueur se qualifie. En cas de nul, rejouez la rencontre.</string>
+    <string name="event_missing">Des participants ne sont plus disponibles</string>
+    <string name="event_name">Nom</string>
+    <string name="event_play">Jouer</string>
+    <string name="event_results">Parties %1$d · Victoires %2$d</string>
+    <string name="event_save">Enregistrer</string>
+    <string name="event_belote">Chaque équipe doit compter deux joueurs.</string>
+    <string name="event_times">Il faut au moins deux joueurs par équipe et au maximum 12 joueurs par rencontre.</string>
+</resources>

@@ -1,7 +1,6 @@
-import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
-import { entryDraftScope } from '../../src/lib/application/entry-draft.svelte';
-import { LocalDatabase } from '../../src/lib/storage/database';
+import { openDatabase } from '../fixtures/database';
+import { describe, expect, it } from 'vitest';
+import { entryDraftScope } from '../../src/lib/application/entry-draft';
 import { MatchJournal, type JournalSubmission } from '../../src/lib/storage/journal';
 import {
   MAX_JOURNAL_EVENTS,
@@ -11,24 +10,13 @@ import {
 } from '../../src/lib/domain/journal';
 import { seedJournal, timestamp } from '../fixtures/journal';
 
-const databases: LocalDatabase[] = [];
-function open(name: string = crypto.randomUUID()) {
-  const db = new LocalDatabase(name);
-  databases.push(db);
-  return db;
-}
-afterEach(async () => {
-  for (const db of databases) db.close();
-  for (const db of databases) await db.delete();
-  databases.length = 0;
-});
 const score = (ownerId: string, points: number) => ({
   type: 'record',
   ownerId,
   values: { points },
 });
 async function setup(target: number | undefined = 13) {
-  const db = open();
+  const db = openDatabase();
   const match = await seedJournal(db, target);
   const journal = new MatchJournal(db);
   let counter = 0;
@@ -95,7 +83,7 @@ describe('persistent authoritative scoring journal', () => {
       commandId: 'c-5',
     });
     db.close();
-    expect(await new MatchJournal(open(db.name)).read('match')).toEqual(finished);
+    expect(await new MatchJournal(openDatabase(db.name)).read('match')).toEqual(finished);
     expect(Object.isFrozen(finished.audit[0]?.event.payload)).toBe(true);
   });
 
@@ -230,7 +218,7 @@ describe('persistent authoritative scoring journal', () => {
   it('arbitrates concurrent cross-connection submissions atomically', async () => {
     const { db, send } = await setup();
     await send({ type: 'start' });
-    const other = new MatchJournal(open(db.name));
+    const other = new MatchJournal(openDatabase(db.name));
     const input = {
       matchId: 'match',
       expectedVersion: 1,

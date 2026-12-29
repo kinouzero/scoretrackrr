@@ -1,19 +1,10 @@
-import 'fake-indexeddb/auto';
-import { afterEach, expect, it } from 'vitest';
-import { LocalDatabase, seedJournal } from '../fixtures/journal';
+import { openDatabase } from '../fixtures/database';
+import { expect, it } from 'vitest';
+import { seedJournal } from '../fixtures/journal';
 import { findActiveMatch } from '../../src/lib/storage/match-navigation';
 
-const databases: LocalDatabase[] = [];
-afterEach(async () => {
-  for (const database of databases) {
-    database.close();
-    await database.delete();
-  }
-  databases.length = 0;
-});
 async function setup() {
-  const database = new LocalDatabase(crypto.randomUUID());
-  databases.push(database);
+  const database = openDatabase();
   const match = await seedJournal(database);
   return { database, match };
 }

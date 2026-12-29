@@ -1,8 +1,12 @@
 import 'fake-indexeddb/auto';
 import { afterAll, expect, test } from 'vitest';
+import { LocalDatabase } from '../../src/lib/storage/database';
 import { presetRosterFixture } from '../fixtures/preset-rosters';
 import { presetParticipants } from '../../src/lib/storage/preset-participants';
-const { db, counter, teamIds } = await presetRosterFixture(16);
+const { db, counter, teamIds } = await presetRosterFixture(
+  new LocalDatabase(crypto.randomUUID()),
+  16,
+);
 afterAll(async () => {
   db.close();
   await db.delete();

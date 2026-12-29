@@ -104,6 +104,11 @@ export interface AuditEntry {
   readonly event: ScoreEventRecord;
   readonly action: JournalAction;
   readonly supersededBy?: string;
+  // Derived during replay, including when a correction targets another correction.
+  readonly targetSequence?: number;
+  // Derived only. A later correction can reopen a game long after the previous winning turn.
+  readonly running?: boolean;
+  readonly score?: { readonly delta: number; readonly total: number };
 }
 export interface JournalAuthority {
   readonly playerId: string;
@@ -222,16 +227,29 @@ function replay(
   let status: MatchStatus = prefix?.projection.status ?? 'draft';
   let paused = status === 'paused';
   const audit: AuditEntry[] = prefix ? [...prefix.audit] : [];
-  const ids = new Set<string>();
+  const sequences = new Map<string, number>();
   const commandIds = new Set<string>();
   const slots: { revision: string; kind: 'record' | 'finish'; command: ScoreCommand | null }[] = [];
   const revisions = new Map<string, number>();
+
+  // Capture the effect while evolving the game. A correction can change the
+  // result of subsequent actions, even when their recorded input stays the same.
+  function apply(command: ScoreCommand): AuditEntry['score'] {
+    if (petanque) validatePetanqueCommand(match, command);
+    let score: AuditEntry['score'];
+    for (const event of game.decide(state, command, config)) {
+      state = game.evolve(state, event, config);
+      if (event.type === 'score_recorded')
+        score = { delta: event.delta, total: state.totals[event.ownerId]! };
+    }
+    return score;
+  }
 
   // A correction needs to replay only the suffix after the preceding checkpoint.
   const checkpoints: EngineState[] = [];
   const stride = 32;
   for (const { event } of audit) {
-    ids.add(event.id);
+    sequences.set(event.id, event.sequence);
     commandIds.add(event.commandId);
   }
   for (let position = audit.length; position < records.length; position++) {
@@ -249,7 +267,7 @@ function replay(
       (authority.deviceId !== undefined && event.deviceId !== authority.deviceId) ||
       event.sequence !== audit.length + 1 ||
       !journalTimestamp(event.timestamp) ||
-      ids.has(event.id) ||
+      sequences.has(event.id) ||
       commandIds.has(event.commandId) ||
       event.roundId !== undefined
     )
@@ -275,6 +293,9 @@ function replay(
     if (event.supersedesId !== (correction ? action.targetEventId : undefined))
       throw new JournalError('invalid_journal');
     if (status === 'cancelled') throw new JournalError('invalid_transition');
+    let targetSequence: number | undefined;
+    const running = status === 'in_progress';
+    let score: AuditEntry['score'];
     switch (action.type) {
       case 'authority_transfer':
         if (
@@ -314,9 +335,7 @@ function replay(
       case 'finish': {
         if (status !== 'in_progress') throw new JournalError('invalid_transition');
         if (slots.length % stride === 0) checkpoints.push(state);
-        if (petanque) validatePetanqueCommand(match, action);
-        for (const scoreEvent of game.decide(state, action, config))
-          state = game.evolve(state, scoreEvent, config);
+        score = apply(action);
         revisions.set(event.id, slots.length);
         slots.push({ revision: event.id, kind: action.type, command: action });
         status = state.status;
@@ -334,7 +353,8 @@ function replay(
           (action.type === 'correct' && slot.kind !== 'record')
         )
           throw new JournalError('invalid_correction');
-        const previous = audit.findIndex((entry) => entry.event.id === slot.revision);
+        targetSequence = sequences.get(slot.revision)!;
+        const previous = targetSequence - 1;
         audit[previous] = { ...audit[previous]!, supersededBy: event.id };
         slot.command = action.type === 'correct' ? action.replacement : null;
         slot.revision = event.id;
@@ -346,9 +366,15 @@ function replay(
             if (i % stride === 0) checkpoints[i / stride] = state;
             const active = slots[i]!;
             if (!active.command) continue;
-            if (petanque) validatePetanqueCommand(match, active.command);
-            for (const scoreEvent of game.decide(state, active.command, config))
-              state = game.evolve(state, scoreEvent, config);
+            const effect = apply(active.command);
+            if (active.revision === event.id) {
+              score = effect;
+            } else if (effect) {
+              const row = sequences.get(active.revision)! - 1;
+              const last = audit[row]!;
+              if (last.score?.delta !== effect.delta || last.score.total !== effect.total)
+                audit[row] = { ...last, score: effect };
+            }
           }
         } catch (cause) {
           // A correction never silently drops later entries to make a history valid.
@@ -358,9 +384,15 @@ function replay(
         break;
       }
     }
-    ids.add(event.id);
+    sequences.set(event.id, event.sequence);
     commandIds.add(event.commandId);
-    audit.push({ event, action });
+    audit.push({
+      event,
+      action,
+      ...(targetSequence && { targetSequence }),
+      ...(running !== (status === 'in_progress') && { running: !running }),
+      ...(score && { score }),
+    });
   }
   for (let i = prefix?.audit.length ?? 0; i < audit.length; i++) immutable(audit[i]);
   return Object.freeze({

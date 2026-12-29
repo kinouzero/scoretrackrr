@@ -1,22 +1,19 @@
-// Top-level build file where you can add configuration options common to all sub-projects/modules.
+import com.android.aapt.Resources
+import com.android.build.api.artifact.SingleArtifact
+import com.android.bundle.Config
+import java.util.zip.ZipFile
 
 buildscript {
-
     repositories {
         google()
         mavenCentral()
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:9.4.1'
-        classpath 'com.google.gms:google-services:4.5.0'
-
-        // NOTE: Do not place your application dependencies here; they belong
-        // in the individual module build.gradle files
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0'
+        classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.5.0'
     }
 }
-
-apply from: "variables.gradle"
-
 allprojects {
     repositories {
         google()
@@ -24,6 +21,62 @@ allprojects {
     }
 }
 
-task clean(type: Delete) {
-    delete rootProject.buildDir
+// Inspect the compiled protobufs with the same bundletool and AAPT libraries as AGP.
+final class ReleaseBundleChecks {
+    static void check(File file, String id, int code, String version) {
+        new ZipFile(file).withCloseable { archive ->
+            def read = { path, type ->
+                def entry = archive.getEntry(path)
+                if (!entry) throw new GradleException("${file.name}: missing $path")
+                archive.getInputStream(entry).withCloseable { type.parseFrom(it) }
+            }
+            def manifest = read('base/manifest/AndroidManifest.xml', Resources.XmlNode).element
+            def attributes = { element -> element.attributeList.collectEntries { [(it.name): it.value] } }
+            def expected = [package: id, versionCode: code.toString(), versionName: version]
+            def actual = attributes(manifest)
+            expected.each { key, value ->
+                if (actual[key] != value) {
+                    throw new GradleException("${file.name}: expected $key=$value, found ${actual[key]}")
+                }
+            }
+            def config = read('BundleConfig.pb', Config.BundleConfig)
+            def splits = config.optimizations.splitsConfig.splitDimensionList
+            if (!splits.any { it.value == Config.SplitDimension.Value.LANGUAGE && it.negate }) {
+                throw new GradleException("${file.name}: language splits must be disabled")
+            }
+            def resources = read('base/resources.pb', Resources.ResourceTable)
+            def app = resources.packageList.find { it.packageName == id }
+            def strings = app?.typeList?.find { it.name == 'string' }?.entryList
+            // Check a retained app string, not translations contributed by dependencies.
+            def resume = strings?.find { it.name == 'resume' }?.configValueList
+            for (locale in ['', 'fr']) {
+                if (!resume?.any { it.config.locale == locale && it.value.item.str.value }) {
+                    throw new GradleException("${file.name}: missing ${locale ?: 'default English'} text")
+                }
+            }
+        }
+    }
+}
+
+def verifyBundles = tasks.register('verifyReleaseBundles') {
+    group = 'verification'
+    description = 'Verify the mobile release manifest and offline app languages.'
+    dependsOn ':app:bundleRelease'
+}
+
+project(':app') {
+    pluginManager.withPlugin('com.android.application') {
+        androidComponents.onVariants(androidComponents.selector().withBuildType('release')) { variant ->
+            def bundle = variant.artifacts.get(SingleArtifact.BUNDLE.INSTANCE)
+            def code = variant.outputs.first().versionCode
+            def version = variant.outputs.first().versionName
+            def id = variant.applicationId
+            verifyBundles.configure {
+                inputs.file(bundle)
+                doLast {
+                    ReleaseBundleChecks.check(bundle.get().asFile, id.get(), code.get(), version.get())
+                }
+            }
+        }
+    }
 }

@@ -28,7 +28,7 @@ export class MobileRecovery {
     this.backup = new BackupRepository(db);
   }
 
-  // Runs before Svelte mounts any route or seeds the built-in catalog.
+  // Reproduce the 0.2 recovery path before any fixture seeds the catalog.
   async initialize() {
     const db = this.db;
     await db.open();

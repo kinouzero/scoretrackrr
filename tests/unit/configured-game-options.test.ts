@@ -1,4 +1,4 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { describe, expect, it } from 'vitest';
 import {
   configuredTimesUpVersion,
@@ -19,7 +19,6 @@ import {
 } from '../../src/lib/domain/games/skull-king';
 import type { EngineState, ScoreCommand } from '../../src/lib/domain/engine/types';
 import { skullCounterLimits } from '../../src/lib/application/skull-counters';
-import { LocalDatabase } from '../../src/lib/storage/database';
 import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
 import { BackupRepository } from '../../src/lib/storage/backup';
@@ -212,51 +211,42 @@ describe('Skull King configured scoring and inventory', () => {
 it.each(['6-qui-prend', 'skull-king'] as const)(
   'freezes configured %s options through database creation and backup replay',
   async (gameId) => {
-    const db = new LocalDatabase(crypto.randomUUID());
-    const restored = new LocalDatabase(crypto.randomUUID());
-    try {
-      await seedJournal(db);
-      const catalog = new CatalogRepository(db);
-      await catalog.initialize(timestamp);
-      const version =
-        gameId === '6-qui-prend'
-          ? configuredSixNimmtVersion(defaultSixNimmtOptions, timestamp)
-          : configuredSkullKingVersion(defaultSkullKingOptions, timestamp);
-      const match = await new DeclarativeRepository(db).create({
-        id: crypto.randomUUID(),
-        versionId: version.id,
-        mode: 'individual',
-        playerIds: ['alice', 'lucas', 'emma'],
-        teams: [],
-        organizerPlayerId: 'alice',
-        cooperativeName: '',
-        createdAt: timestamp,
-        ...(gameId === '6-qui-prend'
-          ? { sixNimmtOptions: { ...defaultSixNimmtOptions, expansion: 'surprises' as const } }
-          : {
-              skullKingOptions: {
-                ...defaultSkullKingOptions,
-                expansion: true,
-                scoring: 'rascal' as const,
-              },
-            }),
-      });
-      expect(match.rulesSnapshot.definition).toMatchObject(
-        gameId === '6-qui-prend'
-          ? { expansion: 'surprises' }
-          : { expansion: true, scoring: 'rascal' },
-      );
-      await new BackupRepository(restored).restore(
-        await new BackupRepository(db).export(timestamp),
-      );
-      expect((await restored.matches.get(match.id))?.rulesSnapshot).toEqual(match.rulesSnapshot);
-      expect((await new MatchJournal(restored).read(match.id)).projection.status).toBe('draft');
-    } finally {
-      for (const database of [db, restored]) {
-        database.close();
-        await database.delete();
-      }
-    }
+    const db = openDatabase();
+    const restored = openDatabase();
+    await seedJournal(db);
+    const catalog = new CatalogRepository(db);
+    await catalog.initialize(timestamp);
+    const version =
+      gameId === '6-qui-prend'
+        ? configuredSixNimmtVersion(defaultSixNimmtOptions, timestamp)
+        : configuredSkullKingVersion(defaultSkullKingOptions, timestamp);
+    const match = await new DeclarativeRepository(db).create({
+      id: crypto.randomUUID(),
+      versionId: version.id,
+      mode: 'individual',
+      playerIds: ['alice', 'lucas', 'emma'],
+      teams: [],
+      organizerPlayerId: 'alice',
+      cooperativeName: '',
+      createdAt: timestamp,
+      ...(gameId === '6-qui-prend'
+        ? { sixNimmtOptions: { ...defaultSixNimmtOptions, expansion: 'surprises' as const } }
+        : {
+            skullKingOptions: {
+              ...defaultSkullKingOptions,
+              expansion: true,
+              scoring: 'rascal' as const,
+            },
+          }),
+    });
+    expect(match.rulesSnapshot.definition).toMatchObject(
+      gameId === '6-qui-prend'
+        ? { expansion: 'surprises' }
+        : { expansion: true, scoring: 'rascal' },
+    );
+    await new BackupRepository(restored).restore(await new BackupRepository(db).export(timestamp));
+    expect((await restored.matches.get(match.id))?.rulesSnapshot).toEqual(match.rulesSnapshot);
+    expect((await new MatchJournal(restored).read(match.id)).projection.status).toBe('draft');
   },
 );
 

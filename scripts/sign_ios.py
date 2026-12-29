@@ -31,8 +31,8 @@ def decoded(env, name):
 
 
 def check_archive(root, env, archive):
-    version = json.loads((root / "package.json").read_text())["version"]
-    bundle = json.loads((root / "capacitor.config.json").read_text())["appId"]
+    package = json.loads((root / "package.json").read_text())
+    version, bundle = package["version"], package["appId"]
     build = required(env, "MOBILE_BUILD_NUMBER")
     if (
         env.get("GITHUB_EVENT_NAME") != "push"
@@ -40,19 +40,39 @@ def check_archive(root, env, archive):
         or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
     ):
         raise RuntimeError("Signing requires a pushed stable tag matching package.json.")
-    info = plistlib.loads((archive / "Products/Applications/App.app/Info.plist").read_bytes())
+    app = archive / "Products/Applications/App.app"
+    watch = app / "Watch"
+    if app.is_symlink() or watch.exists() or watch.is_symlink():
+        raise RuntimeError("Expected an iPhone and iPad app with no embedded watch app.")
+    info = plistlib.loads((app / "Info.plist").read_bytes())
     if (
         not re.fullmatch(r"[1-9][0-9]*", build)
         or info.get("CFBundleVersion") != build
         or info.get("CFBundleIdentifier") != bundle
+        or info.get("CFBundleSupportedPlatforms") != ["iPhoneOS"]
+        or info.get("UIDeviceFamily") != [1, 2]
+        or info.get("NSSupportsLiveActivities") is not True
         or info.get("CFBundleShortVersionString") != version
         or info.get("ITSAppUsesNonExemptEncryption") is not False
     ):
         raise RuntimeError("Archive does not match the requested app, version, build or export declaration.")
+    widget = app / "PlugIns/ResumeWidget.appex"
+    if widget.parent.is_symlink() or widget.is_symlink() or list(widget.parent.glob("*.appex")) != [widget]:
+        raise RuntimeError("Expected the embedded ResumeWidget extension.")
+    extension = plistlib.loads((widget / "Info.plist").read_bytes())
+    if (
+        extension.get("CFBundleIdentifier") != bundle + ".widget"
+        or extension.get("CFBundleSupportedPlatforms") != ["iPhoneOS"]
+        or extension.get("UIDeviceFamily") != [1, 2]
+        or extension.get("CFBundleVersion") != build
+        or extension.get("CFBundleShortVersionString") != version
+        or extension.get("NSExtension", {}).get("NSExtensionPointIdentifier") != "com.apple.widgetkit-extension"
+    ):
+        raise RuntimeError("Live Activities extension does not match the requested app, version or build.")
     return bundle
 
 
-def check_profile(profile, team, bundle):
+def check_profile(profile, team, bundle, app):
     ent = profile.get("Entitlements", {})
     expires = profile.get("ExpirationDate")
     if (
@@ -65,9 +85,11 @@ def check_profile(profile, team, bundle):
         or profile.get("ProvisionsAllDevices")
         or not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", profile.get("UUID", ""))
     ):
-        raise RuntimeError("Expected an App Store Connect profile for this app and team.")
+        raise RuntimeError(f"Expected an App Store Connect profile for {bundle} and this team.")
     if not isinstance(expires, datetime) or expires.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
-        raise RuntimeError("Renew the expired App Store Connect profile.")
+        raise RuntimeError(f"Renew the expired App Store Connect profile for {bundle}.")
+    if bundle != app:
+        return
     for key, value in {
         "icloud-container-identifiers": f"iCloud.{bundle}",
         "ubiquity-container-identifiers": f"iCloud.{bundle}",
@@ -91,7 +113,10 @@ def sign(root, env):
         raise RuntimeError("Refusing to overwrite an existing export directory.")
     password = required(env, "APPLE_DISTRIBUTION_P12_PASSWORD")
     identity = decoded(env, "APPLE_DISTRIBUTION_P12_BASE64")
-    profile_data = decoded(env, "APPLE_APP_STORE_PROFILE_BASE64")
+    profile_data = {
+        bundle + ".widget": decoded(env, "APPLE_WIDGET_APP_STORE_PROFILE_BASE64"),
+        bundle: decoded(env, "APPLE_APP_STORE_PROFILE_BASE64"),
+    }
     # Keep the credentials and the rest of the workflow environment out of child processes.
     allowed = ("HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "DEVELOPER_DIR")
     child_env = {k: env[k] for k in allowed if k in env}
@@ -109,10 +134,15 @@ def sign(root, env):
 
     with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as directory, ExitStack() as cleanup:
         temp = Path(directory)
-        mobile = temp / "App.mobileprovision"
-        mobile.write_bytes(profile_data)
-        profile = plistlib.loads(security("cms", "-D", "-i", str(mobile)))
-        check_profile(profile, team, bundle)
+        profiles = {}
+        mobile = temp / "input.mobileprovision"
+        for identifier, data in profile_data.items():
+            mobile.write_bytes(data)
+            profile = plistlib.loads(security("cms", "-D", "-i", str(mobile)))
+            check_profile(profile, team, identifier, bundle)
+            profiles[identifier] = profile
+        if len({profile["UUID"].lower() for profile in profiles.values()}) != len(profiles):
+            raise RuntimeError("The app and Live Activities extension require separate provisioning profiles.")
 
         p12 = temp / "distribution.p12"
         p12.write_bytes(identity)
@@ -137,21 +167,27 @@ def sign(root, env):
             raise RuntimeError("Expected one valid Apple Distribution identity in the temporary keychain.")
         # Match the complete certificate. Only Xcode needs the identity selector from macOS.
         pem = security("find-certificate", "-a", "-c", "Apple Distribution:", "-p", chain).decode()
-        if (pem.count("-----BEGIN CERTIFICATE-----") != 1
-                or ssl.PEM_cert_to_DER_cert(pem.strip()) not in profile.get("DeveloperCertificates", [])):
-            raise RuntimeError("The distribution certificate does not match the App Store profile.")
+        if pem.count("-----BEGIN CERTIFICATE-----") != 1:
+            raise RuntimeError("Expected one distribution certificate.")
+        certificate = ssl.PEM_cert_to_DER_cert(pem.strip())
+        for identifier, profile in profiles.items():
+            certificates = profile.get("DeveloperCertificates")
+            if not isinstance(certificates, list) or certificate not in certificates:
+                raise RuntimeError(f"The distribution certificate does not match the profile for {identifier}.")
 
-        profiles = Path(env["HOME"]) / "Library/Developer/Xcode/UserData/Provisioning Profiles"
-        profiles.mkdir(parents=True, exist_ok=True)
-        installed = profiles / (profile["UUID"] + ".mobileprovision")
-        with installed.open("xb") as file:
-            cleanup.callback(installed.unlink)
-            file.write(profile_data)
+        directory = Path(env["HOME"]) / "Library/Developer/Xcode/UserData/Provisioning Profiles"
+        directory.mkdir(parents=True, exist_ok=True)
+        for identifier, profile in profiles.items():
+            installed = directory / (profile["UUID"] + ".mobileprovision")
+            with installed.open("xb") as file:
+                cleanup.callback(installed.unlink)
+                file.write(profile_data[identifier])
+        # Xcode signs nested code first, then seals it in the parent signature.
         options = temp / "ExportOptions.plist"
         options.write_bytes(plistlib.dumps({
             "teamID": team, "method": "app-store-connect", "destination": "export",
             "signingStyle": "manual", "signingCertificate": valid[0],
-            "provisioningProfiles": {bundle: profile["UUID"]},
+            "provisioningProfiles": {key: profile["UUID"] for key, profile in profiles.items()},
             "iCloudContainerEnvironment": "Production",
             "manageAppVersionAndBuildNumber": False, "testFlightInternalTestingOnly": False,
         }))

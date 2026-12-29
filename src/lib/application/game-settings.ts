@@ -42,7 +42,7 @@ export function versionForSetting(
     desired = {
       engine: 'x01',
       start: rules.start!,
-      doubleOut: key === 'doubleOut' ? enabled : rules.doubleOut!,
+      doubleOut: enabled,
     };
   const exact = versions.find(
     (version) =>

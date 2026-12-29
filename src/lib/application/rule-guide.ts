@@ -312,6 +312,7 @@ export function ruleGuide(match: MatchRecord): RuleGuide {
           }),
         }),
       );
+      if (match.playersSnapshot.length === 2) play('duel');
       play('bid', 'tricks', 'record');
       for (const key of [
         'exact',

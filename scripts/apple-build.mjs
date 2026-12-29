@@ -2,7 +2,19 @@ import { appendFileSync } from 'node:fs';
 import { appleCredentials, appStoreClient } from './app-store-connect.mjs';
 import pkg from '../package.json' with { type: 'json' };
 
-export const appId = '6852797924';
+export const appId = '6853679433';
+
+/**
+ * @param {ReturnType<typeof appStoreClient>} api
+ * @param {NodeJS.ProcessEnv} env
+ */
+export async function verifyAppleTarget(api, env) {
+  if (env.GITHUB_REPOSITORY !== 'kinouzero/scoretrackrr' || env.IOS_APP_ID !== appId)
+    throw new Error('Check the Scoretrackrr repository and testflight IOS_APP_ID.');
+  const record = await api('GET', `apps/${appId}`, { 'fields[apps]': 'bundleId' });
+  if (record?.id !== appId || record.attributes?.bundleId !== pkg.appId)
+    throw new Error('The App Store Connect record does not match the Scoretrackrr bundle ID.');
+}
 
 /** @param {string} version */
 export function buildFilter(version) {
@@ -40,11 +52,9 @@ export async function nextBuildNumber(api, version, expected) {
 }
 
 if (import.meta.main) {
-  const number = await nextBuildNumber(
-    appStoreClient(appleCredentials()),
-    pkg.version,
-    process.env.MOBILE_BUILD_NUMBER,
-  );
+  const api = appStoreClient(appleCredentials());
+  await verifyAppleTarget(api, process.env);
+  const number = await nextBuildNumber(api, pkg.version, process.env.MOBILE_BUILD_NUMBER);
   console.log(`Apple build ${pkg.version} (${number})`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `number=${number}\n`);
 }

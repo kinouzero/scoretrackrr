@@ -1,127 +1,4 @@
 {
-  "cloud.enable": {
-    "defaultMessage": "Utiliser iCloud Drive"
-  },
-  "cloud.hint": {
-    "defaultMessage": "Utilisez le même compte Apple sur vos appareils pour synchroniser les profils, photos, adresses e-mail, équipes, favoris, configurations et parties."
-  },
-  "cloud.firstTransfer": {
-    "defaultMessage": "Envoyez la copie à conserver, puis récupérez-la sur l’autre appareil. La synchronisation devient automatique après le premier transfert confirmé sur chaque appareil."
-  },
-  "cloud.automatic": {
-    "defaultMessage": "Vos données se synchronisent automatiquement pendant l’utilisation de l’app et à chaque retour au premier plan."
-  },
-  "cloud.push": {
-    "defaultMessage": "Envoyer vers iCloud"
-  },
-  "cloud.pull": {
-    "defaultMessage": "Récupérer depuis iCloud"
-  },
-  "cloud.replaceCloud": {
-    "defaultMessage": "Les données de cet appareil remplaceront toute la copie iCloud et seront transmises aux autres appareils synchronisés."
-  },
-  "cloud.replaceDevice": {
-    "defaultMessage": "Cette copie iCloud remplacera toutes les données Scoretrackrr de cet appareil, y compris les saisies en attente. Vos réglages resteront inchangés."
-  },
-  "cloud.choose": {
-    "defaultMessage": "Choisir une copie"
-  },
-  "cloud.busy": {
-    "defaultMessage": "Transfert en cours…"
-  },
-  "cloud.sent": {
-    "defaultMessage": "Copie enregistrée dans iCloud Drive. Son affichage sur l’autre appareil peut prendre un moment."
-  },
-  "cloud.received": {
-    "defaultMessage": "La copie choisie a été restaurée sur cet appareil."
-  },
-  "cloud.synced": {
-    "defaultMessage": "Vos données sont à jour."
-  },
-  "cloud.offline": {
-    "defaultMessage": "Vous êtes hors ligne. La synchronisation reprendra dès que la connexion sera rétablie."
-  },
-  "cloud.pending": {
-    "defaultMessage": "iCloud Drive télécharge la copie. Si le transfert ne reprend pas, réessayez dans quelques instants."
-  },
-  "cloud.active": {
-    "defaultMessage": "Mettez la partie en pause ou terminez-la avant de récupérer vos données."
-  },
-  "cloud.afterMatch": {
-    "defaultMessage": "La synchronisation reprendra à la pause ou à la fin de la partie."
-  },
-  "cloud.draft": {
-    "defaultMessage": "Validez ou effacez votre saisie en attente pour reprendre la synchronisation."
-  },
-  "cloud.conflict": {
-    "defaultMessage": "Les deux copies ont changé. Pour garder celle de cet appareil, envoyez-la vers iCloud. Pour garder celle d’iCloud, récupérez-la. Les copies ne seront pas fusionnées."
-  },
-  "cloud.unresolved": {
-    "defaultMessage": "iCloud Drive signale un conflit de versions. La synchronisation est suspendue. Exportez une sauvegarde JSON avant de résoudre le conflit."
-  },
-  "cloud.empty": {
-    "defaultMessage": "Cet appareil ne contient rien à envoyer. La copie iCloud est inchangée."
-  },
-  "cloud.missing": {
-    "defaultMessage": "Aucune copie trouvée. Envoyez d’abord les données depuis l’autre appareil, puis réessayez."
-  },
-  "cloud.invalid": {
-    "defaultMessage": "Aucune copie utilisable dans iCloud. Les données de cet appareil sont inchangées."
-  },
-  "cloud.error": {
-    "defaultMessage": "Transfert impossible. Vérifiez le compte Apple, iCloud Drive et l’espace disponible."
-  },
-  "backup.exportedWithoutPhotos": {
-    "defaultMessage": "Sauvegarde JSON exportée sans les photos des profils et des parties."
-  },
-  "backup.withoutPhotos": {
-    "defaultMessage": "Exporter sans les photos"
-  },
-  "backup.limit": {
-    "defaultMessage": "La sauvegarde dépasse la limite de taille ou de données. Le fichier JSON est limité à 20 Mio et chaque table à 50 000 entrées. Vos données restent sur cet appareil."
-  },
-  "backup.title": {
-    "defaultMessage": "Sauvegarde JSON"
-  },
-  "backup.help": {
-    "defaultMessage": "Exportez vos joueurs, équipes et parties dans un fichier JSON. L’import ajoute les données sans remplacer vos parties actuelles."
-  },
-  "backup.privacy": {
-    "defaultMessage": "Le fichier peut contenir des adresses e-mail et des photos de profil."
-  },
-  "backup.export": {
-    "defaultMessage": "Exporter en JSON"
-  },
-  "backup.import": {
-    "defaultMessage": "Importer un JSON"
-  },
-  "backup.file": {
-    "defaultMessage": "Fichier JSON à importer"
-  },
-  "backup.exported": {
-    "defaultMessage": "Export JSON lancé."
-  },
-  "backup.recoveryError": {
-    "defaultMessage": "Impossible d’ouvrir les données locales. La copie de secours est conservée. Déverrouillez votre appareil et réessayez."
-  },
-  "backup.copyError": {
-    "defaultMessage": "La copie de secours n’a pas pu être actualisée. Exportez vos données dans les réglages et vérifiez l’espace disponible."
-  },
-  "backup.privacyPolicy": {
-    "defaultMessage": "Politique de confidentialité"
-  },
-  "backup.exportError": {
-    "defaultMessage": "Impossible d’exporter vos données. Réessayez."
-  },
-  "backup.working": {
-    "defaultMessage": "Traitement en cours…"
-  },
-  "backup.conflict": {
-    "defaultMessage": "Import impossible : certaines données diffèrent de celles déjà enregistrées. Vos données actuelles sont conservées."
-  },
-  "backup.invalid": {
-    "defaultMessage": "Ce fichier JSON est invalide, incompatible ou dépasse 20 Mo. Vos données actuelles sont conservées."
-  },
   "sharing.handoffTitle": {
     "defaultMessage": "Transfert d’organisateur"
   },
@@ -338,33 +215,6 @@
   "history.replayRules": {
     "defaultMessage": "Rejouer avec ces règles"
   },
-  "history.export": {
-    "defaultMessage": "Exporter cette partie et son journal"
-  },
-  "history.download": {
-    "defaultMessage": "Télécharger l’archive JSON de la partie"
-  },
-  "history.exported": {
-    "defaultMessage": "Archive préparée."
-  },
-  "history.exportError": {
-    "defaultMessage": "Impossible de préparer cette archive."
-  },
-  "transfer.import": {
-    "defaultMessage": "Importer un jeu JSON"
-  },
-  "transfer.hint": {
-    "defaultMessage": "Les jeux personnalisés sont importés comme nouvelles copies. Les jeux intégrés doivent correspondre exactement à une version prise en charge. Les parties et profils ne sont pas inclus."
-  },
-  "transfer.imported": {
-    "defaultMessage": "Règles importées sur cet appareil."
-  },
-  "transfer.invalid": {
-    "defaultMessage": "Import impossible : fichier invalide, trop volumineux ou version incompatible."
-  },
-  "transfer.file": {
-    "defaultMessage": "Fichier JSON des règles"
-  },
   "flip.title": {
     "defaultMessage": "Flip 7"
   },
@@ -411,7 +261,7 @@
     "defaultMessage": "Jouer à Skull King"
   },
   "skull.rules": {
-    "defaultMessage": "Classique 2021, 3 à 8 joueurs, sans cartes avancées ni pouvoirs de pirates. Annonces avant résultats ; un pli par carte distribuée. Annonce exacte : 20 points par pli et primes. Écart : −10 par pli. Annonce zéro : +10 par carte si réussie, sinon −10 par carte. Dix manches ; en cas d’égalité, manches supplémentaires à dix cartes (huit à huit joueurs) jusqu’à un vainqueur unique. Pas de mode Graybeard à deux joueurs."
+    "defaultMessage": "De 2 à 8 joueurs, la partie se joue en dix manches. À deux, distribuez une troisième main à Barbe Grise et retirez les Butins. Saisissez uniquement vos paris et vos plis. En mode classique, un pari positif réussi rapporte 20 points par pli et les primes. Un échec coûte 10 points par pli d’écart. Un pari à zéro rapporte 10 points par carte en cas de réussite et en coûte autant en cas d’échec. En cas d’égalité, rejouez avec autant de cartes qu’à la dernière manche."
   },
   "skull.grid": {
     "defaultMessage": "Annonces et résultats de la manche"
@@ -427,6 +277,9 @@
   },
   "skull.bidPhase": {
     "defaultMessage": "Enregistrez toutes les annonces avant de saisir les résultats."
+  },
+  "skull.duelBids": {
+    "defaultMessage": "Saisissez vos deux paris. Barbe Grise joue sans parier ni marquer de points."
   },
   "skull.resultPhase": {
     "defaultMessage": "Saisissez les plis remportés et les captures de chaque joueur."
@@ -460,6 +313,12 @@
   },
   "skull.complete": {
     "defaultMessage": "Tous les résultats sont enregistrés."
+  },
+  "skull.ghostTricks": {
+    "defaultMessage": "Barbe Grise a remporté {count} {count, plural, one {pli} other {plis}}."
+  },
+  "skull.unclaimed": {
+    "defaultMessage": "{count} {count, plural, one {pli remporté par le fantôme ou écarté} other {plis remportés par le fantôme ou écartés}}."
   },
   "skull.overtime": {
     "defaultMessage": "Égalité après dix manches : une manche supplémentaire départagera les joueurs."
@@ -560,9 +419,6 @@
   "granboard.bluetooth": {
     "defaultMessage": "Connecter en Bluetooth"
   },
-  "granboard.relay": {
-    "defaultMessage": "Connecter via le relais"
-  },
   "granboard.connecting": {
     "defaultMessage": "Connexion à la cible…"
   },
@@ -584,26 +440,11 @@
   "granboard.armed": {
     "defaultMessage": "Impacts enregistrés pour ce tour"
   },
-  "granboard.httpsRequired": {
-    "defaultMessage": "Ouvre Scoretrackrr avec une adresse HTTPS pour connecter une GranBoard."
-  },
-  "granboard.unavailable": {
-    "defaultMessage": "Le relais GranBoard ne répond pas. Vérifie qu’il fonctionne, puis réessaie."
-  },
-  "granboard.checkingRelay": {
-    "defaultMessage": "Vérification du relais…"
-  },
-  "granboard.relayBlocked": {
-    "defaultMessage": "Le serveur refuse l’accès au relais. Si tu es déjà sur le Wi-Fi local, vérifie la configuration du proxy HTTPS et du sous-réseau autorisé."
-  },
-  "granboard.relayIncompatible": {
-    "defaultMessage": "L’application et le relais utilisent des versions incompatibles. Mets à jour les deux images, puis réessaie."
-  },
   "granboard.help": {
     "defaultMessage": "La cible enregistre automatiquement les impacts. Appuie sur son bouton pour passer au joueur suivant. Les fléchettes restantes comptent comme des ratés. Déconnecte la cible pour saisir les scores à la main."
   },
   "granboard.failed": {
-    "defaultMessage": "Connexion impossible. Vérifie que la cible est allumée et disponible. Pour le relais, reste sur le réseau Wi-Fi local."
+    "defaultMessage": "Connexion impossible. Vérifiez le Bluetooth, les autorisations de l’application et la disponibilité de la cible."
   },
   "granboard.reconnecting": {
     "defaultMessage": "Connexion à la cible perdue. Reconnexion en cours…"
@@ -977,6 +818,27 @@
   "timesUp.invalid": {
     "defaultMessage": "Vérifiez l’équipe, le chrono et le nombre de cartes restantes."
   },
+  "molkky.finishOne": {
+    "defaultMessage": "Un point pour gagner. Faites tomber uniquement la quille 1."
+  },
+  "molkky.finish": {
+    "defaultMessage": "Pour atteindre 50, faites tomber la quille {n} seule ou {n} quilles à la fois."
+  },
+  "molkky.setup": {
+    "defaultMessage": "Il reste {n} points. Visez 12 puis {next} au prochain lancer."
+  },
+  "molkky.advance": {
+    "defaultMessage": "Il reste {n} points. Visez la quille 12 seule pour atteindre {total}."
+  },
+  "molkky.risk": {
+    "defaultMessage": "Au-delà de {n}, votre score redescend à 25."
+  },
+  "molkky.lastChance": {
+    "defaultMessage": "Deux lancers nuls de suite. Un nouveau raté vous élimine."
+  },
+  "molkky.out": {
+    "defaultMessage": "Éliminé"
+  },
   "molkky.title": {
     "defaultMessage": "Mölkky · 50 points"
   },
@@ -1253,9 +1115,6 @@
   "home.localNote": {
     "defaultMessage": "Un téléphone pour tous les joueurs. Aucun compte, aucun réseau nécessaire après installation."
   },
-  "home.backups": {
-    "defaultMessage": "Mes sauvegardes"
-  },
   "games.title": {
     "defaultMessage": "À quoi joue-t-on ?"
   },
@@ -1264,15 +1123,6 @@
   },
   "games.searchHint": {
     "defaultMessage": "Yams, pétanque…"
-  },
-  "games.toolsEyebrow": {
-    "defaultMessage": "Depuis un fichier"
-  },
-  "games.toolsTitle": {
-    "defaultMessage": "Importer un jeu"
-  },
-  "games.toolsHint": {
-    "defaultMessage": "Ajoutez les règles d’un jeu depuis un fichier JSON."
   },
   "games.kinds.yams": {
     "defaultMessage": "Dés & combinaisons"
@@ -1395,7 +1245,7 @@
     "defaultMessage": "Qui rejoint la partie ?"
   },
   "players.detail": {
-    "defaultMessage": "Enregistrez un profil ou ajoutez un invité pour préparer vos prochaines parties."
+    "defaultMessage": "Ajoutez un joueur pour préparer votre prochaine partie."
   },
   "players.add": {
     "defaultMessage": "Ajouter un joueur"
@@ -1456,18 +1306,6 @@
   },
   "players.avatarLabels.gravatar": {
     "defaultMessage": "Gravatar"
-  },
-  "players.guest": {
-    "defaultMessage": "Invité sans compte"
-  },
-  "players.guestHint": {
-    "defaultMessage": "Un invité est enregistré sur cet appareil et peut être réutilisé."
-  },
-  "players.savedProfile": {
-    "defaultMessage": "Profil enregistré"
-  },
-  "players.guestBadge": {
-    "defaultMessage": "Invité"
   },
   "players.deletedBadge": {
     "defaultMessage": "Supprimé"
@@ -1584,7 +1422,7 @@
     "defaultMessage": "Pages des profils"
   },
   "players.error": {
-    "defaultMessage": "Impossible d’accéder aux profils. Vérifiez le stockage du navigateur, puis réessayez."
+    "defaultMessage": "Impossible d’accéder aux profils. Vérifiez le stockage de l’appareil, puis réessayez."
   },
   "players.retry": {
     "defaultMessage": "Réessayer"
@@ -1596,7 +1434,7 @@
     "defaultMessage": "Saisissez un pseudonyme de 1 à 120 caractères sur une seule ligne."
   },
   "players.invalidEmail": {
-    "defaultMessage": "Saisissez une adresse e-mail valide pour un profil enregistré avec Gravatar."
+    "defaultMessage": "Saisissez une adresse e-mail valide pour utiliser Gravatar."
   },
   "players.invalidAppearance": {
     "defaultMessage": "Choisissez une couleur et un avatar valides."
@@ -1737,7 +1575,7 @@
     "defaultMessage": "Sélectionnez des joueurs distincts, au moins deux équipes complètes, sans joueur restant (32 équipes et 256 joueurs maximum)."
   },
   "teams.error": {
-    "defaultMessage": "Impossible d’accéder aux équipes. Vérifiez le stockage du navigateur, puis réessayez."
+    "defaultMessage": "Impossible d’accéder aux équipes. Vérifiez le stockage de l’appareil, puis réessayez."
   },
   "teams.conflict": {
     "defaultMessage": "Cette équipe a changé. Fermez la fenêtre puis rouvrez-la pour reprendre vos modifications."
@@ -1793,20 +1631,35 @@
   "matches.missing": {
     "defaultMessage": "Cette partie est introuvable sur cet appareil."
   },
+  "history.bust": {
+    "defaultMessage": "{line} · Bust, retour à {total}"
+  },
+  "history.roundScore": {
+    "defaultMessage": "{points} pts"
+  },
+  "history.bonus": {
+    "defaultMessage": "{line} · Bonus +{bonus}"
+  },
+  "history.molkkyReset": {
+    "defaultMessage": "{name} : lancer de {points}, retour à {total}"
+  },
+  "history.molkkyEliminated": {
+    "defaultMessage": "{name} : troisième raté, élimination"
+  },
   "matches.finish": {
-    "defaultMessage": "Clôturer la partie"
+    "defaultMessage": "Partie terminée"
   },
   "matches.start": {
-    "defaultMessage": "Démarrer la partie"
+    "defaultMessage": "Partie démarrée"
   },
   "matches.pause": {
-    "defaultMessage": "Mettre en pause"
+    "defaultMessage": "Partie en pause"
   },
   "matches.resume": {
-    "defaultMessage": "Reprendre la partie"
+    "defaultMessage": "Partie reprise"
   },
   "matches.cancel": {
-    "defaultMessage": "Annuler la partie"
+    "defaultMessage": "Partie annulée"
   },
   "matches.statuses.draft": {
     "defaultMessage": "En préparation"
@@ -2034,28 +1887,16 @@
     "defaultMessage": "À votre façon"
   },
   "settings.intro": {
-    "defaultMessage": "Personnalisez l’affichage et gérez vos sauvegardes."
+    "defaultMessage": "Personnalisez l’affichage et gérez la synchronisation."
   },
   "settings.loading": {
     "defaultMessage": "Lecture des données locales…"
   },
   "settings.error": {
-    "defaultMessage": "Le stockage local est indisponible. Vérifiez les autorisations du navigateur, l’espace libre, puis réessayez."
+    "defaultMessage": "Le stockage local est indisponible. Vérifiez l’espace libre sur votre appareil, puis réessayez."
   },
   "settings.quota": {
     "defaultMessage": "Le stockage de cet appareil est plein. Libérez de l’espace, puis réessayez. Vos données existantes sont conservées."
-  },
-  "settings.installTitle": {
-    "defaultMessage": "Emportez Scoretrackrr"
-  },
-  "settings.install": {
-    "defaultMessage": "Sur iPhone, ouvrez le site dans Safari, puis Partager → Sur l’écran d’accueil. Sur Android, utilisez Installer l’application dans le menu de votre navigateur."
-  },
-  "settings.installDetail": {
-    "defaultMessage": "Le premier chargement nécessite Internet et une adresse HTTPS. Attendez que la navigation soit disponible hors ligne avant de couper le réseau."
-  },
-  "settings.updates": {
-    "defaultMessage": "Une nouvelle version prête à être installée est signalée dans l’application. Retrouvez la vérification et l’installation dans Mises à jour de l’application."
   },
   "theme.title": {
     "defaultMessage": "Apparence"
@@ -2237,9 +2078,6 @@
   "yams.invalid": {
     "defaultMessage": "Cette case ou ce score n’est pas valide. Vérifiez la catégorie et les dés."
   },
-  "backup.restored": {
-    "defaultMessage": "Import terminé : {added} enregistrement(s) ajouté(s), {duplicates} déjà présent(s)."
-  },
   "sharing.boundIdentity": {
     "defaultMessage": "Profil associé par l’organisateur : {name}"
   },
@@ -2286,7 +2124,7 @@
     "defaultMessage": "{points} points pour cette manche"
   },
   "flip.entry": {
-    "defaultMessage": "Manche {round} · {name} : {points} points"
+    "defaultMessage": "Manche {round} · {name} : {bust, select, 1 {Bust · } other {}}{points, plural, one {# point} other {# points}}"
   },
   "skull.round": {
     "defaultMessage": "Manche {round} · {cards} carte(s) par joueur"
@@ -2295,7 +2133,7 @@
     "defaultMessage": "Score de la manche : {score}"
   },
   "skull.entry": {
-    "defaultMessage": "Manche {round} · {name} : {kind, select, 0 {annonce} other {plis remportés}} {value}"
+    "defaultMessage": "Manche {round} · {name} : {kind, select, 0 {annonce {value}} other {{value, plural, one {# pli remporté} other {# plis remportés}}}}"
   },
   "skull.nextEntry": {
     "defaultMessage": "Démarrage de la manche {nextRound}"
@@ -2333,6 +2171,9 @@
   "cricket.visit": {
     "defaultMessage": "Fléchette {dart} sur 3"
   },
+  "cricket.entry": {
+    "defaultMessage": "{name} · {sector, select, 0 {Raté} other {{multiplier, select, 2 {Double} 3 {Triple} other {Simple}} {sector, select, 25 {bull} other {{sector}}}}}"
+  },
   "cricket.cell": {
     "defaultMessage": "{name} · {target, select, 25 {bull} other {{target}}} : {marks} marque(s) sur 3{marks, select, 3 { · fermé} other {}}"
   },
@@ -2340,7 +2181,7 @@
     "defaultMessage": "Total des {darts} fléchette(s) restante(s)"
   },
   "darts.visitEntry": {
-    "defaultMessage": "{name} : volée {total} points{hasCheckout, select, yes { · sortie double confirmée} other {}}"
+    "defaultMessage": "{name} : volée {total, plural, one {# point} other {# points}}{hasCheckout, select, yes { · sortie double confirmée} other {}}"
   },
   "darts.checkouts": {
     "defaultMessage": "Sorties possibles · {darts} fléchette(s) restante(s)"
@@ -2349,13 +2190,13 @@
     "defaultMessage": "Page {page} sur {pages} · {total} parcours possibles"
   },
   "darts.preview": {
-    "defaultMessage": "Impact : {points} points"
+    "defaultMessage": "Impact : {points, plural, one {# point} other {# points}}"
   },
   "darts.visit": {
     "defaultMessage": "Fléchette {dart} sur 3 · début de volée : {start}"
   },
   "darts.entry": {
-    "defaultMessage": "{name} : {sector, select, 0 {raté} other {{sector} × {multiplier}}} ({points} points)"
+    "defaultMessage": "{name} : {sector, select, 0 {raté} other {{sector} × {multiplier}}} ({points, plural, one {# point} other {# points}})"
   },
   "farkle.running": {
     "defaultMessage": "Tour : {points} points · {remaining} dé(s) à lancer"
@@ -2370,7 +2211,7 @@
     "defaultMessage": "Sélection : {points} points"
   },
   "farkle.entry": {
-    "defaultMessage": "{kind, select, 1 {{name} encaisse les points du tour} other {{name} lance {dice}}}"
+    "defaultMessage": "{kind, select, 1 {{name} encaisse {points} points} other {{name} lance {dice} · {points, select, 0 {tour perdu} other {garde {kept} (+{points})}}}}"
   },
   "sixNimmt.round": {
     "defaultMessage": "Manche {round}"
@@ -2382,7 +2223,7 @@
     "defaultMessage": "Pénalités de {name}"
   },
   "sixNimmt.entry": {
-    "defaultMessage": "{name} · manche {round} : {points} têtes de bœuf"
+    "defaultMessage": "{name} · manche {round} : {points, plural, one {# tête de bœuf} other {# têtes de bœuf}}"
   },
   "sixNimmt.nextEntry": {
     "defaultMessage": "Début de la manche {round}"
@@ -2400,7 +2241,7 @@
     "defaultMessage": "Au tour de {name}"
   },
   "timesUp.entry": {
-    "defaultMessage": "{kind, select, 2 {{name} : {points} cartes trouvées} 0 {{name} · démarrage du chrono} 1 {{name} · pause du chrono} 3 {{name} · réinitialisation du chrono} other {{name} · chrono}}"
+    "defaultMessage": "{kind, select, 2 {{name} : {points, plural, =1 {# carte trouvée} other {# cartes trouvées}}} 0 {{name} · démarrage du chrono} 1 {{name} · pause du chrono} 3 {{name} · réinitialisation du chrono} other {{name} · chrono}}"
   },
   "molkky.score": {
     "defaultMessage": "{points} {points, plural, one {point} other {points}}"
@@ -2499,10 +2340,10 @@
     "defaultMessage": "Saisie pour {name} : {values}"
   },
   "matches.correct": {
-    "defaultMessage": "Corriger l’action n°{sequence} — {score}"
+    "defaultMessage": "Action n°{sequence} corrigée — {score}"
   },
   "matches.undo": {
-    "defaultMessage": "Annuler l’action n°{sequence}"
+    "defaultMessage": "Action n°{sequence} annulée"
   },
   "matches.superseded": {
     "defaultMessage": "Remplacée par l’action n°{sequence}"
@@ -3024,7 +2865,7 @@
     "defaultMessage": "Remplissez une seule case libre. Si aucune combinaison ne convient, rayez une case en inscrivant 0. Une case ne sert qu’une fois."
   },
   "ruleGuide.yams.turns": {
-    "defaultMessage": "Valider une case passe la main au joueur suivant. Les autres colonnes restent verrouillées ; le mode correction sert à modifier une saisie passée."
+    "defaultMessage": "Valider une case passe la main au joueur suivant. Les autres colonnes restent verrouillées. Pour corriger le dernier score, annulez la saisie."
   },
   "ruleGuide.yams.legacy": {
     "defaultMessage": "Cette partie conserve l’ancienne grille à saisie libre, sans alternance imposée."
@@ -3365,6 +3206,9 @@
   "ruleGuide.skull.deal": {
     "defaultMessage": "Distribuez une carte par joueur à la manche 1, puis une de plus par manche, dans la limite de {maxCards} cartes avec ce paquet et ces joueurs."
   },
+  "ruleGuide.skull.duel": {
+    "defaultMessage": "À deux, retirez les Butins et distribuez une troisième main face cachée. Retournez la carte du dessus pour Barbe Grise. Il joue en deuxième, sauf s’il a gagné le pli précédent et entame le suivant. Sa Tigresse est une fuite. Saisissez seulement vos paris et vos plis."
+  },
   "ruleGuide.skull.bid": {
     "defaultMessage": "Chacun annonce son nombre de plis avant de jouer. Validez tous les paris, puis jouez la manche avec les cartes physiques."
   },
@@ -3678,87 +3522,6 @@
   "about.technologies": {
     "defaultMessage": "Technologies"
   },
-  "about.releases": {
-    "defaultMessage": "Versions GitHub"
-  },
-  "about.checkHint": {
-    "defaultMessage": "Consulte la dernière release stable du dépôt GitHub, uniquement à votre demande. Une connexion est nécessaire."
-  },
-  "about.check": {
-    "defaultMessage": "Vérifier les mises à jour"
-  },
-  "about.checking": {
-    "defaultMessage": "Vérification…"
-  },
-  "about.noRelease": {
-    "defaultMessage": "Aucune release stable n’est encore publiée sur GitHub."
-  },
-  "about.viewRelease": {
-    "defaultMessage": "Voir la release"
-  },
-  "about.published": {
-    "defaultMessage": "Publiée le {date}"
-  },
-  "about.checked": {
-    "defaultMessage": "Dernière vérification : {date}"
-  },
-  "about.results.available": {
-    "defaultMessage": "Nouvelle version disponible : {version}."
-  },
-  "about.results.current": {
-    "defaultMessage": "Vous utilisez la dernière version stable publiée ({version})."
-  },
-  "about.results.ahead": {
-    "defaultMessage": "Votre version est plus récente que la dernière release publiée ({version})."
-  },
-  "about.results.unknown": {
-    "defaultMessage": "Dernière publication : {version}. Consultez la release pour vérifier sa version."
-  },
-  "about.errors.offline": {
-    "defaultMessage": "La vérification nécessite une connexion. Réessayez lorsque vous êtes en ligne."
-  },
-  "about.errors.rateLimited": {
-    "defaultMessage": "La limite de requêtes GitHub est atteinte. Réessayez plus tard."
-  },
-  "about.errors.unavailable": {
-    "defaultMessage": "Impossible de vérifier les releases GitHub pour le moment. Vérifiez votre connexion et réessayez."
-  },
-  "about.errors.invalidResponse": {
-    "defaultMessage": "La réponse de GitHub ne permet pas de vérifier la version. Consultez le dépôt ou réessayez plus tard."
-  },
-  "about.errors.timeout": {
-    "defaultMessage": "GitHub met trop de temps à répondre. Réessayez dans un instant."
-  },
-  "about.errors.cancelled": {
-    "defaultMessage": "Vérification annulée."
-  },
-  "about.stack.svelte": {
-    "defaultMessage": "Svelte"
-  },
-  "about.stack.sveltekit": {
-    "defaultMessage": "SvelteKit"
-  },
-  "about.stack.typescript": {
-    "defaultMessage": "TypeScript"
-  },
-  "about.stack.tailwind": {
-    "defaultMessage": "Tailwind CSS"
-  },
-  "about.stack.dexie": {
-    "defaultMessage": "Dexie · IndexedDB"
-  },
-  "about.stack.vite": {
-    "defaultMessage": "Vite"
-  },
-  "about.stack.icu": {
-    "defaultMessage": "IntlMessageFormat · ICU"
-  },
-  "about.stack.capacitor": {
-    "defaultMessage": "Capacitor · Bluetooth LE"
-  },
-  "about.stack.pwa": {
-    "defaultMessage": "PWA · Service Worker"
-  },
   "dartsCork.enable": {
     "defaultMessage": "Cork pour commencer"
   },
@@ -3791,66 +3554,6 @@
   },
   "ruleGuide.sources.ndfc": {
     "defaultMessage": "NDFC — règle officielle du lancer au bull"
-  },
-  "pwaUpdate.title": {
-    "defaultMessage": "Mises à jour de l’application"
-  },
-  "pwaUpdate.help": {
-    "defaultMessage": "La PWA vérifie les nouvelles versions sur son site d’hébergement. L’installation recharge l’application et conserve vos données enregistrées."
-  },
-  "pwaUpdate.available": {
-    "defaultMessage": "Une mise à jour est prête"
-  },
-  "pwaUpdate.notice": {
-    "defaultMessage": "Enregistrez votre saisie avant d’ouvrir les réglages pour l’installer. Aucun rechargement automatique."
-  },
-  "pwaUpdate.open": {
-    "defaultMessage": "Mettre à jour"
-  },
-  "pwaUpdate.later": {
-    "defaultMessage": "Plus tard"
-  },
-  "pwaUpdate.check": {
-    "defaultMessage": "Vérifier la PWA"
-  },
-  "pwaUpdate.checking": {
-    "defaultMessage": "Recherche…"
-  },
-  "pwaUpdate.apply": {
-    "defaultMessage": "Installer et recharger"
-  },
-  "pwaUpdate.applying": {
-    "defaultMessage": "Installation et rechargement…"
-  },
-  "pwaUpdate.ready": {
-    "defaultMessage": "La nouvelle version est téléchargée et prête à être installée."
-  },
-  "pwaUpdate.current": {
-    "defaultMessage": "Votre application est à jour sur ce site."
-  },
-  "pwaUpdate.beforeApply": {
-    "defaultMessage": "Mettez les parties en pause ou terminez-les, puis fermez les autres onglets et fenêtres de Scoretrackrr. Une saisie non enregistrée doit être validée avant de quitter sa page."
-  },
-  "pwaUpdate.unsupported": {
-    "defaultMessage": "Les mises à jour sont disponibles dans la version de production, sur un navigateur compatible avec les PWA."
-  },
-  "pwaUpdate.errors.offline": {
-    "defaultMessage": "Reconnectez-vous pour rechercher une mise à jour. Une version déjà téléchargée peut être installée hors ligne."
-  },
-  "pwaUpdate.errors.checkFailed": {
-    "defaultMessage": "Impossible de télécharger ou de vérifier la mise à jour. Votre version reste disponible ; réessayez plus tard."
-  },
-  "pwaUpdate.errors.otherTabs": {
-    "defaultMessage": "Fermez les autres onglets et fenêtres de Scoretrackrr, puis réessayez."
-  },
-  "pwaUpdate.errors.activationFailed": {
-    "defaultMessage": "La mise à jour n’a pas pu être appliquée. Réessayez ou fermez toutes les fenêtres de l’application avant de la rouvrir."
-  },
-  "pwaUpdate.errors.gameRunning": {
-    "defaultMessage": "Une partie est en cours. Mettez-la en pause ou terminez-la avant d’installer la mise à jour."
-  },
-  "pwaUpdate.errors.storage": {
-    "defaultMessage": "Le stockage local n’est pas accessible. La mise à jour est suspendue pour protéger vos parties."
   },
   "matches.controlsError": {
     "defaultMessage": "Impossible de charger les commandes du jeu. Vos scores enregistrés sont conservés. Réessayez."
@@ -4434,10 +4137,58 @@
   "scoreSheet.dominoes.scoring": {
     "defaultMessage": "Cette fiche utilise la somme des points restants chez les adversaires. Convenez de cette règle de marque avant de commencer."
   },
-  "pwaInstall.action": {
-    "defaultMessage": "Installer l’app"
+  "native.oneLeg": {
+    "defaultMessage": "Un leg"
   },
-  "pwaInstall.fallback": {
-    "defaultMessage": "Pour installer Scoretrackrr, utilisez le menu du navigateur."
+  "native.noSets": {
+    "defaultMessage": "Sans sets"
+  },
+  "native.corkPosition": {
+    "defaultMessage": "Gagnant du cork · position (0 = sans cork)"
+  },
+  "native.expansion": {
+    "defaultMessage": "Extension"
+  },
+  "native.noExpansion": {
+    "defaultMessage": "Aucune"
+  },
+  "native.cricketBull": {
+    "defaultMessage": "B"
+  },
+  "native.misses": {
+    "defaultMessage": "Ratés {count}/3"
+  },
+  "native.throw": {
+    "defaultMessage": "Lancer {number}"
+  },
+  "native.seconds": {
+    "defaultMessage": "{count} s"
+  },
+  "native.libraryLimit": {
+    "defaultMessage": "La bibliothèque est trop volumineuse. Sauvegardez vos données et libérez de la place avant de réessayer."
+  },
+  "native.conflict": {
+    "defaultMessage": "Conflit de sauvegardes. Les données restent intactes."
+  },
+  "native.rematchRosterChanged": {
+    "defaultMessage": "Les participants ont changé. Créez une nouvelle partie pour choisir les joueurs ou les équipes."
+  },
+  "native.bracketConflict": {
+    "defaultMessage": "Cette modification changerait les participants d’un tour déjà lancé. Vérifiez le tableau du tournoi."
+  },
+  "native.eventLineup": {
+    "defaultMessage": "Vérifiez le nombre de participants et la taille des équipes. Chaque joueur ne peut rejoindre qu’une équipe dans cette compétition."
+  },
+  "native.eventRoster": {
+    "defaultMessage": "Ce changement empêcherait de lancer une partie. Vérifiez la composition des équipes ou terminez d’abord la compétition."
+  },
+  "native.lastNightResult": {
+    "defaultMessage": "C’est le seul résultat d’une soirée terminée. Supprimez la soirée avant de supprimer la partie."
+  },
+  "native.staleEntry": {
+    "defaultMessage": "La partie a changé. Vérifiez le tour en cours et réessayez."
+  },
+  "native.invalid": {
+    "defaultMessage": "Vérifiez les données saisies et les règles de la partie."
   }
 }

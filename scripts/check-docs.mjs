@@ -21,7 +21,9 @@ for (const file of files) {
   const content = await readFile(file, 'utf8');
   if (/\/Users\/|\/private\/tmp\/|plugin:\/\//.test(content))
     failures.push(`${relative(root, file)}: private workspace path in public documentation`);
-  for (const match of content.matchAll(/\]\(([^\s)]+)(?:\s+"[^"]*")?\)/g)) {
+  const markdownLinks = content.matchAll(/\]\(([^\s)]+)(?:\s+"[^"]*")?\)/g);
+  const embeddedScreenshots = content.matchAll(/<img\s+[^>]*?src="([^"]+)"/g);
+  for (const match of [...markdownLinks, ...embeddedScreenshots]) {
     const url = match[1];
     if (!url) continue;
     const wiki = 'https://github.com/kinouzero/scoretrackrr/wiki/';

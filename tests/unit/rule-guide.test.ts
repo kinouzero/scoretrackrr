@@ -32,7 +32,6 @@ function match(version: GameVersionRecord, changes: Partial<MatchRecord> = {}): 
       id,
       displayName: id,
       color: '#153e35',
-      isGuest: false,
     })),
     teamsSnapshot: [],
     createdAt: '2026-11-17T12:00:00.000Z',
@@ -143,7 +142,7 @@ describe('saved-match rule guides', () => {
     });
     const playersSnapshot = [
       ...saved.playersSnapshot,
-      { id: 'charlie', displayName: 'Charlie', color: '#153e35', isGuest: false },
+      { id: 'charlie', displayName: 'Charlie', color: '#153e35' },
     ];
     const guide = ruleGuide({ ...saved, playersSnapshot });
     expect(guide.goal.values).toEqual({ target: 11 });

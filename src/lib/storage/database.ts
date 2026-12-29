@@ -1,3 +1,4 @@
+import { readStoredProfile } from './profiles';
 import Dexie, { type Table } from 'dexie';
 import {
   normalizeDeviceName,
@@ -48,7 +49,7 @@ export class LocalDatabase extends Dexie {
   peerReplicas!: Table<PeerReplicaRecord, string>;
 
   constructor(name = 'scoretrackrr') {
-    super(name, import.meta.env.MODE === 'mobile' ? { chromeTransactionDurability: 'strict' } : {});
+    super(name, { chromeTransactionDurability: 'strict' });
     this.version(1).stores({ deviceSettings: '&key' });
     // Additive upgrade: preserve every v1 setting; never recreate or clear stores.
     this.version(2).stores({
@@ -97,6 +98,12 @@ export class LocalDatabase extends Dexie {
             context.value = restoreLegacyTeam(team);
           }),
       );
+    // Old rows must compare equal to the same profiles after backup normalization.
+    this.players.hook('reading', readStoredProfile);
+    this.matches.hook('reading', (match) => {
+      for (const player of match?.playersSnapshot ?? []) readStoredProfile(player);
+      return match;
+    });
     this.on('versionchange', () => this.close());
   }
 

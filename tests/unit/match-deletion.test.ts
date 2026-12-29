@@ -1,19 +1,12 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { afterEach, expect, it, vi } from 'vitest';
-import { LocalDatabase, MatchJournal, seedJournal, timestamp } from '../fixtures/journal';
+import { MatchJournal, seedJournal, timestamp } from '../fixtures/journal';
 
-const databases: LocalDatabase[] = [];
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  for (const db of databases) {
-    db.close();
-    await db.delete();
-  }
-  databases.length = 0;
 });
 async function setup() {
-  const db = new LocalDatabase(crypto.randomUUID());
-  databases.push(db);
+  const db = openDatabase();
   const match = await seedJournal(db);
   const journal = new MatchJournal(db);
   await journal.submit({

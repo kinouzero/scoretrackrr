@@ -1,21 +1,21 @@
-import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
-import { LocalDatabase } from '../../src/lib/storage/database';
+import { openDatabase } from '../fixtures/database';
+import { describe, expect, it } from 'vitest';
 import Dexie from 'dexie';
 
-const databases: LocalDatabase[] = [];
-function open(name: string = crypto.randomUUID()) {
-  const database = new LocalDatabase(name);
-  databases.push(database);
-  return database;
-}
-afterEach(async () => {
-  for (const database of databases) database.close();
-  for (const database of databases) await database.delete();
-  databases.length = 0;
-});
-
 describe('local schema', () => {
+  it('releases the old connection when another client upgrades the same database', async () => {
+    const current = openDatabase();
+    await current.saveLanguage('fr');
+    expect(current.isOpen()).toBe(true);
+
+    const next = openDatabase(current.name);
+    next.version(current.verno + 1).stores({});
+    await next.open();
+
+    expect(current.isOpen()).toBe(false);
+    expect(await next.readLanguage()).toBe('fr');
+  });
+
   it('upgrades former one-use teams restoring manual archives without changing memberships or match history', async () => {
     const name = crypto.randomUUID();
     const legacy = new Dexie(name);
@@ -57,7 +57,7 @@ describe('local schema', () => {
     await legacy.table('scoreEvents').add(event);
     await legacy.table('teamMemberships').add(member);
     legacy.close();
-    const db = open(name);
+    const db = openDatabase(name);
     await db.open();
     expect(await db.teams.get('used')).toEqual({
       ...base,
@@ -84,7 +84,7 @@ describe('local schema', () => {
     expect(await db.scoreEvents.get('event')).toEqual(event);
     expect(await db.teamMemberships.get('member')).toEqual(member);
     db.close();
-    const reopened = open(name);
+    const reopened = openDatabase(name);
     await reopened.open();
     expect((await reopened.teams.get('used'))?.revision).toBe(3);
     expect(await reopened.teams.count()).toBe(4);
@@ -118,7 +118,7 @@ describe('local schema', () => {
     await legacy.table('scoreEvents').add(event);
     await legacy.table('teamMemberships').add(member);
     legacy.close();
-    const db = open(name);
+    const db = openDatabase(name);
     await db.open();
     const restored = await db.teams.get('archived');
     expect(restored).toMatchObject({
@@ -133,7 +133,7 @@ describe('local schema', () => {
     expect(await db.scoreEvents.get('event')).toEqual(event);
     expect(await db.teamMemberships.get('membership')).toEqual(member);
     db.close();
-    const reopened = open(name);
+    const reopened = openDatabase(name);
     await reopened.open();
     expect((await reopened.teams.get('archived'))?.revision).toBe(3);
     expect(reopened.verno).toBe(7);
@@ -157,15 +157,15 @@ describe('local schema', () => {
     };
     await legacy.table('players').add(archived);
     legacy.close();
-    const db = open(name);
+    const db = openDatabase(name);
     await db.open();
     const expected = Object.fromEntries(
-      Object.entries(archived).filter(([key]) => key !== 'archivedAt'),
+      Object.entries(archived).filter(([key]) => key !== 'archivedAt' && key !== 'isGuest'),
     );
     expect(await db.players.get('alice')).toEqual({ ...expected, revision: 3 });
     expect((await db.players.get('alice'))?.deletedAt).toBeUndefined();
     db.close();
-    const again = open(name);
+    const again = openDatabase(name);
     await again.open();
     expect((await again.players.get('alice'))?.revision).toBe(3);
   });
@@ -214,7 +214,7 @@ describe('local schema', () => {
     };
     for (const [table, record] of Object.entries(records)) await legacy.table(table).add(record);
     legacy.close();
-    const upgraded = open(name);
+    const upgraded = openDatabase(name);
     await upgraded.open();
     expect(upgraded.verno).toBe(7);
     for (const [table, record] of Object.entries(records))
@@ -224,16 +224,16 @@ describe('local schema', () => {
     );
   });
   it('starts empty and persists a setting after reopening', async () => {
-    const database = open();
+    const database = openDatabase();
     expect(database.verno).toBe(7);
     expect(await database.readDeviceName()).toBe('');
     await database.saveDeviceName('  Mon téléphone  ');
     database.close();
-    const reopened = open(database.name);
+    const reopened = openDatabase(database.name);
     expect(await reopened.readDeviceName()).toBe('Mon téléphone');
   });
   it('preserves an existing setting when invalid input is rejected', async () => {
-    const database = open();
+    const database = openDatabase();
     await database.saveDeviceName('Original');
     await expect(database.saveDeviceName(' ')).rejects.toThrow();
     expect(await database.readDeviceName()).toBe('Original');
@@ -246,7 +246,7 @@ describe('local schema', () => {
     await legacy.table('deviceSettings').put({ key: 'deviceName', value: 'Existing device' });
     await legacy.table('deviceSettings').put({ key: 'futureSetting', value: { preserve: true } });
     legacy.close();
-    const upgraded = open(name);
+    const upgraded = openDatabase(name);
     expect(await upgraded.readDeviceName()).toBe('Existing device');
     expect(await upgraded.deviceSettings.get('futureSetting')).toEqual({
       key: 'futureSetting',
@@ -256,6 +256,6 @@ describe('local schema', () => {
     for (const table of upgraded.tables.filter((table) => table.name !== 'deviceSettings'))
       expect(await table.count()).toBe(0);
     upgraded.close();
-    expect(await open(name).readDeviceName()).toBe('Existing device');
+    expect(await openDatabase(name).readDeviceName()).toBe('Existing device');
   });
 });

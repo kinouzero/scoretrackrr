@@ -21,7 +21,6 @@ function match(version: GameVersionRecord): MatchRecord {
       id,
       displayName: id,
       color: '#153e35',
-      isGuest: true,
     })),
     teamsSnapshot: [
       { id: 'blue', name: 'Blue', color: '#153e35', playerIds: ['alice', 'lucas'] },
@@ -61,7 +60,7 @@ describe('active team members', () => {
       settingsSnapshot: { engineConfig: { mode: 'teams', ownerIds: ['blue', 'red', 'green'] } },
       playersSnapshot: [
         ...base.playersSnapshot,
-        { id: 'zoe', displayName: 'zoe', color: '#153e35', isGuest: true },
+        { id: 'zoe', displayName: 'zoe', color: '#153e35' },
       ],
       teamsSnapshot: [
         ...base.teamsSnapshot,

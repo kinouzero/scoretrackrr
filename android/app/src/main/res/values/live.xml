@@ -1,0 +1,36 @@
+<resources>
+    <string name="live_title">Live match</string>
+    <string name="live_announcements">Spoken scores</string>
+    <string name="live_local_tts">Install an offline voice for this language in the device speech settings.</string>
+    <string name="live_voice">Voice input</string>
+    <string name="live_voice_description">Tap the microphone during a match. Review each command before saving. Requires offline recognition on Android 12 or later.</string>
+    <string name="live_notice">Lock screen score</string>
+    <string name="live_permission">Allow notifications for Scoretrackrr in the device settings.</string>
+    <string name="live_external">External display</string>
+    <string name="live_audience">Show names and scores on the connected display while the scorecard is open.</string>
+    <string name="live_no_screen">Could not open the external display.</string>
+    <string name="live_unavailable">This feature is unavailable on your device.</string>
+    <string name="live_microphone">Say a command</string>
+    <string name="live_listening">Listening…</string>
+    <string name="live_example">Try “60 points”, “Add 3 points to Alex”, “Undo” or “Next player”, depending on the game.</string>
+    <string name="live_ambiguous">Check the name, turn and score. Only available actions with a unique player or team can be used.</string>
+    <string name="live_voice_unavailable">Offline recognition is unavailable. Check the installed speech languages.</string>
+    <string name="live_voice_failed">Could not hear a command. Tap the microphone to try again.</string>
+    <string name="live_voice_permission">Allow microphone access in Settings to use voice input.</string>
+    <string name="live_approve">Confirm voice command</string>
+    <string name="live_score">%1$s · Score %2$d</string>
+    <string name="live_next">Next player. Unused darts will count as misses.</string>
+    <string name="live_undo">Undo the last score</string>
+    <string name="live_stale">The match changed. Try again.</string>
+    <string name="live_winner">Victory for %1$s</string>
+    <string name="live_remaining">%1$s, %2$s left</string>
+    <string name="live_turn">%1$s to play</string>
+    <string name="live_checkout">Checkout, %1$s</string>
+    <string name="live_double">Double %1$s</string>
+    <string name="live_triple">Triple %1$s</string>
+    <string name="live_bull">Bull</string>
+    <string name="live_dbl_bull">Double bull</string>
+    <string name="live_finished">Match over</string>
+    <string name="live_timer">Time is up</string>
+    <string name="live_undo_done">Last score undone</string>
+</resources>

@@ -1,15 +1,21 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 
 const script = resolve('scripts/release-eligibility.mjs');
+// Build one repository, then copy the entire fixture so every case can edit
+// refs and files independently. Never inherit a developer's Git work tree.
+let template: string;
+let initial: string;
 let cwd: string;
 let commit: string;
+const environment = () => ({ PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1' });
 const git = (...args: string[]) =>
   execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args], {
     cwd,
+    env: environment(),
     encoding: 'utf8',
     stdio: 'pipe',
   }).trim();
@@ -20,7 +26,7 @@ const run = (
     cwd,
     encoding: 'utf8',
     env: {
-      ...process.env,
+      ...environment(),
       GITHUB_EVENT_NAME: 'push',
       GITHUB_REF: 'refs/tags/v1.2.3',
       GITHUB_SHA: commit,
@@ -28,17 +34,26 @@ const run = (
     },
   });
 
-beforeEach(() => {
-  cwd = mkdtempSync(join(tmpdir(), 'scoretrackrr-release-'));
+beforeAll(() => {
+  template = mkdtempSync(join(tmpdir(), 'scoretrackrr-release-template-'));
+  cwd = template;
   git('init', '-b', 'master');
   git('config', 'user.name', 'Release fixture');
   git('config', 'user.email', 'fixture@example.invalid');
   writeFileSync(join(cwd, 'package.json'), JSON.stringify({ version: '1.2.3' }));
   git('add', 'package.json');
   git('commit', '-m', 'Initial release fixture');
-  commit = git('rev-parse', 'HEAD');
-  git('update-ref', 'refs/remotes/origin/master', commit);
+  initial = git('rev-parse', 'HEAD');
+  git('update-ref', 'refs/remotes/origin/master', initial);
   git('tag', 'v1.2.3');
+});
+
+afterAll(() => rmSync(template, { recursive: true, force: true }));
+
+beforeEach(() => {
+  cwd = mkdtempSync(join(tmpdir(), 'scoretrackrr-release-'));
+  cpSync(template, cwd, { recursive: true });
+  commit = initial;
 });
 
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));

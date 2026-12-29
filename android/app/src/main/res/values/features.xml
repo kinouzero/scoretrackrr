@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="haptic_title">Haptic feedback</string>
+    <string name="diag_permission">Allow the requested permissions in the Android app settings and try again.</string>
+    <string name="diag_disabled">Turn on Bluetooth and try again.</string>
+    <string name="stats_current_streak">Current winning streak</string>
+    <string name="stats_best_streak">Longest winning streak</string>
+    <string name="stats_record">Personal best</string>
+    <string name="stats_trend">Win rate · last 5 vs previous 5</string>
+    <string name="stats_change">%1$s pts</string>
+    <string name="stats_recent_duels">Recent duels</string>
+    <string name="quick_saved">Start %1$s with your saved setup</string>
+    <string name="quick_repeat">Start %1$s with the last lineup and rules</string>
+    <string name="draft_restored">Entry restored</string>
+    <string name="draft_clear">Clear</string>
+    <string name="game_haptics">Vibrate for scores, errors and wins</string>
+    <string name="accent_color">Accent color</string>
+    <string name="accent_blue">Blue</string>
+    <string name="accent_purple">Purple</string>
+    <string name="accent_coral">Coral</string>
+    <string name="accent_emerald">Emerald</string>
+    <string name="game_theme">Game theme</string>
+    <string name="theme_standard">Standard</string>
+    <string name="theme_felt">Green felt</string>
+    <string name="theme_night">Night</string>
+    <string name="share_result">Share result card</string>
+    <string name="share_failed">Unable to share the result card. Try again.</string>
+    <string name="diag_title">GranBoard diagnostics</string>
+    <string name="diag_unavailable">Pause or finish your match to test the dartboard.</string>
+    <string name="diag_no_bluetooth">This device does not support Bluetooth Low Energy.</string>
+    <string name="diag_connect">Connect via Bluetooth</string>
+    <string name="diag_disconnect">Disconnect</string>
+    <string name="diag_disconnected">Dartboard disconnected</string>
+    <string name="diag_intro">Connect the dartboard, throw a dart or press the player button. Your matches stay unchanged.</string>
+    <string name="diag_throws">Last hit</string>
+    <string name="diag_empty">No hits yet</string>
+    <string name="diag_hit">%1$d × %2$d = %3$d</string>
+    <string name="diag_miss">Miss</string>
+    <string name="diag_double_bull">Double bull</string>
+    <string name="diag_counts">Hits %1$d  ·  Button presses %2$d</string>
+    <string name="diag_lights">LEDs and sounds</string>
+    <string name="diag_green">Green</string>
+    <string name="diag_red">Red</string>
+    <string name="diag_win">Victory</string>
+    <string name="diag_off">Off</string>
+</resources>

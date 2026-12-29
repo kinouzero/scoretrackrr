@@ -1,27 +1,18 @@
-import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
-import { LocalDatabase } from '../../src/lib/storage/database';
+import { openDatabase } from '../fixtures/database';
+import { describe, expect, it } from 'vitest';
 import { LocalRepository } from '../../src/lib/storage/repository';
 
 const timestamp = '2026-11-16T12:00:00.000Z';
 const later = '2026-11-16T13:00:00.000Z';
-const databases: LocalDatabase[] = [];
-function open(name: string = crypto.randomUUID()) {
-  const database = new LocalDatabase(name);
-  databases.push(database);
+function open(name?: string) {
+  const database = openDatabase(name);
   return { database, repository: new LocalRepository(database) };
 }
-afterEach(async () => {
-  for (const database of databases) database.close();
-  for (const database of databases) await database.delete();
-  databases.length = 0;
-});
 function player(id = 'alice') {
   return {
     id,
     displayName: 'Alice',
     color: '#153e35',
-    isGuest: false,
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -58,14 +49,16 @@ describe('profile mutations and selection', () => {
   });
   it('edits legacy v2 records without optional fields and preserves unrelated settings', async () => {
     const { database, repository } = open();
-    await database.players.add(player());
+    const old = { ...player(), isGuest: true };
+    await database.players.add(old);
     await database.saveDeviceName('Original');
-    await repository.updatePlayer('alice', { ...player(), isGuest: true }, 0, later);
+    await repository.updatePlayer('alice', { ...player(), email: 'Former@Example.com' }, 0, later);
     expect(await database.players.get('alice')).toMatchObject({
       revision: 1,
-      isGuest: true,
+      email: 'former@example.com',
       avatar: 'initials',
     });
+    expect(await database.players.get('alice')).not.toHaveProperty('isGuest');
     expect(await database.readDeviceName()).toBe('Original');
     expect(database.verno).toBe(7);
   });

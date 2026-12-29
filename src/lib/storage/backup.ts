@@ -1,4 +1,5 @@
-import { restoreLegacyTeam } from '#lib/domain/teams';
+import { readStoredProfile, validateLegacyProfile } from './profiles';
+import { activeTeamMembers, restoreLegacyTeam } from '#lib/domain/teams';
 import { decodePeerJournal, MAX_PEER_JOURNAL } from '#lib/domain/peer-journal';
 import type { LocalDatabase } from './database';
 import { gameCatalog } from '#lib/domain/games/catalog';
@@ -23,6 +24,8 @@ import type {
   MatchAuthorityRecord,
   PeerReplicaRecord,
 } from '#lib/domain/records';
+import { validateClub, type FriendGroup, type PlayTable } from './club';
+import { validateCompetitions, type Competition } from './competitions';
 export const backupTables = [
   'deviceSettings',
   'players',
@@ -41,14 +44,33 @@ export const backupTables = [
 type TableName = (typeof backupTables)[number];
 export type Row = Record<string, unknown>;
 export interface Backup {
+  competitions?: Competition[];
+  friendGroups?: FriendGroup[];
+  playTables?: PlayTable[];
   format: 'scoretrackrr-backup';
   formatVersion: 2;
   schemaVersion: 4 | 5 | 6 | 7;
   exportedAt: string;
   tables: Record<TableName, Row[]>;
 }
+// JavaScriptCore and QuickJS have no browser TextEncoder.
+export function utf8Size(value: string) {
+  let total = 0;
+  for (let i = 0; i < value.length; i++) {
+    const point = value.codePointAt(i)!;
+    total += point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4;
+    if (point > 65535) i++;
+  }
+  return total;
+}
+// One UTF-16 code unit takes at most three UTF-8 bytes (a pair takes four).
+// Only scan the string when its length alone cannot establish the bound.
+export function withinUtf8Limit(text: string, limit: number) {
+  return text.length <= limit && (text.length * 3 <= limit || utf8Size(text) <= limit);
+}
+const MAX_TABLE_ROWS = 50_000;
 export const MAX_BACKUP_SIZE = 20 * 1024 * 1024;
-// Keep compact files from expanding into unbounded IndexedDB writes.
+// Bound decoded photo data across current and historical profiles.
 const MAX_EXPANDED_PHOTOS = 128 * 1024 * 1024;
 export class BackupLimitError extends Error {
   constructor(readonly canOmitPhotos = false) {
@@ -67,9 +89,12 @@ function forEachProfile(data: Backup, visit: (profile: Row) => void) {
 // Export works on detached IndexedDB rows. Preserve the field position so a
 // restored snapshot compares identically with an existing local record.
 export function encodeBackup(data: Backup, includePhotos: boolean) {
+  if (backupTables.some((name) => data.tables[name].length > MAX_TABLE_ROWS))
+    throw new BackupLimitError();
   const images = new Map<string, number>();
   let expanded = 0;
   forEachProfile(data, (profile) => {
+    readStoredProfile(profile);
     const image = profile.avatarImage;
     if (image === undefined) return;
     if (!includePhotos) {
@@ -86,8 +111,7 @@ export function encodeBackup(data: Backup, includePhotos: boolean) {
   const result = images.size ? { ...data, formatVersion: 3, images: [...images.keys()] } : data;
   inspectJson(result);
   const text = JSON.stringify(result);
-  if (text.length > MAX_BACKUP_SIZE || new TextEncoder().encode(text).byteLength > MAX_BACKUP_SIZE)
-    throw new BackupLimitError(images.size > 0);
+  if (!withinUtf8Limit(text, MAX_BACKUP_SIZE)) throw new BackupLimitError(images.size > 0);
   return text;
 }
 
@@ -133,20 +157,21 @@ function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 function inspectJson(input: unknown) {
-  const stack = [{ value: input, depth: 0 }];
   let nodes = 0;
-  while (stack.length) {
-    const { value, depth } = stack.pop()!;
+  // Bounded depth keeps the call stack small. Visit the data directly instead
+  // of allocating a work item and an entry pair for every field on each save.
+  function visit(value: unknown, depth: number) {
     validateRecord(++nodes <= 1000000 && depth <= 30);
     if (typeof value === 'string') validateRecord(value.length <= MAX_PEER_JOURNAL);
     else if (typeof value === 'number') validateRecord(Number.isFinite(value));
     else if (value && typeof value === 'object') {
-      for (const [key, child] of Object.entries(value)) {
-        validateRecord(!['__proto__', 'constructor', 'prototype'].includes(key));
-        stack.push({ value: child, depth: depth + 1 });
+      for (const key of Object.keys(value)) {
+        validateRecord(key !== '__proto__' && key !== 'constructor' && key !== 'prototype');
+        visit((value as Row)[key], depth + 1);
       }
     }
   }
+  visit(input, 0);
 }
 function rows<T>(data: Backup, table: TableName) {
   return data.tables[table] as unknown as T[];
@@ -155,7 +180,10 @@ export function validateBackup(data: Backup) {
   validateRecord(
     !!data &&
       typeof data === 'object' &&
-      Object.keys(data).length === 5 &&
+      Object.keys(data).length ===
+        5 +
+          ['competitions', 'friendGroups', 'playTables'].filter((key) => Object.hasOwn(data, key))
+            .length &&
       data.format === 'scoretrackrr-backup' &&
       data.formatVersion === 2 &&
       [4, 5, 6, 7].includes(data.schemaVersion) &&
@@ -165,7 +193,7 @@ export function validateBackup(data: Backup) {
   );
   for (const name of backupTables) {
     const values = data.tables[name];
-    validateRecord(Array.isArray(values) && values.length <= 50000);
+    validateRecord(Array.isArray(values) && values.length <= MAX_TABLE_ROWS);
     const keys = new Set<string>();
     for (const value of values) {
       validateRecord(!!value && typeof value === 'object' && !Array.isArray(value));
@@ -192,7 +220,11 @@ export function validateBackup(data: Backup) {
   );
   const matches = new Map(rows<MatchRecord>(data, 'matches').map((row) => [row.id, row]));
   for (const player of players.values()) {
-    normalizePlayerProfile(player);
+    validateLegacyProfile(player);
+    const profile = normalizePlayerProfile(player);
+    // Stored values are used as supplied. Reject fields that a form would discard
+    // before photo deduplication can turn them into unreadable references.
+    validateRecord(profile.avatarImage === player.avatarImage);
     if (data.schemaVersion >= 6) validateRecord(player.archivedAt === undefined);
     if (player.deletedAt !== undefined)
       validateRecord(
@@ -211,17 +243,18 @@ export function validateBackup(data: Backup) {
     );
   }
   const memberships = rows<TeamMembershipRecord>(data, 'teamMemberships');
-  for (const member of memberships)
+  for (const member of memberships) {
     validateRecord(
       teams.has(member.teamId) &&
         players.has(member.playerId) &&
         journalTimestamp(member.joinedAt) &&
         (!member.leftAt || journalTimestamp(member.leftAt)),
     );
+  }
+  const activeByTeam = activeTeamMembers(memberships);
+  const teamMembers = (team: TeamRecord) => activeByTeam.get(team.id) ?? [];
   for (const team of teams.values()) {
-    const active = memberships
-      .filter((member) => member.teamId === team.id && !member.leftAt)
-      .map((member) => member.playerId);
+    const active = teamMembers(team);
     normalizeTeamProfile(team, active);
     if (data.schemaVersion >= 7) validateRecord(team.archivedAt === undefined);
     if (team.deletedAt !== undefined) validateRecord(journalTimestamp(team.deletedAt));
@@ -304,10 +337,12 @@ export function validateBackup(data: Backup) {
     validateRecord(Array.isArray(match.playersSnapshot) && Array.isArray(match.teamsSnapshot));
     for (const player of match.playersSnapshot) {
       validateRecord(players.has(player.id) && !Object.hasOwn(player, 'email'));
-      normalizePlayerProfile({
+      validateLegacyProfile(player);
+      const profile = normalizePlayerProfile({
         ...player,
         email: player.avatar === 'gravatar' ? 'snapshot@example.invalid' : undefined,
       });
+      validateRecord(profile.avatarImage === player.avatarImage);
     }
     for (const team of match.teamsSnapshot) {
       validateRecord(
@@ -387,14 +422,16 @@ export function validateBackup(data: Backup) {
     if (setting.key === 'deviceName') normalizeDeviceName(setting.value as string);
     else normalizeTheme(setting.value);
   }
+  validateClub(data, players, matches);
+  validateCompetitions(data, projections, {
+    players,
+    teams,
+    teamMembers,
+  });
   return projections;
 }
 export function parseBackup(text: string) {
-  validateRecord(
-    typeof text === 'string' &&
-      text.length <= MAX_BACKUP_SIZE &&
-      new TextEncoder().encode(text).byteLength <= MAX_BACKUP_SIZE,
-  );
+  validateRecord(typeof text === 'string' && withinUtf8Limit(text, MAX_BACKUP_SIZE));
   let data: Backup;
   try {
     data = JSON.parse(text) as Backup;
@@ -404,6 +441,43 @@ export function parseBackup(text: string) {
   inspectJson(data);
   data = decodePhotos(data);
   return data;
+}
+export function restoreBackup(text: string) {
+  const data = parseBackup(text);
+  const legacy = data as unknown as {
+    formatVersion: number;
+    schemaVersion: number;
+    tables: Record<string, Row[]>;
+  };
+  if (
+    legacy.formatVersion === 1 &&
+    legacy.schemaVersion === 3 &&
+    legacy.tables &&
+    Object.keys(legacy.tables).length === backupTables.length - 2 &&
+    !Object.hasOwn(legacy.tables, 'matchAuthorities') &&
+    !Object.hasOwn(legacy.tables, 'peerReplicas')
+  ) {
+    legacy.formatVersion = 2;
+    legacy.schemaVersion = 4;
+    legacy.tables.matchAuthorities = [];
+    legacy.tables.peerReplicas = [];
+  }
+  const projections = validateBackup(data);
+  forEachProfile(data, readStoredProfile);
+  if (data.schemaVersion === 4) {
+    data.tables.teams = rows<TeamRecord>(data, 'teams').map(makeTeamReusable) as unknown as Row[];
+  }
+  if (data.schemaVersion < 6) {
+    data.tables.players = rows<PlayerRecord>(data, 'players').map(
+      restoreLegacyPlayer,
+    ) as unknown as Row[];
+    data.schemaVersion = 6;
+  }
+  if (data.schemaVersion < 7) {
+    data.tables.teams = rows<TeamRecord>(data, 'teams').map(restoreLegacyTeam) as unknown as Row[];
+    data.schemaVersion = 7;
+  }
+  return { data, projections };
 }
 export class BackupRepository {
   constructor(private db: LocalDatabase) {}
@@ -432,7 +506,8 @@ export class BackupRepository {
         },
       ),
     );
-    if (backupTables.some((name) => data.tables[name].length > 50000)) throw new BackupLimitError();
+    if (backupTables.some((name) => data.tables[name].length > MAX_TABLE_ROWS))
+      throw new BackupLimitError();
     return data;
   }
   async export(exportedAt: string, { includePhotos = true } = {}) {
@@ -441,41 +516,7 @@ export class BackupRepository {
     return encodeBackup(data, includePhotos);
   }
   async restore(text: string) {
-    const data = parseBackup(text);
-    const legacy = data as unknown as {
-      formatVersion: number;
-      schemaVersion: number;
-      tables: Record<string, Row[]>;
-    };
-    if (
-      legacy.formatVersion === 1 &&
-      legacy.schemaVersion === 3 &&
-      legacy.tables &&
-      Object.keys(legacy.tables).length === backupTables.length - 2 &&
-      !Object.hasOwn(legacy.tables, 'matchAuthorities') &&
-      !Object.hasOwn(legacy.tables, 'peerReplicas')
-    ) {
-      legacy.formatVersion = 2;
-      legacy.schemaVersion = 4;
-      legacy.tables.matchAuthorities = [];
-      legacy.tables.peerReplicas = [];
-    }
-    const projections = validateBackup(data);
-    if (data.schemaVersion === 4) {
-      data.tables.teams = rows<TeamRecord>(data, 'teams').map(makeTeamReusable) as unknown as Row[];
-    }
-    if (data.schemaVersion < 6) {
-      data.tables.players = rows<PlayerRecord>(data, 'players').map(
-        restoreLegacyPlayer,
-      ) as unknown as Row[];
-      data.schemaVersion = 6;
-    }
-    if (data.schemaVersion < 7) {
-      data.tables.teams = rows<TeamRecord>(data, 'teams').map(
-        restoreLegacyTeam,
-      ) as unknown as Row[];
-      data.schemaVersion = 7;
-    }
+    const { data, projections } = restoreBackup(text);
     const db = this.db;
     return storageOperation(() =>
       db.transaction(

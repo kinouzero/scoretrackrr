@@ -1,8 +1,19 @@
-import type { TeamRecord } from './records';
+import type { TeamMembershipRecord, TeamRecord } from './records';
 export const teamAvatars = { initials: '', flag: '⚑', star: '★', leaf: '❧', boules: '◉' } as const;
 export type TeamAvatar = keyof typeof teamAvatars;
 export type TeamKind = 'permanent' | 'temporary';
 export type TeamFormat = 'free' | 'petanque_doublette';
+
+export function activeTeamMembers(memberships: readonly TeamMembershipRecord[]) {
+  const members = new Map<string, string[]>();
+  for (const { teamId, playerId, leftAt } of memberships) {
+    if (leftAt) continue;
+    const active = members.get(teamId) ?? [];
+    active.push(playerId);
+    members.set(teamId, active);
+  }
+  return members;
+}
 
 export interface TeamProfileInput {
   readonly name: string;
@@ -26,7 +37,9 @@ export function normalizeTeamProfile(input: TeamProfileInput, playerIds: readonl
   const kind = input.kind ?? 'permanent';
   const format = input.format ?? 'free';
   if (
+    typeof input.color !== 'string' ||
     !/^#[0-9a-f]{6}$/i.test(input.color) ||
+    typeof avatar !== 'string' ||
     !Object.hasOwn(teamAvatars, avatar) ||
     !['permanent', 'temporary'].includes(kind) ||
     !['free', 'petanque_doublette'].includes(format)

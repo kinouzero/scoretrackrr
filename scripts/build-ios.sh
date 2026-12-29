@@ -80,6 +80,10 @@ case "$mode" in
     app=${apps[0]}
     ;;
   *)
+    if [[ ! -s dist/native/scoretrackrr.js ]]; then
+      echo 'Missing scoring engine. Run pnpm build before archiving.' >&2
+      exit 1
+    fi
     mkdir -p "$out"
     printf 'Archiving Scoretrackrr %s (%s) for iOS [%s]\n' "$version" "$build_number" "$mode"
     xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App \
@@ -90,22 +94,48 @@ case "$mode" in
     ;;
 esac
 printf 'Checking %s and its bundled resources\n' "$app"
+bundle_id=$(node -p "require('./package.json').appId")
+widget="$app/PlugIns/ResumeWidget.appex"
+if [[ -L "$app" || -e "$app/Watch" || -L "$app/Watch" ]]; then
+  echo 'Expected an iPhone and iPad app with no embedded watch app.' >&2
+  exit 1
+fi
+extensions=("$app/PlugIns/"*.appex)
+if [[ ${#extensions[@]} != 1 || "${extensions[0]}" != "$widget" || -L "$app/PlugIns" || -L "$widget" || ! -x "$widget/ResumeWidget" ]]; then
+  echo 'Missing Live Activities executable or unexpected embedded extension.' >&2
+  exit 1
+fi
+check_bundle() {
+  local info="$1/Info.plist" sdk
+  test "$(plutil -extract CFBundleIdentifier raw "$info")" = "$2"
+  test "$(plutil -extract CFBundleShortVersionString raw "$info")" = "$version"
+  test "$(plutil -extract CFBundleVersion raw "$info")" = "$build_number"
+  test "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$info")" = iPhoneOS
+  test "$(plutil -extract UIDeviceFamily raw -expect array "$info")" = 2
+  test "$(plutil -extract UIDeviceFamily.0 raw "$info")" = 1
+  test "$(plutil -extract UIDeviceFamily.1 raw "$info")" = 2
+  if ! sdk=$(plutil -extract DTSDKName raw "$info") ||
+    [[ ! "$sdk" =~ ^iphoneos([1-9][0-9]*)(\.[0-9]+)*$ ]] || (( BASH_REMATCH[1] < 27 )); then
+    echo "Expected $2 built with iOS SDK 27 or later. Found DTSDKName='$sdk'." >&2
+    exit 1
+  fi
+  printf 'Verified build SDK %s for %s\n' "$sdk" "$2"
+}
+check_bundle "$widget" "$bundle_id.widget"
+test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$widget/Info.plist")" = com.apple.widgetkit-extension
+check_bundle "$app" "$bundle_id"
 info="$app/Info.plist"
-bundle_id=$(node -p "require('./capacitor.config.json').appId")
-test "$(plutil -extract CFBundleIdentifier raw "$info")" = "$bundle_id"
-test "$(plutil -extract CFBundleShortVersionString raw "$info")" = "$version"
-test "$(plutil -extract CFBundleVersion raw "$info")" = "$build_number"
-test "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$info")" = iPhoneOS
-test "$(plutil -extract UIDeviceFamily.0 raw "$info")" = 1
-test "$(plutil -extract UIDeviceFamily.1 raw "$info")" = 2
+test "$(plutil -extract NSSupportsLiveActivities raw -expect bool "$info")" = true
 if ! non_exempt=$(plutil -extract ITSAppUsesNonExemptEncryption raw -expect bool "$info") || [[ "$non_exempt" != false ]]; then
   echo 'The archived Info.plist must declare ITSAppUsesNonExemptEncryption as the boolean false.' >&2
   exit 1
 fi
-test -s "$app/public/index.html"
-test -s "$app/public/privacy.html"
+test -s "$app/scoretrackrr.js"
+test -s "$app/granboard-app.txt"
+test ! -e "$app/public"
 for locale in en fr; do
-  for permission in NSBluetoothAlwaysUsageDescription NSCameraUsageDescription NSPhotoLibraryUsageDescription; do
+  test -s "$app/$locale.lproj/Localizable.strings"
+  for permission in NSBluetoothAlwaysUsageDescription NSCameraUsageDescription NSPhotoLibraryUsageDescription NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription; do
     plutil -extract "$permission" raw "$info" >/dev/null
     plutil -extract "$permission" raw "$app/$locale.lproj/InfoPlist.strings" >/dev/null
   done
@@ -113,36 +143,56 @@ done
 test -s "$app/PrivacyInfo.xcprivacy"
 test -s "$app/Assets.car"
 test -x "$app/App"
-if [[ "$mode" == archive || "$mode" == upload || "$mode" == ci-upload ]]; then
-  printf 'Checking code signature and iCloud entitlements\n'
-  codesign --verify --deep --strict "$app"
+check_signature() {
+  local target=$1 identifier=$2
+  codesign --verify --deep --strict "$target"
   if [[ "$mode" == ci-upload ]]; then
     # An ad hoc signature has no certified team, even if its entitlements list one.
-    if ! codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$team\"" "$app"; then
+    if ! codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$team\"" "$target"; then
       echo 'The IPA is missing the expected signing team.' >&2
       exit 1
     fi
+    codesign -d --extract-certificates="$unpacked/$identifier-" "$target"
   fi
   # codesign defaults to a diagnostic format. Parse XML to preserve literal dotted keys.
-  codesign -d --xml --entitlements - "$app" | plutil -convert json -o - -- - | node -e '
+  codesign -d --xml --entitlements - "$target" | plutil -convert json -o - -- - | node -e '
     const { isDeepStrictEqual } = require("node:util");
-    const [team, bundle] = process.argv.slice(1);
+    const [team, bundle, identifier, mode] = process.argv.slice(1);
     const signed = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
     const container = ["iCloud." + bundle];
     const expected = {
-      "application-identifier": team + "." + bundle,
+      "application-identifier": team + "." + identifier,
       "com.apple.developer.team-identifier": team,
+    };
+    if (signed["com.apple.security.application-groups"] !== undefined) {
+      console.error("Unexpected App Group entitlement for " + identifier);
+      process.exit(1);
+    }
+    if (identifier === bundle) Object.assign(expected, {
       "com.apple.developer.icloud-container-identifiers": container,
       "com.apple.developer.ubiquity-container-identifiers": container,
       "com.apple.developer.icloud-services": ["CloudDocuments"],
-    };
+    });
+    if (mode === "ci-upload" && signed["get-task-allow"] === true) {
+      console.error("Unexpected debug entitlement for " + identifier);
+      process.exit(1);
+    }
     for (const [key, value] of Object.entries(expected)) {
       if (!isDeepStrictEqual(signed[key], value)) {
-        console.error("Missing or unexpected signed entitlement: " + key);
+        console.error("Missing or unexpected signed entitlement for " + identifier + ": " + key);
         process.exit(1);
       }
     }
-  ' "$team" "$bundle_id"
+  ' "$team" "$bundle_id" "$identifier" "$mode"
+}
+if [[ "$mode" == archive || "$mode" == upload || "$mode" == ci-upload ]]; then
+  printf 'Checking app and Live Activities signatures and iCloud entitlements\n'
+  check_signature "$widget" "$bundle_id.widget"
+  check_signature "$app" "$bundle_id"
+  if [[ "$mode" == ci-upload ]] && ! cmp -s "$unpacked/$bundle_id.widget-0" "$unpacked/$bundle_id-0"; then
+    echo 'The app and Live Activities extension must have the same signing certificate.' >&2
+    exit 1
+  fi
 fi
 printf 'Verified Scoretrackrr %s (%s) [%s]\n' "$version" "$build_number" "$mode"
 if [[ "$mode" == upload ]]; then

@@ -7,46 +7,138 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
-		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
-		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
-		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
+		09B678800000000000000001 /* ScoretrackrrUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09B678800000000000000002 /* ScoretrackrrUITests.swift */; };
 		E6F3C492D4C7463CBCAD0862 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 86C5BB11F23748DBA6141D62 /* PrivacyInfo.xcprivacy */; };
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
-		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		9575E845302683A8004C1ED7 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E844302683A6004C1ED7 /* App.swift */; };
-		9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E846302683BC004C1ED7 /* CapacitorView.swift */; };
-		D4201167B1C189EAF3D7F3B1 /* CloudSyncPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4201167B1C189EAF3D7F3B2 /* CloudSyncPlugin.swift */; };
-		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
 		930F201BC30B4A87939486C0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 930F201BC30B4A87939486C1 /* InfoPlist.strings */; };
+		B7A1E001B7A1E001B7A10000 /* Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10000 /* Engine.swift */; };
+		B7A1E001B7A1E001B7A10001 /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10001 /* Store.swift */; };
+		B7A1E001B7A1E001B7A10002 /* CloudDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10002 /* CloudDrive.swift */; };
+		B7A1E001B7A1E001B7A10003 /* Board.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10003 /* Board.swift */; };
+		B7A1E001B7A1E001B7A10004 /* Style.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10004 /* Style.swift */; };
+		B7A1E001B7A1E001B7A10005 /* PlayerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10005 /* PlayerViews.swift */; };
+		B7A1E001B7A1E001B7A10011 /* ProfilePhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10011 /* ProfilePhoto.swift */; };
+		B7A1E001B7A1E001B7A10006 /* MatchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10006 /* MatchViews.swift */; };
+		B7A1E001B7A1E001B7A10010 /* StatsData.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10010 /* StatsData.swift */; };
+		B7A1E001B7A1E001B7A1000F /* Statistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1000F /* Statistics.swift */; };
+		B7A1E001B7A1E001B7A1000E /* MatchDarts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1000E /* MatchDarts.swift */; };
+		B7A1E001B7A1E001B7A1000D /* GameSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1000D /* GameSetup.swift */; };
+		B7A1E001B7A1E001B7A10007 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10007 /* Settings.swift */; };
+		B7A1E001B7A1E001B7A10008 /* scoretrackrr.js in Resources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10008 /* scoretrackrr.js */; };
+		930F201BC30B4A87939486D0 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 930F201BC30B4A87939486D1 /* Localizable.strings */; };
+		B7A1E001B7A1E001B7A1000A /* game-pieces-3x3.webp in Resources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1000A /* game-pieces-3x3.webp */; };
+		B7A1E001B7A1E001B7A1000B /* game-pieces-4x3.webp in Resources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1000B /* game-pieces-4x3.webp */; };
+		B7A1E001B7A1E001B7A1000C /* granboard-app.txt in Resources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1000C /* granboard-app.txt */; };
+		5C04E33000000000000000C8 /* ScoreDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C04E3300000000000000064 /* ScoreDraft.swift */; };
+		5C04E33000000000000000CA /* BoardDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C04E3300000000000000066 /* BoardDiagnostics.swift */; };
+		5C04E33000000000000000CB /* MatchShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C04E3300000000000000067 /* MatchShare.swift */; };
+		5C04E33000000000000000CC /* Correction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C04E3300000000000000068 /* Correction.swift */; };
+		5C04E33000000000000000CD /* CompetitionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C04E3300000000000000069 /* CompetitionViews.swift */; };
+		A680A0020000000000000003 /* CameraMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = A680A0010000000000000003 /* CameraMath.swift */; };
+		A680A0020000000000000002 /* CameraTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = A680A0010000000000000002 /* CameraTools.swift */; };
+		A680A0020000000000000001 /* PartyTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = A680A0010000000000000001 /* PartyTools.swift */; };
+		A680A0020000000000000000 /* ClubViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A680A0010000000000000000 /* ClubViews.swift */; };
+		A670A0020000000000000006 /* LiveScoreState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A670A0010000000000000006 /* LiveScoreState.swift */; };
+		A670A0020000000000000005 /* SpokenScores.swift in Sources */ = {isa = PBXBuildFile; fileRef = A670A0010000000000000005 /* SpokenScores.swift */; };
+		A670A0020000000000000004 /* ScoreBroadcast.swift in Sources */ = {isa = PBXBuildFile; fileRef = A670A0010000000000000004 /* ScoreBroadcast.swift */; };
+		A670A0020000000000000003 /* ScoreOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = A670A0010000000000000003 /* ScoreOutput.swift */; };
+		A670A0020000000000000002 /* RemoteActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A670A0010000000000000002 /* RemoteActions.swift */; };
+		A670A0020000000000000001 /* DartsLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = A670A0010000000000000001 /* DartsLab.swift */; };
+		A670A0020000000000000000 /* PlayTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = A670A0010000000000000000 /* PlayTools.swift */; };
+		5C04E3300000000000000005 /* LiveScoreWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C04E3300000000000000002 /* LiveScoreWidget.swift */; };
+		5C04E3300000000000000008 /* ResumeWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 5C04E3300000000000000001 /* ResumeWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A670B0010000000000000016 /* LiveScoreState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A670A0010000000000000006 /* LiveScoreState.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		09B678800000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 504EC3031FED79650016851F;
+			remoteInfo = App;
+		};
+		5C04E3300000000000000009 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5C04E330000000000000000A;
+			remoteInfo = ResumeWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		5C04E330000000000000000B /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5C04E3300000000000000008 /* ResumeWidget.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
-		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
-		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
+		09B678800000000000000002 /* ScoretrackrrUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITests/ScoretrackrrUITests.swift; sourceTree = "<group>"; };
+		09B678800000000000000004 /* AppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		86C5BB11F23748DBA6141D62 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		504EC30E1FED79650016851F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		504EC3111FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		9575E844302683A6004C1ED7 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
-		9575E846302683BC004C1ED7 /* CapacitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapacitorView.swift; sourceTree = "<group>"; };
-		D4201167B1C189EAF3D7F3B2 /* CloudSyncPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncPlugin.swift; sourceTree = "<group>"; };
-		9575E848302683D5004C1ED7 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		930F201BC30B4A87939486C2 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		930F201BC30B4A87939486C3 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10000 /* Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engine.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10001 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10002 /* CloudDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudDrive.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10003 /* Board.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Board.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10004 /* Style.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Style.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10005 /* PlayerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerViews.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10011 /* ProfilePhoto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePhoto.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10006 /* MatchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchViews.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10010 /* StatsData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsData.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A1000F /* Statistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Statistics.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A1000E /* MatchDarts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchDarts.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A1000D /* GameSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSetup.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10007 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10008 /* scoretrackrr.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "../../dist/native/scoretrackrr.js"; sourceTree = SOURCE_ROOT; };
+		930F201BC30B4A87939486D2 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		930F201BC30B4A87939486D3 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A1000A /* game-pieces-3x3.webp */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../../src/lib/assets/game-pieces-3x3.webp"; sourceTree = SOURCE_ROOT; };
+		A7A1E001A7A1E001A7A1000B /* game-pieces-4x3.webp */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../../src/lib/assets/game-pieces-4x3.webp"; sourceTree = SOURCE_ROOT; };
+		A7A1E001A7A1E001A7A1000C /* granboard-app.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "../../static/licenses/granboard-app.txt"; sourceTree = SOURCE_ROOT; };
+		5C04E3300000000000000064 /* ScoreDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreDraft.swift; sourceTree = "<group>"; };
+		5C04E3300000000000000066 /* BoardDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardDiagnostics.swift; sourceTree = "<group>"; };
+		5C04E3300000000000000067 /* MatchShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchShare.swift; sourceTree = "<group>"; };
+		5C04E3300000000000000068 /* Correction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Correction.swift; sourceTree = "<group>"; };
+		5C04E3300000000000000069 /* CompetitionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionViews.swift; sourceTree = "<group>"; };
+		A680A0010000000000000003 /* CameraMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraMath.swift; sourceTree = "<group>"; };
+		A680A0010000000000000002 /* CameraTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraTools.swift; sourceTree = "<group>"; };
+		A680A0010000000000000001 /* PartyTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyTools.swift; sourceTree = "<group>"; };
+		A680A0010000000000000000 /* ClubViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClubViews.swift; sourceTree = "<group>"; };
+		A670A0010000000000000006 /* LiveScoreState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveScoreState.swift; sourceTree = "<group>"; };
+		A670A0010000000000000005 /* SpokenScores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenScores.swift; sourceTree = "<group>"; };
+		A670A0010000000000000004 /* ScoreBroadcast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreBroadcast.swift; sourceTree = "<group>"; };
+		A670A0010000000000000003 /* ScoreOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreOutput.swift; sourceTree = "<group>"; };
+		A670A0010000000000000002 /* RemoteActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteActions.swift; sourceTree = "<group>"; };
+		A670A0010000000000000001 /* DartsLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DartsLab.swift; sourceTree = "<group>"; };
+		A670A0010000000000000000 /* PlayTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayTools.swift; sourceTree = "<group>"; };
+		5C04E3300000000000000001 /* ResumeWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = ResumeWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5C04E3300000000000000002 /* LiveScoreWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveScoreWidget.swift; sourceTree = "<group>"; };
+		5C04E3300000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		504EC3011FED79650016851F /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
-			files = (
-				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
-			);
+			files = ();
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -56,6 +148,8 @@
 			isa = PBXGroup;
 			children = (
 				504EC3061FED79650016851F /* App */,
+				09B678800000000000000002 /* ScoretrackrrUITests.swift */,
+				5C04E330000000000000000C /* ResumeWidget */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -63,7 +157,9 @@
 		504EC3051FED79650016851F /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				5C04E3300000000000000001 /* ResumeWidget.appex */,
 				504EC3041FED79650016851F /* App.app */,
+				09B678800000000000000004 /* AppUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -71,26 +167,78 @@
 		504EC3061FED79650016851F /* App */ = {
 			isa = PBXGroup;
 			children = (
-				9575E846302683BC004C1ED7 /* CapacitorView.swift */,
-				D4201167B1C189EAF3D7F3B2 /* CloudSyncPlugin.swift */,
+				A7A1E001A7A1E001A7A10000 /* Engine.swift */,
+				A7A1E001A7A1E001A7A10001 /* Store.swift */,
+				A7A1E001A7A1E001A7A10002 /* CloudDrive.swift */,
+				A7A1E001A7A1E001A7A10003 /* Board.swift */,
+				A7A1E001A7A1E001A7A10004 /* Style.swift */,
+				A7A1E001A7A1E001A7A10005 /* PlayerViews.swift */,
+				A7A1E001A7A1E001A7A10011 /* ProfilePhoto.swift */,
+				A7A1E001A7A1E001A7A10006 /* MatchViews.swift */,
+				A7A1E001A7A1E001A7A10010 /* StatsData.swift */,
+				A7A1E001A7A1E001A7A1000F /* Statistics.swift */,
+				A7A1E001A7A1E001A7A1000E /* MatchDarts.swift */,
+				A7A1E001A7A1E001A7A1000D /* GameSetup.swift */,
+				5C04E3300000000000000064 /* ScoreDraft.swift */,
+				5C04E3300000000000000066 /* BoardDiagnostics.swift */,
+				5C04E3300000000000000067 /* MatchShare.swift */,
+				5C04E3300000000000000068 /* Correction.swift */,
+				5C04E3300000000000000069 /* CompetitionViews.swift */,
+				A680A0010000000000000003 /* CameraMath.swift */,
+				A680A0010000000000000002 /* CameraTools.swift */,
+				A680A0010000000000000001 /* PartyTools.swift */,
+				A680A0010000000000000000 /* ClubViews.swift */,
+				A670A0010000000000000006 /* LiveScoreState.swift */,
+				A670A0010000000000000005 /* SpokenScores.swift */,
+				A670A0010000000000000004 /* ScoreBroadcast.swift */,
+				A670A0010000000000000003 /* ScoreOutput.swift */,
+				A670A0010000000000000002 /* RemoteActions.swift */,
+				A670A0010000000000000001 /* DartsLab.swift */,
+				A670A0010000000000000000 /* PlayTools.swift */,
+				A7A1E001A7A1E001A7A10007 /* Settings.swift */,
+				A7A1E001A7A1E001A7A10008 /* scoretrackrr.js */,
+				A7A1E001A7A1E001A7A1000A /* game-pieces-3x3.webp */,
+				A7A1E001A7A1E001A7A1000B /* game-pieces-4x3.webp */,
+				A7A1E001A7A1E001A7A1000C /* granboard-app.txt */,
 				9575E844302683A6004C1ED7 /* App.swift */,
-				50379B222058CBB4000EE86E /* capacitor.config.json */,
-				504EC3071FED79650016851F /* AppDelegate.swift */,
-				9575E848302683D5004C1ED7 /* SceneDelegate.swift */,
 				86C5BB11F23748DBA6141D62 /* PrivacyInfo.xcprivacy */,
+				930F201BC30B4A87939486D1 /* Localizable.strings */,
 				930F201BC30B4A87939486C1 /* InfoPlist.strings */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
-				2FAD9762203C412B000D30F8 /* config.xml */,
-				50B271D01FEDC1A000F3C39B /* public */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		5C04E330000000000000000C /* ResumeWidget */ = {
+			isa = PBXGroup;
+			children = (
+				5C04E3300000000000000002 /* LiveScoreWidget.swift */,
+				5C04E3300000000000000003 /* Info.plist */,
+			);
+			path = ResumeWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		09B678800000000000000005 /* AppUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 09B678800000000000000006 /* Build configuration list for PBXNativeTarget "AppUITests" */;
+			buildPhases = (
+				09B678800000000000000007 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				09B678800000000000000008 /* PBXTargetDependency */,
+			);
+			name = AppUITests;
+			productName = AppUITests;
+			productReference = 09B678800000000000000004 /* AppUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		504EC3031FED79650016851F /* App */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
@@ -98,18 +246,31 @@
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
+				5C04E330000000000000000B /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				5C04E330000000000000000D /* PBXTargetDependency */,
 			);
 			name = App;
-			packageProductDependencies = (
-				4D22ABE82AF431CB00220026 /* CapApp-SPM */,
-			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
 			productType = "com.apple.product-type.application";
+		};
+		5C04E330000000000000000A /* ResumeWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5C04E330000000000000000E /* Build configuration list for PBXNativeTarget "ResumeWidget" */;
+			buildPhases = (
+				5C04E330000000000000000F /* Sources */,
+				5C04E3300000000000000010 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = ResumeWidget;
+			productName = ResumeWidget;
+			productReference = 5C04E3300000000000000001 /* ResumeWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -120,6 +281,10 @@
 				LastSwiftUpdateCheck = 0920;
 				LastUpgradeCheck = 0920;
 				TargetAttributes = {
+					09B678800000000000000005 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = 504EC3031FED79650016851F;
+					};
 					504EC3031FED79650016851F = {
 						CreatedOnToolsVersion = 9.2;
 						LastSwiftMigration = 1100;
@@ -137,14 +302,13 @@
 				Base,
 			);
 			mainGroup = 504EC2FB1FED79650016851F;
-			packageReferences = (
-				D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */,
-			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				5C04E330000000000000000A /* ResumeWidget */,
 				504EC3031FED79650016851F /* App */,
+				09B678800000000000000005 /* AppUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -155,31 +319,94 @@
 			buildActionMask = 2147483647;
 			files = (
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
-				50B271D11FEDC1A000F3C39B /* public in Resources */,
 				E6F3C492D4C7463CBCAD0862 /* PrivacyInfo.xcprivacy in Resources */,
+				930F201BC30B4A87939486D0 /* Localizable.strings in Resources */,
 				930F201BC30B4A87939486C0 /* InfoPlist.strings in Resources */,
+				B7A1E001B7A1E001B7A10008 /* scoretrackrr.js in Resources */,
+				B7A1E001B7A1E001B7A1000A /* game-pieces-3x3.webp in Resources */,
+				B7A1E001B7A1E001B7A1000B /* game-pieces-4x3.webp in Resources */,
+				B7A1E001B7A1E001B7A1000C /* granboard-app.txt in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
-				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
-				2FAD9763203C412B000D30F8 /* config.xml in Resources */,
 			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5C04E3300000000000000010 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		09B678800000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				09B678800000000000000001 /* ScoretrackrrUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		504EC3001FED79650016851F /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B7A1E001B7A1E001B7A10000 /* Engine.swift in Sources */,
+				B7A1E001B7A1E001B7A10001 /* Store.swift in Sources */,
+				B7A1E001B7A1E001B7A10002 /* CloudDrive.swift in Sources */,
+				B7A1E001B7A1E001B7A10003 /* Board.swift in Sources */,
+				B7A1E001B7A1E001B7A10004 /* Style.swift in Sources */,
+				B7A1E001B7A1E001B7A10005 /* PlayerViews.swift in Sources */,
+				B7A1E001B7A1E001B7A10011 /* ProfilePhoto.swift in Sources */,
+				B7A1E001B7A1E001B7A10006 /* MatchViews.swift in Sources */,
+				B7A1E001B7A1E001B7A10010 /* StatsData.swift in Sources */,
+				B7A1E001B7A1E001B7A1000F /* Statistics.swift in Sources */,
+				B7A1E001B7A1E001B7A1000E /* MatchDarts.swift in Sources */,
+				B7A1E001B7A1E001B7A1000D /* GameSetup.swift in Sources */,
+				5C04E33000000000000000C8 /* ScoreDraft.swift in Sources */,
+				5C04E33000000000000000CA /* BoardDiagnostics.swift in Sources */,
+				5C04E33000000000000000CB /* MatchShare.swift in Sources */,
+				5C04E33000000000000000CC /* Correction.swift in Sources */,
+				5C04E33000000000000000CD /* CompetitionViews.swift in Sources */,
+				A680A0020000000000000003 /* CameraMath.swift in Sources */,
+				A680A0020000000000000002 /* CameraTools.swift in Sources */,
+				A680A0020000000000000001 /* PartyTools.swift in Sources */,
+				A680A0020000000000000000 /* ClubViews.swift in Sources */,
+				A670A0020000000000000006 /* LiveScoreState.swift in Sources */,
+				A670A0020000000000000005 /* SpokenScores.swift in Sources */,
+				A670A0020000000000000004 /* ScoreBroadcast.swift in Sources */,
+				A670A0020000000000000003 /* ScoreOutput.swift in Sources */,
+				A670A0020000000000000002 /* RemoteActions.swift in Sources */,
+				A670A0020000000000000001 /* DartsLab.swift in Sources */,
+				A670A0020000000000000000 /* PlayTools.swift in Sources */,
+				B7A1E001B7A1E001B7A10007 /* Settings.swift in Sources */,
 				9575E845302683A8004C1ED7 /* App.swift in Sources */,
-				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
-				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
-				D4201167B1C189EAF3D7F3B1 /* CloudSyncPlugin.swift in Sources */,
-				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5C04E330000000000000000F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5C04E3300000000000000005 /* LiveScoreWidget.swift in Sources */,
+				A670B0010000000000000016 /* LiveScoreState.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		09B678800000000000000008 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 504EC3031FED79650016851F /* App */;
+			targetProxy = 09B678800000000000000003 /* PBXContainerItemProxy */;
+		};
+		5C04E330000000000000000D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5C04E330000000000000000A /* ResumeWidget */;
+			targetProxy = 5C04E3300000000000000009 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
 		930F201BC30B4A87939486C1 /* InfoPlist.strings */ = {
@@ -199,9 +426,46 @@
 			name = LaunchScreen.storyboard;
 			sourceTree = "<group>";
 		};
+		930F201BC30B4A87939486D1 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				930F201BC30B4A87939486D2 /* en */,
+				930F201BC30B4A87939486D3 /* fr */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		09B678800000000000000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = xyz.scoretrackrr.kinou.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = App;
+			};
+			name = Debug;
+		};
+		09B67880000000000000000A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = xyz.scoretrackrr.kinou.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = App;
+			};
+			name = Release;
+		};
 		504EC3141FED79650016851F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -323,11 +587,10 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.2.0;
+				MARKETING_VERSION = 0.3.0;
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
-				PRODUCT_BUNDLE_IDENTIFIER = app.scoretrackrr.mobile;
+				PRODUCT_BUNDLE_IDENTIFIER = xyz.scoretrackrr.kinou;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_VERSION = 5.0;
@@ -348,12 +611,60 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.2.0;
+				MARKETING_VERSION = 0.3.0;
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				PRODUCT_BUNDLE_IDENTIFIER = app.scoretrackrr.mobile;
+				PRODUCT_BUNDLE_IDENTIFIER = xyz.scoretrackrr.kinou;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		5C04E3300000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = ResumeWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.3.0;
+				PRODUCT_BUNDLE_IDENTIFIER = xyz.scoretrackrr.kinou.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5C04E3300000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = ResumeWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.3.0;
+				PRODUCT_BUNDLE_IDENTIFIER = xyz.scoretrackrr.kinou.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -362,6 +673,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		09B678800000000000000006 /* Build configuration list for PBXNativeTarget "AppUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				09B678800000000000000009 /* Debug */,
+				09B67880000000000000000A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		504EC2FF1FED79650016851F /* Build configuration list for PBXProject "App" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -380,22 +700,17 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		5C04E330000000000000000E /* Build configuration list for PBXNativeTarget "ResumeWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5C04E3300000000000000011 /* Debug */,
+				5C04E3300000000000000012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
-/* Begin XCLocalSwiftPackageReference section */
-		D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = "CapApp-SPM";
-		};
-/* End XCLocalSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		4D22ABE82AF431CB00220026 /* CapApp-SPM */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */;
-			productName = "CapApp-SPM";
-		};
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 504EC2FC1FED79650016851F /* Project object */;
 }

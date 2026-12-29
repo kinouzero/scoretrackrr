@@ -5,6 +5,8 @@ import { recordedGame } from './recorded';
 
 // Sum of bullheads in the 104-card base deck; actual dealt piles may contain fewer.
 export const SIX_NIMMT_ROUND_LIMIT = 171;
+export const SIX_NIMMT_MAX_PLAYERS = 10;
+export const SURPRISES_MAX_PLAYERS = 8;
 export interface SixNimmtOptions {
   readonly expansion: 'none' | 'jokers' | 'surprises';
   readonly passCards: boolean;
@@ -64,7 +66,8 @@ export function createSixNimmtGame(input: unknown) {
   const version = configuredSixNimmtVersion(options, '');
   if (JSON.stringify(rules) !== JSON.stringify(version.definition))
     throw new EngineError('invalid_rules');
-  const maxPlayers = options.expansion === 'surprises' ? 8 : 10;
+  const maxPlayers =
+    options.expansion === 'surprises' ? SURPRISES_MAX_PLAYERS : SIX_NIMMT_MAX_PLAYERS;
   function roundLimit(players: number) {
     return SIX_NIMMT_ROUND_LIMIT + (options.expansion === 'jokers' ? players : 0);
   }

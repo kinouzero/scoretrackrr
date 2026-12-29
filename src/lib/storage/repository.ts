@@ -137,7 +137,6 @@ export class LocalRepository {
             id: current.id,
             displayName: current.displayName,
             color: current.color,
-            isGuest: current.isGuest,
             avatar: 'initials',
             createdAt: current.createdAt,
             updatedAt: deletedAt,
@@ -250,7 +249,6 @@ export class LocalRepository {
               id,
               displayName: player.displayName,
               color: player.color,
-              isGuest: player.isGuest,
               avatar: player.avatar,
               avatarImage: player.avatarImage,
             });

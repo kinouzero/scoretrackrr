@@ -1,6 +1,6 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { initialX01Start } from '../../src/lib/application/game-settings';
-import { afterEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { moveParticipant, shuffleParticipants } from '../../src/lib/application/participant-order';
 import {
   readPreference,
@@ -13,16 +13,9 @@ import { previewScore, createScorePreview } from '../../src/lib/application/scor
 import { createGame } from '../../src/lib/domain/games/engine';
 import { x01Version } from '../../src/lib/domain/games/darts';
 import { molkkyVersion } from '../../src/lib/domain/games/molkky';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
-import { LocalDatabase, seedJournal, timestamp } from '../fixtures/journal';
-const databases: LocalDatabase[] = [];
-afterEach(async () => {
-  for (const db of databases.splice(0)) {
-    db.close();
-    await db.delete();
-  }
-});
+import { timestamp, seedCatalog, individualMatch } from '../fixtures/journal';
+
 it('moves participants without mutating the source and guards boundaries', () => {
   const items = ['a', 'b', 'c'];
   expect(moveParticipant(items, 1, -1)).toEqual(['b', 'a', 'c']);
@@ -66,10 +59,8 @@ it('handles unavailable or corrupted optional storage without throwing', () => {
   expect(writePreference('x', 'a'.repeat(100001), storage)).toBe(false);
 });
 async function setup() {
-  const db = new LocalDatabase(crypto.randomUUID());
-  databases.push(db);
-  await seedJournal(db);
-  await new CatalogRepository(db).initialize(timestamp);
+  const db = openDatabase();
+  await seedCatalog(db);
   return db;
 }
 it('hydrates current ordered participants and rejects deleted references', async () => {
@@ -87,14 +78,10 @@ it.each([x01Version(101, true, ''), molkkyVersion('')])(
   async (version) => {
     const db = await setup();
     const match = await new DeclarativeRepository(db).create({
-      id: 'preview',
-      versionId: version.gameId === 'darts' ? x01Version(301, true, '').id : version.id,
-      mode: 'individual',
-      playerIds: ['alice', 'lucas'],
-      teams: [],
-      organizerPlayerId: 'alice',
-      cooperativeName: '',
-      createdAt: timestamp,
+      ...individualMatch(
+        'preview',
+        version.gameId === 'darts' ? x01Version(301, true, '').id : version.id,
+      ),
       ...(version.gameId === 'darts' ? { x01Start: 101 } : {}),
     });
     const game = createGame(match.rulesSnapshot),
@@ -120,14 +107,7 @@ it.each([x01Version(101, true, ''), molkkyVersion('')])(
 it('previews X01 bust restoration and winning checkout correctly', async () => {
   const db = await setup();
   const match = await new DeclarativeRepository(db).create({
-    id: 'bust',
-    versionId: x01Version(301, true, '').id,
-    mode: 'individual',
-    playerIds: ['alice', 'lucas'],
-    teams: [],
-    organizerPlayerId: 'alice',
-    cooperativeName: '',
-    createdAt: timestamp,
+    ...individualMatch('bust', x01Version(301, true, '').id),
     x01Start: 101,
   });
   const game = createGame(match.rulesSnapshot),
@@ -171,16 +151,9 @@ it('opens legacy custom X01 rules with a valid fixed setup choice without changi
 
 it('reuses preview context with fresh states and retains command validation', async () => {
   const db = await setup();
-  const match = await new DeclarativeRepository(db).create({
-    id: 'reused-preview',
-    versionId: x01Version(301, true, '').id,
-    mode: 'individual',
-    playerIds: ['alice', 'lucas'],
-    teams: [],
-    organizerPlayerId: 'alice',
-    cooperativeName: '',
-    createdAt: timestamp,
-  });
+  const match = await new DeclarativeRepository(db).create(
+    individualMatch('reused-preview', x01Version(301, true, '').id),
+  );
   const game = createGame(match.rulesSnapshot),
     config = game.validateConfig(match.settingsSnapshot.engineConfig),
     evaluate = createScorePreview(match);

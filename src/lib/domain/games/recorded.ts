@@ -114,14 +114,25 @@ export function recordedGame<S extends EngineState>(options: {
     getView(state: EngineState, input: EngineConfig): EngineView {
       const config = validateConfig(input);
       const value = checked(state, config);
+      // Closing Cricket or surviving elimination can win even on equal totals.
+      const winner = (id: string) => value.winnerIds.includes(id);
       const sorted = config.ownerIds
         .map((ownerId) => ({ ownerId, total: value.totals[ownerId]! }))
-        .sort((a, b) => (options.lowest ? a.total - b.total : b.total - a.total));
+        .sort(
+          (a, b) =>
+            Number(winner(b.ownerId)) - Number(winner(a.ownerId)) ||
+            (options.lowest ? a.total - b.total : b.total - a.total),
+        );
       let rank = 1;
       return immutable({
         ...value,
         ranking: sorted.map((row, index) => {
-          if (index && row.total !== sorted[index - 1]!.total) rank = index + 1;
+          const previous = sorted[index - 1];
+          if (
+            previous &&
+            (row.total !== previous.total || winner(row.ownerId) !== winner(previous.ownerId))
+          )
+            rank = index + 1;
           return { ...row, rank };
         }),
       });

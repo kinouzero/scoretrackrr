@@ -1,0 +1,27 @@
+<resources>
+    <string name="cam_measure">Measure distances</string>
+    <string name="cam_dice">Scan dice</string>
+    <string name="cam_close">Close</string>
+    <string name="cam_preview">Camera view</string>
+    <string name="cam_review">Check every die. Tap a value to correct it.</string>
+    <string name="cam_tip">Separate the dice on a contrasting mat. Aim straight down in good light.</string>
+    <string name="cam_place">Place a white A4 sheet flat near the balls. Keep the entire sheet in view from above.</string>
+    <string name="cam_corners">Tap the four corners in order, starting with a short edge (21 cm).</string>
+    <string name="cam_jack">Tap the ground directly under the jack.</string>
+    <string name="cam_a">Tap the ground under ball A.</string>
+    <string name="cam_b">Tap the ground under ball B to compare.</string>
+    <string name="cam_tape">Approximate center distances. For close calls, use a physical tape measure.</string>
+    <string name="cam_privacy">Images stay in memory on this device and are never saved.</string>
+    <string name="cam_denied">Allow camera access in Settings or use manual entry.</string>
+    <string name="cam_unavailable">Camera unavailable. Close this tool to enter the score manually.</string>
+    <string name="cam_error">Invalid reference. Recalibrate with the whole sheet in view.</string>
+    <string name="cam_missing">Sheet not detected. Freeze to mark its corners.</string>
+    <string name="cam_detected">Dice detected</string>
+    <string name="cam_apply">Use dice</string>
+    <string name="cam_manual">Mark A4 corners</string>
+    <string name="cam_clear">Clear markers</string>
+    <string name="cam_resume">Resume tracking</string>
+    <string name="cam_again">Scan again</string>
+    <string name="cam_freeze">Freeze view</string>
+    <string name="cam_check">Check dice</string>
+</resources>

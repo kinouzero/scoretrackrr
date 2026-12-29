@@ -26,11 +26,10 @@ function matchIdentity(match: MatchRecord) {
     mode: match.mode,
     rules: match.rulesSnapshot,
     settings: match.settingsSnapshot,
-    players: match.playersSnapshot.map(({ id, displayName, color, isGuest }) => ({
+    players: match.playersSnapshot.map(({ id, displayName, color }) => ({
       id,
       displayName,
       color,
-      isGuest,
     })),
     teams: match.teamsSnapshot.map(({ id, name, color, playerIds }) => ({
       id,
@@ -397,7 +396,6 @@ export class AuthorityRepository {
                 id: player.id,
                 displayName: player.displayName,
                 color: player.color,
-                isGuest: true,
                 createdAt: match.createdAt,
                 updatedAt: match.updatedAt,
               };

@@ -1,3 +1,6 @@
-"NSBluetoothAlwaysUsageDescription" = "Connect to your GranBoard to record darts and control its lights during a match.";
-"NSCameraUsageDescription" = "Take a photo for a player’s avatar.";
+"NSBluetoothAlwaysUsageDescription" = "Connect to your GranBoard to test it, record darts and control its lights.";
+"NSCameraUsageDescription" = "Take a player photo, read dice or measure pétanque distances on this device.";
+"NSMicrophoneUsageDescription" = "Listen to a score command when you tap Listen.";
+"NSSpeechRecognitionUsageDescription" = "Recognize a spoken score command on this device for your review.";
 "NSPhotoLibraryUsageDescription" = "Choose a photo for a player’s avatar.";
+"NSMotionUsageDescription" = "Use the phone’s tilt to mark or pass a card during Time’s Up! when enabled.";

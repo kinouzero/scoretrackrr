@@ -1,43 +1,13 @@
-import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
-import { seedJournal, timestamp } from '../fixtures/journal';
-import { LocalDatabase } from '../../src/lib/storage/database';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
-import { DeclarativeRepository } from '../../src/lib/storage/declarative';
+import { openDatabase } from '../fixtures/database';
+import { describe, expect, it } from 'vitest';
+import { timestamp, startRound } from '../fixtures/journal';
 import { MatchJournal, type JournalSubmission } from '../../src/lib/storage/journal';
 import { submitSkullBids, type SkullBidsSubmission } from '../../src/lib/storage/skull-bids';
 import { createSkullKingGame, skullKingVersion } from '../../src/lib/domain/games/skull-king';
-const databases: LocalDatabase[] = [];
-afterEach(async () => {
-  for (const database of databases.splice(0)) await database.delete();
-});
+
 async function setup() {
-  const db = new LocalDatabase(`skull-bids-${crypto.randomUUID()}`);
-  databases.push(db);
-  await seedJournal(db);
-  await new CatalogRepository(db).initialize(timestamp);
-  const match = await new DeclarativeRepository(db).create({
-    id: 'skull-bids',
-    versionId: skullKingVersion('').id,
-    mode: 'individual',
-    playerIds: ['alice', 'lucas', 'emma'],
-    teams: [],
-    organizerPlayerId: 'alice',
-    cooperativeName: '',
-    createdAt: timestamp,
-  });
-  await db.readOrCreateDeviceId('test-device');
-  const journal = new MatchJournal(db);
-  await journal.submit({
-    matchId: match.id,
-    eventId: 'start',
-    commandId: 'start',
-    expectedVersion: 0,
-    actorPlayerId: 'alice',
-    deviceId: 'test-device',
-    timestamp,
-    action: { type: 'start' },
-  });
+  const db = openDatabase(`skull-bids-${crypto.randomUUID()}`);
+  const { journal, match } = await startRound(db, 'skull-bids', skullKingVersion('').id);
   const input = (bids: SkullBidsSubmission['bids'], expectedVersion = 1): SkullBidsSubmission => ({
     matchId: match.id,
     round: 1,
@@ -190,21 +160,17 @@ describe('atomic Skull King bidding', () => {
   });
   it('commits only one complete set of competing tab submissions', async () => {
     const { db, journal, input, inspect } = await setup();
-    const other = new LocalDatabase(db.name);
-    try {
-      const rows = ['alice', 'lucas', 'emma'];
-      const outcomes = await Promise.allSettled([
-        submitSkullBids(db, journal, input(rows.map((ownerId) => ({ ownerId, bid: 0 })))),
-        submitSkullBids(
-          other,
-          new MatchJournal(other),
-          input(rows.map((ownerId) => ({ ownerId, bid: 1 }))),
-        ),
-      ]);
-      expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-      expect(new Set(Object.values((await inspect()).entries).map((row) => row.bid)).size).toBe(1);
-    } finally {
-      other.close();
-    }
+    const other = openDatabase(db.name);
+    const rows = ['alice', 'lucas', 'emma'];
+    const outcomes = await Promise.allSettled([
+      submitSkullBids(db, journal, input(rows.map((ownerId) => ({ ownerId, bid: 0 })))),
+      submitSkullBids(
+        other,
+        new MatchJournal(other),
+        input(rows.map((ownerId) => ({ ownerId, bid: 1 }))),
+      ),
+    ]);
+    expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(new Set(Object.values((await inspect()).entries).map((row) => row.bid)).size).toBe(1);
   });
 });

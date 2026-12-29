@@ -1,15 +1,13 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { describe, expect, it } from 'vitest';
 import { createCricketGame, cricketVersion } from '../../src/lib/domain/games/cricket';
 import type { EngineConfig, EngineState, ScoreCommand } from '../../src/lib/domain/engine/types';
-import { LocalDatabase } from '../../src/lib/storage/database';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
-import { MatchJournal } from '../../src/lib/storage/journal';
-import { seedJournal, timestamp } from '../fixtures/journal';
+import { timestamp, seedCatalog, individualMatch, startGame } from '../fixtures/journal';
+
 const config = { mode: 'individual' as const, ownerIds: ['alice', 'bob'] };
-const dart = (ownerId: string, sector: number, multiplier = 1): ScoreCommand => ({
-  type: 'record',
+const dart = (ownerId: string, sector: number, multiplier = 1) => ({
+  type: 'record' as const,
   ownerId,
   values: { sector, multiplier },
 });
@@ -138,62 +136,34 @@ describe('Cricket classic and no-score variants', () => {
     expect(state).toEqual(game.initialState(config));
   });
   it('publishes both variants and replays mark/point corrections and reversal after reopen', async () => {
-    const db = new LocalDatabase(crypto.randomUUID());
-    try {
-      await seedJournal(db);
-      const catalog = new CatalogRepository(db);
-      await catalog.initialize(timestamp);
-      expect(
-        (await catalog.list({ search: 'Darts' })).items.map(({ id, versions }) => [
-          id,
-          versions.length,
-        ]),
-      ).toEqual([
-        ['cricket', 2],
-        ['darts', 4],
-      ]);
-      const match = await new DeclarativeRepository(db).create({
-        id: 'cricket-match',
-        versionId: cricketVersion(true, '').id,
-        mode: 'individual',
-        playerIds: ['alice', 'lucas'],
-        teams: [],
-        organizerPlayerId: 'alice',
-        cooperativeName: '',
-        createdAt: timestamp,
-      });
-      const journal = new MatchJournal(db);
-      async function submit(action: Record<string, unknown>) {
-        const previous = await journal.read(match.id);
-        return journal.submit({
-          matchId: match.id,
-          eventId: crypto.randomUUID(),
-          commandId: crypto.randomUUID(),
-          expectedVersion: previous.projection.lastEventSequence,
-          actorPlayerId: 'alice',
-          deviceId: 'test-device',
-          timestamp,
-          action: action as never,
-        });
-      }
-      await submit({ type: 'start' });
-      await submit(dart('alice', 20, 3));
-      const first = await submit(dart('alice', 20, 3));
-      expect(first.state.totals.alice).toBe(60);
-      const corrected = await submit({
-        type: 'correct',
-        targetEventId: first.audit.at(-1)!.event.id,
-        replacement: dart('alice', 20, 2),
-      });
-      expect(corrected.state.totals.alice).toBe(40);
-      await submit({ type: 'undo', targetEventId: corrected.audit.at(-1)!.event.id });
-      db.close();
-      await db.open();
-      expect((await journal.read(match.id)).state.totals.alice).toBe(0);
-      expect(match.rulesSnapshot).toEqual(cricketVersion(true, timestamp));
-    } finally {
-      db.close();
-      await db.delete();
-    }
+    const db = openDatabase();
+    const catalog = await seedCatalog(db);
+    expect(
+      (await catalog.list({ search: 'Darts' })).items.map(({ id, versions }) => [
+        id,
+        versions.length,
+      ]),
+    ).toEqual([
+      ['cricket', 2],
+      ['darts', 4],
+    ]);
+    const match = await new DeclarativeRepository(db).create(
+      individualMatch('cricket-match', cricketVersion(true, '').id),
+    );
+    const { journal, submit } = await startGame(db, match.id);
+    await submit(dart('alice', 20, 3));
+    const first = await submit(dart('alice', 20, 3));
+    expect(first.state.totals.alice).toBe(60);
+    const corrected = await submit({
+      type: 'correct',
+      targetEventId: first.audit.at(-1)!.event.id,
+      replacement: dart('alice', 20, 2),
+    });
+    expect(corrected.state.totals.alice).toBe(40);
+    await submit({ type: 'undo', targetEventId: corrected.audit.at(-1)!.event.id });
+    db.close();
+    await db.open();
+    expect((await journal.read(match.id)).state.totals.alice).toBe(0);
+    expect(match.rulesSnapshot).toEqual(cricketVersion(true, timestamp));
   });
 });

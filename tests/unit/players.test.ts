@@ -5,14 +5,13 @@ import {
   type PlayerProfileInput,
 } from '../../src/lib/domain/players';
 
-const profile = { displayName: '  Zoé Martin  ', color: '#AABBCC', isGuest: false };
+const profile = { displayName: '  Zoé Martin  ', color: '#AABBCC' };
 describe('local player profiles', () => {
   it('normalizes a profile and defaults missing avatars without changing its name', () => {
     expect(normalizePlayerProfile(profile)).toMatchObject({
       displayName: 'Zoé Martin',
       color: '#aabbcc',
       avatar: 'initials',
-      isGuest: false,
     });
     expect(playerInitials(' Zoé   Martin ')).toBe('ZM');
     expect(playerInitials('Élodie')).toBe('É');
@@ -39,7 +38,7 @@ describe('local player profiles', () => {
       }),
     ).toThrow();
   });
-  it('normalizes Gravatar emails and requires a saved profile with a valid address', () => {
+  it('normalizes Gravatar emails and requires a valid address to use a Gravatar', () => {
     expect(
       normalizePlayerProfile({ ...profile, avatar: 'gravatar', email: ' Example@EXAMPLE.COM ' })
         .email,
@@ -50,15 +49,15 @@ describe('local player profiles', () => {
       normalizePlayerProfile({
         ...profile,
         avatar: 'gravatar',
-        email: 'a@example.com',
-        isGuest: true,
+        email: '  ',
       }),
     ).toThrow();
   });
-  it('removes saved email and image information when changing to a guest or local avatar', () => {
+  it('supports an optional email and drops cached images when selecting a local avatar', () => {
+    expect(normalizePlayerProfile({ ...profile, email: ' ' }).email).toBeUndefined();
     expect(
-      normalizePlayerProfile({ ...profile, email: 'a@example.com', isGuest: true }).email,
-    ).toBeUndefined();
+      normalizePlayerProfile({ ...profile, avatar: 'sun', email: 'a@example.com' }).email,
+    ).toBe('a@example.com');
     expect(
       normalizePlayerProfile({
         ...profile,

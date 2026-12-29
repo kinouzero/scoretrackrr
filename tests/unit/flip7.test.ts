@@ -1,13 +1,11 @@
+import { openDatabase } from '../fixtures/database';
 import { BackupRepository } from '../../src/lib/storage/backup';
-import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { createFlip7Game, flip7Version, flip7Score } from '../../src/lib/domain/games/flip7';
 import type { EngineState, ScoreCommand } from '../../src/lib/domain/engine/types';
-import { LocalDatabase } from '../../src/lib/storage/database';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
-import { MatchJournal } from '../../src/lib/storage/journal';
-import { seedJournal, timestamp } from '../fixtures/journal';
+import { timestamp, seedCatalog, individualMatch, startGame } from '../fixtures/journal';
+
 const mask = (cards: number[]) => cards.reduce((mask, n) => mask | (1 << n), 0);
 const config = { mode: 'individual' as const, ownerIds: ['alice', 'bob', 'cara'] };
 const game = createFlip7Game(flip7Version('').definition);
@@ -117,56 +115,27 @@ describe('Flip7 edition3.1 round scoring', () => {
     ).toThrow('invalid_command');
   });
   it('pins its edition and recalculates totals after a persisted reversal', async () => {
-    const db = new LocalDatabase(crypto.randomUUID());
-    try {
-      await seedJournal(db);
-      await new CatalogRepository(db).initialize(timestamp);
-      const match = await new DeclarativeRepository(db).create({
-        id: 'flip-match',
-        versionId: flip7Version('').id,
-        mode: 'individual',
-        playerIds: ['alice', 'lucas', 'emma'],
-        teams: [],
-        organizerPlayerId: 'alice',
-        cooperativeName: '',
-        createdAt: timestamp,
-      });
-      const journal = new MatchJournal(db);
-      async function submit(
-        action: ScoreCommand | { type: 'start' } | { type: 'undo'; targetEventId: string },
-      ) {
-        const before = await journal.read(match.id);
-        return journal.submit({
-          matchId: match.id,
-          eventId: crypto.randomUUID(),
-          commandId: crypto.randomUUID(),
-          expectedVersion: before.projection.lastEventSequence,
-          actorPlayerId: 'alice',
-          deviceId: 'test-device',
-          timestamp,
-          action,
-        });
-      }
-      await submit({ type: 'start' });
-      const saved = await submit(hand('alice', 1, [11, 5, 12], 2, 1));
-      expect(saved.state.totals.alice).toBe(60);
-      await submit({ type: 'undo', targetEventId: saved.audit.at(-1)!.event.id });
-      db.close();
-      await db.open();
-      expect((await journal.read(match.id)).state.totals.alice).toBe(0);
-      await submit(hand('alice', 1, [], 0, 0, 1));
-      db.close();
-      await db.open();
-      const replayed = await journal.read(match.id);
-      expect(
-        game.inspect(replayed.state, game.validateConfig(match.settingsSnapshot.engineConfig)).hands
-          .alice,
-      ).toEqual({ cards: 0, modifiers: 0, double: 0, bust: 1 });
-      expect(await new BackupRepository(db).export(timestamp)).toContain('scoretrackrr-backup');
-      expect(match.rulesSnapshot).toEqual(flip7Version(timestamp));
-    } finally {
-      db.close();
-      await db.delete();
-    }
+    const db = openDatabase();
+    await seedCatalog(db);
+    const match = await new DeclarativeRepository(db).create(
+      individualMatch('flip-match', flip7Version('').id, ['alice', 'lucas', 'emma']),
+    );
+    const { journal, submit } = await startGame(db, match.id);
+    const saved = await submit(hand('alice', 1, [11, 5, 12], 2, 1));
+    expect(saved.state.totals.alice).toBe(60);
+    await submit({ type: 'undo', targetEventId: saved.audit.at(-1)!.event.id });
+    db.close();
+    await db.open();
+    expect((await journal.read(match.id)).state.totals.alice).toBe(0);
+    await submit(hand('alice', 1, [], 0, 0, 1));
+    db.close();
+    await db.open();
+    const replayed = await journal.read(match.id);
+    expect(
+      game.inspect(replayed.state, game.validateConfig(match.settingsSnapshot.engineConfig)).hands
+        .alice,
+    ).toEqual({ cards: 0, modifiers: 0, double: 0, bust: 1 });
+    expect(await new BackupRepository(db).export(timestamp)).toContain('scoretrackrr-backup');
+    expect(match.rulesSnapshot).toEqual(flip7Version(timestamp));
   });
 });

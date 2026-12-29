@@ -18,14 +18,33 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>xyz.scoretrackrr.kinou</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>scoretrackrr</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo for a player’s avatar.</string>
+	<string>Take a player photo, read dice or measure pétanque distances on this device.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Listen to a score command when you tap Listen.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Use the phone’s tilt to mark or pass a card during Time’s Up! when enabled.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Recognize a spoken score command on this device for your review.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a photo for a player’s avatar.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Connect to your GranBoard to record darts and control its lights during a match.</string>
+	<string>Connect to your GranBoard to test it, record darts and control its lights.</string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
@@ -39,6 +58,20 @@
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Scoreboard</string>
+					<key>UISceneClassName</key>
+					<string>UIWindowScene</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).ExternalScoreScene</string>
+				</dict>
+			</array>
+		</dict>
 	</dict>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>

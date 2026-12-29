@@ -68,6 +68,11 @@ export interface SkullState extends EngineState {
   round: number;
   entries: Record<string, SkullEntry>;
 }
+// In a duel, Graybeard can win tricks without bidding or earning points.
+export function skullRequiresAllTricks(players: number, options: SkullKingOptions) {
+  return players > 2 && !options.advancedCards && !options.expansion;
+}
+
 export function skullCards(
   round: number,
   players: number,
@@ -160,12 +165,26 @@ export function createSkullKingGame(input: unknown) {
     ...Object.fromEntries(bonusFields.map((key) => [key, 0])),
   });
   const requiresTrick = (key: SkullCapture) => key !== 'monsters' && key !== 'loot';
-  const discardedTricks = options.advancedCards || options.expansion;
   function validateConfig(input: unknown) {
     const config = parseConfig(input);
-    if (config.mode !== 'individual' || config.ownerIds.length < 3 || config.ownerIds.length > 8)
+    const players = config.ownerIds.length;
+    if (
+      config.mode !== 'individual' ||
+      players < 2 ||
+      players > 8 ||
+      (players === 2 && options.loot)
+    )
       throw new EngineError('invalid_config');
     return immutable(config);
+  }
+  function validTricks(rows: SkullEntry[], cards: number) {
+    const won = rows.reduce((sum, row) => sum + (row.won ?? 0), 0);
+    if (won > cards) return false;
+    return (
+      won === cards ||
+      !skullRequiresAllTricks(rows.length, options) ||
+      rows.some((row) => row.won === null)
+    );
   }
   function resultStatus(state: SkullState, config: EngineConfig) {
     const finished =
@@ -223,11 +242,9 @@ export function createSkullKingGame(input: unknown) {
       }
       const rows = Object.values(state.entries);
       const allBids = rows.every((row) => row.bid !== null);
-      const allResults = rows.every((row) => row.won !== null);
       if (
         (!allBids && rows.some((row) => row.won !== null)) ||
-        rows.reduce((n, row) => n + (row.won ?? 0), 0) > cards ||
-        (!discardedTricks && allResults && rows.reduce((n, row) => n + row.won!, 0) !== cards) ||
+        !validTricks(rows, cards) ||
         bonusFields.some((key, i) => rows.reduce((n, row) => n + row[key]!, 0) > caps[i]!) ||
         (rows.some((row) => row.king) && rows.some((row) => row.pirates))
       )
@@ -301,10 +318,7 @@ export function createSkullKingGame(input: unknown) {
           .map(([, entry]) => entry);
         const rows = [...others, nextRow];
         if (
-          rows.reduce((sum, row) => sum + (row.won ?? 0), 0) > cards ||
-          (!discardedTricks &&
-            rows.every((row) => row.won !== null) &&
-            rows.reduce((sum, row) => sum + row.won!, 0) !== cards) ||
+          !validTricks(rows, cards) ||
           bonusFields.some((key, i) => rows.reduce((n, row) => n + row[key]!, 0) > caps[i]!) ||
           (rows.some((row) => row.king) && rows.some((row) => row.pirates))
         )

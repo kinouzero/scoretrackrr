@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
-import standaloneCode from 'ajv/dist/standalone/index.js';
+import { validator } from '@exodus/schemasafe';
 import { format, resolveConfig } from 'prettier';
 import {
   rulesSchema,
@@ -18,17 +18,41 @@ const schemas = {
   validateEvent: eventSchema,
   validateState: stateSchema,
 };
-const ajv = new Ajv({
-  strict: true,
-  allErrors: false,
-  ownProperties: true,
-  code: { source: true, esm: true, lines: true },
-});
-for (const schema of Object.values(schemas)) ajv.addSchema(schema);
-const code = standaloneCode(
-  ajv,
-  Object.fromEntries(Object.entries(schemas).map(([key, schema]) => [key, schema.$id])),
-);
+// The mobile engine consumes a boolean, never a diagnostic tree. Keep Ajv's
+// strict schema checks and generate CSP-safe predicates for the bounded JSON.
+const ajv = new Ajv({ strict: true, ownProperties: true });
+
+function compile(name, schema) {
+  ajv.compile(schema);
+  const shape = structuredClone(schema);
+  const checks = [];
+
+  // SchemaSafe skips missing array indices. Reject holes even for direct callers
+  // outside copyBoundedJson, and specialize unique string lists to value equality.
+  function checkArrays(parent, path, requiredPath) {
+    for (const [field, rule] of Object.entries(parent.properties ?? {})) {
+      const required = requiredPath && parent.required?.includes(field);
+      const value = path + (requiredPath ? '' : '?.') + '[' + JSON.stringify(field) + ']';
+      if (rule.type === 'object') checkArrays(rule, value, required);
+      if (rule.type !== 'array') continue;
+      checks.push('!' + value + (required ? '.' : '?.') + 'includes(undefined)');
+      if (required && rule.uniqueItems && rule.items?.type === 'string') {
+        delete rule.uniqueItems;
+        checks.push('new Set(' + value + ').size === ' + value + '.length');
+      }
+    }
+  }
+  checkArrays(shape, 'data', true);
+  const source = validator(shape, { isJSON: true }).toModule({ semi: false });
+  if (!checks.length) return 'export const ' + name + ' = ' + source + ';';
+  const base = name + 'Shape';
+  return `const ${base} = ${source};
+    export function ${name}(data) { return ${base}(data) && ${checks.join(' && ')}; }`;
+}
+
+const code = Object.entries(schemas)
+  .map(([name, schema]) => compile(name, schema))
+  .join('\n');
 // Keep generated validators self-contained: no runtime compiler, eval or helpers.
 if (/\brequire\s*\(|\beval\s*\(|\bnew\s+Function\b|\bimport\s/.test(code))
   throw new Error('Generated validators require an unexpected runtime dependency');

@@ -1,4 +1,4 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { describe, expect, it } from 'vitest';
 import {
   createMolkkyGame,
@@ -8,12 +8,11 @@ import {
 import { createGame } from '../../src/lib/domain/games/engine';
 import { decodeGameTransfer, encodeGameTransfer } from '../../src/lib/domain/games/transfer';
 import type { EngineState, ScoreCommand } from '../../src/lib/domain/engine/types';
-import { LocalDatabase } from '../../src/lib/storage/database';
 import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
 import { BackupRepository } from '../../src/lib/storage/backup';
 import { MatchJournal } from '../../src/lib/storage/journal';
-import { seedJournal, timestamp } from '../fixtures/journal';
+import { seedJournal, timestamp, individualMatch, startGame } from '../fixtures/journal';
 
 const config = { mode: 'individual' as const, ownerIds: ['alice', 'bob'] };
 const game = createMolkkyGame(molkkyVersion('').definition);
@@ -164,67 +163,36 @@ describe('Mölkky classic50', () => {
     );
   });
   it('persists corrections and undo after reopen using the shared journal', async () => {
-    const db = new LocalDatabase(crypto.randomUUID());
-    try {
-      await seedJournal(db);
-      const earlier = molkkyVersion(timestamp, false);
-      await db.gameVersions.add(earlier);
-      await new CatalogRepository(db).initialize(timestamp);
-      expect(await db.gameVersions.get(earlier.id)).toEqual(earlier);
-      const match = await new DeclarativeRepository(db).create({
-        id: 'molkky-match',
-        versionId: molkkyVersion('').id,
-        mode: 'individual',
-        playerIds: ['alice', 'lucas'],
-        teams: [],
-        organizerPlayerId: 'alice',
-        cooperativeName: '',
-        createdAt: timestamp,
-      });
-      const journal = new MatchJournal(db);
-      async function submit(action: Record<string, unknown>) {
-        const view = await journal.read(match.id);
-        return journal.submit({
-          matchId: match.id,
-          eventId: crypto.randomUUID(),
-          commandId: crypto.randomUUID(),
-          expectedVersion: view.projection.lastEventSequence,
-          actorPlayerId: 'alice',
-          deviceId: 'test-device',
-          timestamp,
-          action: action as never,
-        });
-      }
-      await submit({ type: 'start' });
-      const entry = await submit({
-        type: 'record',
-        ownerId: 'alice',
-        values: { points: 12, turn: 0 },
-      });
-      const correction = await submit({
-        type: 'correct',
-        targetEventId: entry.audit.at(-1)!.event.id,
-        replacement: { type: 'record', ownerId: 'alice', values: { points: 0, turn: 0 } },
-      });
-      expect((await journal.read(match.id)).state.totals.alice).toBe(0);
-      await submit({ type: 'undo', targetEventId: correction.audit.at(-1)!.event.id });
-      expect((await journal.read(match.id)).state.eventCount).toBe(0);
-      await submit({ type: 'record', ownerId: 'alice', values: { points: 12, turn: 0 } });
-      const copy = new LocalDatabase(crypto.randomUUID());
-      try {
-        await new BackupRepository(copy).restore(await new BackupRepository(db).export(timestamp));
-        expect((await new MatchJournal(copy).read(match.id)).state.totals.alice).toBe(12);
-      } finally {
-        copy.close();
-        await copy.delete();
-      }
-      db.close();
-      await db.open();
-      expect((await new MatchJournal(db).read(match.id)).state.totals.alice).toBe(12);
-      expect(match.rulesSnapshot).toEqual(molkkyVersion(timestamp));
-    } finally {
-      db.close();
-      await db.delete();
-    }
+    const db = openDatabase();
+    await seedJournal(db);
+    const earlier = molkkyVersion(timestamp, false);
+    await db.gameVersions.add(earlier);
+    await new CatalogRepository(db).initialize(timestamp);
+    expect(await db.gameVersions.get(earlier.id)).toEqual(earlier);
+    const match = await new DeclarativeRepository(db).create(
+      individualMatch('molkky-match', molkkyVersion('').id),
+    );
+    const { journal, submit } = await startGame(db, match.id);
+    const entry = await submit({
+      type: 'record',
+      ownerId: 'alice',
+      values: { points: 12, turn: 0 },
+    });
+    const correction = await submit({
+      type: 'correct',
+      targetEventId: entry.audit.at(-1)!.event.id,
+      replacement: { type: 'record', ownerId: 'alice', values: { points: 0, turn: 0 } },
+    });
+    expect((await journal.read(match.id)).state.totals.alice).toBe(0);
+    await submit({ type: 'undo', targetEventId: correction.audit.at(-1)!.event.id });
+    expect((await journal.read(match.id)).state.eventCount).toBe(0);
+    await submit({ type: 'record', ownerId: 'alice', values: { points: 12, turn: 0 } });
+    const copy = openDatabase();
+    await new BackupRepository(copy).restore(await new BackupRepository(db).export(timestamp));
+    expect((await new MatchJournal(copy).read(match.id)).state.totals.alice).toBe(12);
+    db.close();
+    await db.open();
+    expect((await new MatchJournal(db).read(match.id)).state.totals.alice).toBe(12);
+    expect(match.rulesSnapshot).toEqual(molkkyVersion(timestamp));
   });
 });

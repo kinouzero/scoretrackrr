@@ -1,19 +1,22 @@
 node_modules/
-.svelte-kit/
 .vite/
 build/
 dist/
 coverage/
-playwright-report/
-test-results/
 .env
 .env.*
 !.env.example
 .DS_Store
 *.log
 .pnpm-store/
+__pycache__/
 
 build-ios/
 *.p8
 *.p12
 *.mobileprovision
+*.jks
+*.keystore
+*.pfx
+keystore.properties
+key.properties

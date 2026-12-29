@@ -1,6 +1,6 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { afterEach, expect, it, vi } from 'vitest';
-import { LocalDatabase, MatchJournal, seedJournal, timestamp } from '../fixtures/journal';
+import { type LocalDatabase, MatchJournal, seedJournal, timestamp } from '../fixtures/journal';
 import { LocalRepository } from '../../src/lib/storage/repository';
 import { createRematch } from '../../src/lib/storage/rematch';
 import { TeamRepository } from '../../src/lib/storage/teams';
@@ -9,18 +9,11 @@ import { PetanqueRepository } from '../../src/lib/storage/petanque';
 import { x01Version } from '../../src/lib/domain/games/darts';
 import type { GameVersionRecord, JsonObject, MatchRecord } from '../../src/lib/domain/records';
 
-const databases: LocalDatabase[] = [];
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  for (const db of databases) {
-    db.close();
-    await db.delete();
-  }
-  databases.length = 0;
 });
 async function setup() {
-  const db = new LocalDatabase(crypto.randomUUID());
-  databases.push(db);
+  const db = openDatabase();
   const match = await seedJournal(db);
   const journal = new MatchJournal(db);
   let count = 0;

@@ -1,0 +1,25 @@
+<resources>
+    <string name="club_swiss">Tournoi suisse</string>
+    <string name="club_melee">Mêlée</string>
+    <string name="club_swiss_help">3 rondes, ou 4 à partir de 9 participants. Les scores proches se rencontrent en priorité. Victoire ou exemption, 3 points. Égalité, 1 point.</string>
+    <string name="club_melee_help">Chacun fait équipe une fois avec chaque autre joueur. Les duos sont enregistrés. Chaque partenaire gagne 3 points par victoire ou 1 par égalité. En nombre impair, chacun passe une manche.</string>
+    <string name="club_bye">Exempté</string>
+    <string name="club_round">Manche</string>
+    <string name="club_tables">Tables de jeu</string>
+    <string name="club_new_table">Ouvrir une table</string>
+    <string name="club_table_name">Nom de la table</string>
+    <string name="club_table_help">Les joueurs des autres tables sont déjà placés. Libérer une table met la partie en pause et conserve les scores.</string>
+    <string name="club_release">Libérer la table</string>
+    <string name="club_free">Joueurs disponibles</string>
+    <string name="club_groups">Groupes d’amis</string>
+    <string name="club_add">Nouveau groupe</string>
+    <string name="club_group_name">Nom du groupe</string>
+    <string name="club_remove">Supprimer le groupe</string>
+    <string name="club_select">Choisir un groupe</string>
+    <string name="club_group_help">Enregistrez un ordre de jeu pour sélectionner tout le groupe en une fois. Supprimer un groupe conserve ses joueurs.</string>
+    <string name="club_pick">Choisir un jeu</string>
+    <string name="club_duplicate">Ce nom est déjà utilisé.</string>
+    <string name="club_edit">Modifier le groupe</string>
+    <string name="club_play">Ouvrir la partie</string>
+    <string name="club_clock">Temps écoulé</string>
+</resources>

@@ -1,0 +1,22 @@
+<resources>
+    <string name="party_cards">Cartes</string>
+    <string name="party_paper">Cartes physiques</string>
+    <string name="party_create">Nouveau paquet</string>
+    <string name="party_name">Nom du paquet</string>
+    <string name="party_words">Un mot ou une expression par ligne</string>
+    <string name="party_instructions">Créez jusqu’à 1 000 cartes différentes avec vos propres mots, 100 caractères par carte. Les paquets restent sur cet appareil.</string>
+    <string name="party_bad">Vérifiez le nom, la longueur et les doublons.</string>
+    <string name="party_remove">Supprimer ce paquet ? Les parties déjà lancées conservent leurs cartes.</string>
+    <string name="party_size">Tirage aléatoire · Nombre maximal de cartes %1$d</string>
+    <string name="party_tilt">Jouer par inclinaison</string>
+    <string name="party_how">Tenez le téléphone droit. Inclinez l’écran vers le bas pour valider ou vers le haut pour passer, puis redressez-le.</string>
+    <string name="party_accept">Trouvé</string>
+    <string name="party_pass">Passer</string>
+    <string name="party_undo">Annuler la dernière carte</string>
+    <string name="party_empty">Toutes les cartes sont trouvées</string>
+    <string name="party_pending">Cartes trouvées · %1$d</string>
+    <string name="party_unavailable">Inclinaison indisponible. Utilisez les boutons.</string>
+    <string name="party_limit">64 paquets enregistrés. Supprimez-en un pour en créer un autre.</string>
+    <string name="party_hide">Carte masquée</string>
+    <string name="party_save">Enregistrer le paquet</string>
+</resources>

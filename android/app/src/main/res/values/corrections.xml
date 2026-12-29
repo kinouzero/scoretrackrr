@@ -1,0 +1,7 @@
+<resources>
+    <string name="correction_title">Correct action %1$d</string>
+    <string name="correction_hint">Edit the entry to preview the new scores. Later actions will be kept.</string>
+    <string name="correction_result">Updated scores</string>
+    <string name="correction_save">Save correction</string>
+    <string name="correction_invalid">Check the values and the following actions. This correction cannot be applied.</string>
+</resources>

@@ -1,6 +1,6 @@
+import { openDatabase } from '../fixtures/database';
 import type { ScoreEventRecord } from '../../src/lib/domain/records';
-import 'fake-indexeddb/auto';
-import { afterEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { createX01Game, x01Version } from '../../src/lib/domain/games/darts';
 import { x01Checkouts } from '../../src/lib/domain/games/checkouts';
 import { x01VisitResult } from '../../src/lib/domain/games/visits';
@@ -16,29 +16,15 @@ import {
 import { BackupRepository } from '../../src/lib/storage/backup';
 import { createRematch } from '../../src/lib/storage/rematch';
 import { matchOptions } from '../../src/lib/application/match-options';
-import { LocalDatabase, MatchJournal, seedJournal, timestamp } from '../fixtures/journal';
-const databases: LocalDatabase[] = [];
-afterEach(async () => {
-  for (const db of databases.splice(0)) {
-    db.close();
-    await db.delete();
-  }
-});
+import { MatchJournal, timestamp, seedCatalog, individualMatch } from '../fixtures/journal';
+
 async function setup() {
-  const db = new LocalDatabase(crypto.randomUUID());
-  databases.push(db);
-  await seedJournal(db);
-  await new CatalogRepository(db).initialize(timestamp);
-  const input: CreateDeclarativeInput = {
-    id: 'configured-x01',
-    versionId: x01Version(301, true, '').id,
-    mode: 'individual',
-    playerIds: ['alice', 'lucas'],
-    teams: [],
-    organizerPlayerId: 'alice',
-    cooperativeName: '',
-    createdAt: timestamp,
-  };
+  const db = openDatabase();
+  await seedCatalog(db);
+  const input: CreateDeclarativeInput = individualMatch(
+    'configured-x01',
+    x01Version(301, true, '').id,
+  );
   return { db, input, repository: new DeclarativeRepository(db) };
 }
 it('accepts every whole starting score in the requested inclusive range', () => {
@@ -100,8 +86,7 @@ it.each([101, 350, 601, 701])(
     const repeated = await repository.create({ ...input, id: `repeated-${x01Start}`, x01Start });
     expect(repeated.gameVersionId).toBe(match.gameVersionId);
     expect(await db.gameVersions.count()).toBe(count);
-    const target = new LocalDatabase(crypto.randomUUID());
-    databases.push(target);
+    const target = openDatabase();
     await new BackupRepository(target).restore(await new BackupRepository(db).export(timestamp));
     expect((await target.matches.get(match.id))?.rulesSnapshot).toEqual(match.rulesSnapshot);
     expect((await new MatchJournal(target).read(match.id)).projection.totals).toEqual({
@@ -283,8 +268,7 @@ it('keeps X01 playable across 999–1001 events, including undo, resume, restore
     701,
   );
   const updated = await send(1003, hit);
-  const target = new LocalDatabase(crypto.randomUUID());
-  databases.push(target);
+  const target = openDatabase();
   await new BackupRepository(target).restore(await new BackupRepository(db).export(timestamp));
   expect(await new MatchJournal(target).read(match.id)).toEqual(updated);
   expect((await send(1004, { type: 'cancel' })).projection.status).toBe('cancelled');

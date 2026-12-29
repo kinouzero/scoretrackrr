@@ -1,17 +1,17 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { describe, expect, it } from 'vitest';
 import {
   createSkullKingGame,
+  configuredSkullKingVersion,
+  defaultSkullKingOptions,
   skullKingVersion,
   skullCards,
   skullScore,
 } from '../../src/lib/domain/games/skull-king';
 import type { EngineState, ScoreCommand } from '../../src/lib/domain/engine/types';
-import { LocalDatabase } from '../../src/lib/storage/database';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
-import { MatchJournal } from '../../src/lib/storage/journal';
-import { seedJournal, timestamp } from '../fixtures/journal';
+import { timestamp, seedCatalog, individualMatch, startGame } from '../fixtures/journal';
+
 const config = { mode: 'individual' as const, ownerIds: ['alice', 'bob', 'cara'] };
 const game = createSkullKingGame(skullKingVersion('').definition);
 const bid = (ownerId: string, round: number, value: number): ScoreCommand => ({
@@ -51,7 +51,14 @@ describe('Skull King classic 2021', () => {
     expect(skullCards(10, 8)).toBe(8);
     expect(skullCards(11, 8)).toBe(8);
     expect(skullCards(11, 7)).toBe(10);
-    expect(() => game.validateConfig({ mode: 'individual', ownerIds: ['alice', 'bob'] })).toThrow(
+    const duel = { mode: 'individual', ownerIds: ['alice', 'bob'] };
+    expect(game.validateConfig(duel)).toEqual(duel);
+    expect(() => game.validateConfig({ ...duel, ownerIds: ['alice'] })).toThrow('invalid_config');
+    expect(() =>
+      game.validateConfig({ ...duel, ownerIds: Array.from({ length: 9 }, (_, i) => 'p' + i) }),
+    ).toThrow('invalid_config');
+    const loot = configuredSkullKingVersion({ ...defaultSkullKingOptions, loot: true }, '');
+    expect(() => createSkullKingGame(loot.definition).validateConfig(duel)).toThrow(
       'invalid_config',
     );
     expect(() => game.validateConfig({ ...config, mode: 'teams' })).toThrow('invalid_config');
@@ -132,48 +139,19 @@ describe('Skull King classic 2021', () => {
     expect(state).toEqual(game.initialState(config));
   });
   it('pins the edition and replays an undone result after reopening IndexedDB', async () => {
-    const db = new LocalDatabase(crypto.randomUUID());
-    try {
-      await seedJournal(db);
-      await new CatalogRepository(db).initialize(timestamp);
-      const match = await new DeclarativeRepository(db).create({
-        id: 'skull-match',
-        versionId: skullKingVersion('').id,
-        mode: 'individual',
-        playerIds: ['alice', 'lucas', 'emma'],
-        teams: [],
-        organizerPlayerId: 'alice',
-        cooperativeName: '',
-        createdAt: timestamp,
-      });
-      const journal = new MatchJournal(db);
-      async function submit(
-        action: ScoreCommand | { type: 'start' } | { type: 'undo'; targetEventId: string },
-      ) {
-        const before = await journal.read(match.id);
-        return journal.submit({
-          matchId: match.id,
-          eventId: crypto.randomUUID(),
-          commandId: crypto.randomUUID(),
-          expectedVersion: before.projection.lastEventSequence,
-          actorPlayerId: 'alice',
-          deviceId: 'test-device',
-          timestamp,
-          action,
-        });
-      }
-      await submit({ type: 'start' });
-      for (const id of ['alice', 'lucas', 'emma']) await submit(bid(id, 1, id === 'alice' ? 1 : 0));
-      const saved = await submit(result('alice', 1, 1, { c14: 1 }));
-      expect(saved.state.totals.alice).toBe(30);
-      await submit({ type: 'undo', targetEventId: saved.audit.at(-1)!.event.id });
-      db.close();
-      await db.open();
-      expect((await journal.read(match.id)).state.totals.alice).toBe(0);
-      expect(match.rulesSnapshot).toEqual(skullKingVersion(timestamp));
-    } finally {
-      db.close();
-      await db.delete();
-    }
+    const db = openDatabase();
+    await seedCatalog(db);
+    const match = await new DeclarativeRepository(db).create(
+      individualMatch('skull-match', skullKingVersion('').id, ['alice', 'lucas', 'emma']),
+    );
+    const { journal, submit } = await startGame(db, match.id);
+    for (const id of ['alice', 'lucas', 'emma']) await submit(bid(id, 1, id === 'alice' ? 1 : 0));
+    const saved = await submit(result('alice', 1, 1, { c14: 1 }));
+    expect(saved.state.totals.alice).toBe(30);
+    await submit({ type: 'undo', targetEventId: saved.audit.at(-1)!.event.id });
+    db.close();
+    await db.open();
+    expect((await journal.read(match.id)).state.totals.alice).toBe(0);
+    expect(match.rulesSnapshot).toEqual(skullKingVersion(timestamp));
   });
 });

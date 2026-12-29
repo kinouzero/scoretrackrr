@@ -1,0 +1,27 @@
+<resources>
+    <string name="cam_measure">Mesurer les distances</string>
+    <string name="cam_dice">Lire les dés</string>
+    <string name="cam_close">Fermer</string>
+    <string name="cam_preview">Aperçu de la caméra</string>
+    <string name="cam_review">Vérifiez chaque dé. Touchez sa valeur pour la corriger.</string>
+    <string name="cam_tip">Espacez les dés sur un fond contrasté bien éclairé. Visez à la verticale.</string>
+    <string name="cam_place">Posez une feuille A4 blanche à plat près des boules. Visez par-dessus en gardant la feuille entière dans le cadre.</string>
+    <string name="cam_corners">Touchez les quatre coins dans l’ordre en commençant par un côté court (21 cm).</string>
+    <string name="cam_jack">Touchez le point de contact entre le cochonnet et le sol.</string>
+    <string name="cam_a">Touchez le point de contact de la boule A avec le sol.</string>
+    <string name="cam_b">Touchez le point de contact de la boule B avec le sol pour comparer.</string>
+    <string name="cam_tape">Distances indicatives entre les centres. En cas de doute, vérifiez avec un mètre.</string>
+    <string name="cam_privacy">Les images restent en mémoire sur cet appareil et ne sont jamais enregistrées.</string>
+    <string name="cam_denied">Autorisez la caméra dans les réglages ou saisissez le score manuellement.</string>
+    <string name="cam_unavailable">Caméra indisponible. Fermez cet outil pour saisir le score manuellement.</string>
+    <string name="cam_error">Repère invalide. Recommencez avec la feuille entière dans le cadre.</string>
+    <string name="cam_missing">Feuille non détectée. Figez l’image pour marquer les coins.</string>
+    <string name="cam_detected">Dés détectés</string>
+    <string name="cam_apply">Utiliser ces dés</string>
+    <string name="cam_manual">Marquer les coins de la feuille</string>
+    <string name="cam_clear">Effacer les repères</string>
+    <string name="cam_resume">Reprendre le suivi</string>
+    <string name="cam_again">Relire les dés</string>
+    <string name="cam_freeze">Figer l’image</string>
+    <string name="cam_check">Vérifier les dés</string>
+</resources>

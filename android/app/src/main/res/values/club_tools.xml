@@ -1,0 +1,25 @@
+<resources>
+    <string name="club_swiss">Swiss tournament</string>
+    <string name="club_melee">Rotating pairs</string>
+    <string name="club_swiss_help">Play 3 rounds, or 4 from 9 entrants. Similar scores meet first. A win or a bye earns 3 points, a draw earns 1.</string>
+    <string name="club_melee_help">Everyone partners once. Pairs are saved as teams. Each partner earns 3 points for a win or 1 for a draw. With an odd number, everyone sits out once.</string>
+    <string name="club_bye">Sitting out</string>
+    <string name="club_round">Round</string>
+    <string name="club_tables">Game tables</string>
+    <string name="club_new_table">Open a table</string>
+    <string name="club_table_name">Table name</string>
+    <string name="club_table_help">Players at another table are already seated. Freeing a table pauses its match and keeps the scores.</string>
+    <string name="club_release">Free up table</string>
+    <string name="club_free">Available players</string>
+    <string name="club_groups">Friend groups</string>
+    <string name="club_add">New group</string>
+    <string name="club_group_name">Group name</string>
+    <string name="club_remove">Delete group</string>
+    <string name="club_select">Choose a group</string>
+    <string name="club_group_help">Save a playing order to pick everyone at once. Deleting a group keeps its players.</string>
+    <string name="club_pick">Choose a game</string>
+    <string name="club_duplicate">This name is taken.</string>
+    <string name="club_edit">Edit group</string>
+    <string name="club_play">Open match</string>
+    <string name="club_clock">Time is up</string>
+</resources>

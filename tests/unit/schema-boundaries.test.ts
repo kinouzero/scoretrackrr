@@ -1,11 +1,30 @@
+import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
 import {
-  validateRules,
-  validateConfig,
-  validateState,
-  validateCommand,
-  validateEvent,
-} from '../../src/lib/domain/engine/validators.generated.js';
+  rulesSchema,
+  configSchema,
+  stateSchema,
+  commandSchema,
+  eventSchema,
+} from '../../src/lib/domain/engine/schemas';
+import * as generated from '../../src/lib/domain/engine/validators.generated.js';
+
+// Check every boundary against both the trusted schema and the standalone code
+// used on the devices. The expectations below are independent of both compilers.
+const ajv = new Ajv({ strict: true, ownProperties: true });
+function contract(schema: object, validate: (input: unknown) => boolean) {
+  const reference = ajv.compile(schema);
+  return (input: unknown) => {
+    const accepted = validate(input);
+    expect(accepted).toBe(reference(input));
+    return accepted;
+  };
+}
+const validateRules = contract(rulesSchema, generated.validateRules);
+const validateConfig = contract(configSchema, generated.validateConfig);
+const validateState = contract(stateSchema, generated.validateState);
+const validateCommand = contract(commandSchema, generated.validateCommand);
+const validateEvent = contract(eventSchema, generated.validateEvent);
 
 const missing = Symbol('missing');
 type Boundary = { label: string; path: string[]; value: unknown };
@@ -75,6 +94,17 @@ describe('compiled JSON boundary contracts', () => {
     ).toBe(true);
   });
 
+  it('requires own properties and rejects non-finite numeric inputs at the schema boundary', () => {
+    const inherited = Object.assign(Object.create({ ownerIds: config.ownerIds }), {
+      mode: config.mode,
+    });
+    expect(validateConfig(inherited)).toBe(false);
+    for (const points of [Number.NaN, Infinity, -Infinity]) {
+      expect(validateCommand({ ...command, values: { points } })).toBe(false);
+      expect(validateState({ ...state, totals: { alice: points } })).toBe(false);
+    }
+  });
+
   it.each([
     ...required([
       'schemaVersion',
@@ -95,10 +125,12 @@ describe('compiled JSON boundary contracts', () => {
       null,
       [],
       ['unknown'],
+      [false],
+      Array(1),
       ['individual', 'individual'],
       Array(5).fill('teams'),
     ]),
-    ...range('fields', [null, [], Array(25).fill(field), [null]]),
+    ...range('fields', [null, [], Array(25).fill(field), [null], Array(1)]),
     ...required(['fields.0.id', 'fields.0.minimum', 'fields.0.maximum', 'fields.0.integer']),
     boundary('fields.0.extra', 1),
     ...range('fields.0.id', [3, '', 'A', 'a'.repeat(33)]),
@@ -119,6 +151,7 @@ describe('compiled JSON boundary contracts', () => {
     ...range('turns.categories', [
       null,
       [],
+      Array(1),
       Array(51).fill('points'),
       ['bad\nlabel'],
       ['x'.repeat(61)],
@@ -126,6 +159,10 @@ describe('compiled JSON boundary contracts', () => {
     ]),
     ...range('score', [
       null,
+      {},
+      { op: 'constant', value: -1_000_000_001 },
+      { op: 'unsupported', field: 'points' },
+      { ...rules.score, op: 'unless' },
       { op: 'execute', value: 1 },
       { op: 'constant' },
       { op: 'constant', value: '1' },
@@ -137,7 +174,11 @@ describe('compiled JSON boundary contracts', () => {
       { op: 'add', left: constant },
       { op: 'add', left: constant, right: constant, extra: 1 },
     ]),
-    ...required(['score.condition', 'score.then', 'score.else']),
+    ...required(['score.condition', 'score.then', 'score.else', 'score.condition.left']),
+    boundary('score.condition.left', null),
+    boundary('score.then.left', null),
+    boundary('score.then.right', null),
+    boundary('score.else', null),
     boundary('score.extra', 1),
     ...range('score.condition', [
       null,
@@ -159,6 +200,7 @@ describe('compiled JSON boundary contracts', () => {
     ...range('ownerIds', [
       null,
       [],
+      Array(1),
       Array.from({ length: 65 }, (_, i) => `p${i}`),
       ['alice', 'alice'],
       [''],
@@ -185,6 +227,7 @@ describe('compiled JSON boundary contracts', () => {
     boundary('status', 'unknown'),
     ...range('winnerIds', [
       null,
+      Array(1),
       ['alice', 'alice'],
       Array.from({ length: 65 }, (_, i) => `p${i}`),
       ['bad/id'],
@@ -228,6 +271,34 @@ describe('compiled JSON boundary contracts', () => {
       expect(validate(changed(payload, item))).toBe(false);
     });
   }
+
+  it('rejects extra fields on a finish command', () => {
+    expect(validateCommand({ type: 'finish', ownerId: 'alice' })).toBe(false);
+  });
+
+  it.each([
+    boundary('extra', true),
+    ...range('gameId', [1, 'invalid/id']),
+    ...range('rulesetVersion', [null, 'invalid version']),
+  ])('rejects malformed finish events: $label', (item) => {
+    const finish = {
+      type: 'game_finished',
+      gameId: event.gameId,
+      rulesetVersion: event.rulesetVersion,
+    };
+    expect(validateEvent(changed(finish, item))).toBe(false);
+  });
+
+  it('accepts distinct IDs up to the owner limit and rejects a duplicate at the end', () => {
+    const ownerIds = Array.from({ length: 64 }, (_, index) => 'player-' + index);
+    const totals = Object.fromEntries(ownerIds.map((id) => [id, 0]));
+    const finished = { totals, eventCount: 10_000, status: 'finished', winnerIds: ownerIds };
+    expect(validateConfig({ ...config, ownerIds })).toBe(true);
+    expect(validateState(finished)).toBe(true);
+    ownerIds[63] = ownerIds[0]!;
+    expect(validateConfig({ ...config, ownerIds })).toBe(false);
+    expect(validateState(finished)).toBe(false);
+  });
 
   it.each([null, [], 1, 'record', false])('rejects nonobject boundary values: %j', (value) => {
     for (const validate of [

@@ -28,7 +28,6 @@ function match(version: GameVersionRecord, overrides: Partial<MatchRecord> = {})
       id,
       displayName: id,
       color: '#2563eb',
-      isGuest: false,
     })),
     teamsSnapshot: [],
     createdAt: '2026-11-16T12:00:00.000Z',
@@ -51,7 +50,6 @@ describe('saved match option presentation', () => {
         id,
         displayName: id,
         color: '#2563eb',
-        isGuest: false,
       })),
       teamsSnapshot: [
         { id: 'blue', name: 'Blue', color: '#2563eb', playerIds: ['alice', 'bob'] },
@@ -119,7 +117,7 @@ describe('saved match option presentation', () => {
     const saved = match(petanqueVersion(13, '', 'individual'), {
       settingsSnapshot: { target: 13, boulesPerPlayer: 3 },
     });
-    const player = { id: 'cara', displayName: 'Cara', color: '#2563eb', isGuest: false };
+    const player = { id: 'cara', displayName: 'Cara', color: '#2563eb' };
     expect(labels({ ...saved, playersSnapshot: [...saved.playersSnapshot, player] })).toContain(
       'Jeu libre',
     );

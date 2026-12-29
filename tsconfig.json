@@ -1,14 +1,17 @@
 {
-  "extends": "$app/tsconfig",
   "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node", "vite/client"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
+    "allowImportingTsExtensions": true,
     "allowJs": true,
     "checkJs": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "skipLibCheck": true
   },
-  "include": ["src", "tests", "*.ts", "*.js"],
-  "exclude": ["src/service-worker"]
+  "include": ["src", "tests", "*.ts", "*.js"]
 }

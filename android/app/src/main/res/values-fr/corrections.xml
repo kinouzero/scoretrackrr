@@ -1,0 +1,7 @@
+<resources>
+    <string name="correction_title">Corriger l’action n°%1$d</string>
+    <string name="correction_hint">Modifiez la saisie pour voir les nouveaux scores. Les actions suivantes seront conservées.</string>
+    <string name="correction_result">Scores après correction</string>
+    <string name="correction_save">Enregistrer la correction</string>
+    <string name="correction_invalid">Vérifiez les valeurs et les actions suivantes. Cette correction ne peut pas être appliquée.</string>
+</resources>

@@ -10,7 +10,6 @@ export interface PlayerRecord {
   readonly id: string;
   readonly displayName: string;
   readonly color: string;
-  readonly isGuest: boolean;
   readonly avatar?: PlayerAvatar;
   readonly revision?: number;
   readonly email?: string;
@@ -77,7 +76,7 @@ export type MatchStatus = 'draft' | 'in_progress' | 'paused' | 'finished' | 'can
 export type MatchMode = 'individual' | 'teams' | 'cooperative' | 'mixed';
 export type PlayerSnapshot = Pick<
   PlayerRecord,
-  'id' | 'displayName' | 'color' | 'isGuest' | 'avatar' | 'avatarImage'
+  'id' | 'displayName' | 'color' | 'avatar' | 'avatarImage'
 >;
 export interface TeamSnapshot {
   readonly id: string;

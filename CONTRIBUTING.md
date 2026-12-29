@@ -1,95 +1,124 @@
-# Contributing
+# Contributing to Scoretrackrr
 
-Read the [architecture](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Architecture), [game contracts](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Scoring-Engine) and [data compatibility](https://github.com/kinouzero/scoretrackrr/wiki/Backups) before changing behavior. Keep public documentation current when a user flow, configuration or contract changes.
+The iPhone and iPad interface uses SwiftUI. Android uses Kotlin and Jetpack Compose. Both run the same TypeScript scoring rules offline. Start with the [architecture](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Architecture) and [scoring guide](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Scoring-Engine).
 
-## Toolchain
+## Set up the project
 
-Use Node 26.13.0 from `.node-version` and pnpm 12.21.0 from `package.json`. Install pnpm separately if it is not available, then run:
+Use Node 26.13.0 from `.node-version` and pnpm 12.21.0 from `package.json`. Initialize the wiki submodule in a fresh checkout.
 
 ```sh
 git submodule update --init --recursive
 pnpm install --frozen-lockfile
-pnpm dev
+pnpm build
 ```
 
-For real offline behavior, use `pnpm build && pnpm preview`. The dev server does not provide production caching. The explicit development-only `/__dev/demo` route creates repeatable synthetic examples in that browser/origin; normal navigation never seeds data. Never use someone’s real browser storage for automated tests.
+The build produces `dist/native/scoretrackrr.js`. Run it again after changing the shared scoring or translation files. Both native projects need this generated resource. No server is required.
 
 ## Mobile builds
 
-Capacitor packages the static SvelteKit build from `dist/mobile` for phones and tablets. Run `pnpm mobile:sync` after changing the web app or plugins to update both projects. The app uses local IndexedDB, native file sharing and Bluetooth LE. Web installation prompts, service worker registration and PWA updates are disabled. Keep the application ID and local origin stable across upgrades.
+### iPhone and iPad
 
-- **iOS and iPadOS 16+** — Use full Xcode on macOS. Run `pnpm mobile:ios` for an unsigned device archive check. Set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` if only Command Line Tools are selected. Run `pnpm exec cap open ios` after syncing for simulator development.
-- **Android** — Set `JAVA_HOME` to JDK 21 and `ANDROID_HOME` to an Android SDK with platform 37 and build tools 37. Run `pnpm mobile:android` for a test APK at `android/app/build/outputs/apk/debug/app-debug.apk`.
-- **App Store Connect** — The release pipeline checks an unsigned archive, publishes the GitHub release and containers, then signs and uploads the iOS build and submits it to App Review. Update both languages in `ios/AppStore/whats-new.json` for each new version. See the [iOS distribution checklist](ios/AppStore/README.md).
+Use macOS and Xcode 27 with the iOS SDK. The iPhone and iPad deployment target is iOS 16 or later. If necessary, set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. Run `pnpm mobile:ios` to test JavaScriptCore and storage, then verify an unsigned Release archive. For simulator development, open `ios/App/App.xcodeproj`, select the App scheme, choose a simulator and run.
 
-### Mobile storage
+### Android
 
-The native startup hook opens the existing database before rendering routes. Primary writes use IndexedDB transactions with strict durability where supported. The app batches a secondary copy in its private Library directory and attempts a flush on backgrounding. The copy reuses the validated JSON backup format, adds local device identity, language and saved preferences, and rebuilds projections when restored. Unsaved drafts remain in WebView storage. A failed copy leaves the primary database usable and displays a warning. The same 20 MiB JSON export limit applies to the automatic copy. A damaged recovery file blocks initialization on an empty database to avoid overwriting the only copy.
+Use JDK 21, Android SDK platform 37 and build tools 37.0.0. Set `JAVA_HOME` and `ANDROID_HOME` accordingly. Run `pnpm mobile:android` for the JVM tests, lint and the debug APK. Install `android/app/build/outputs/apk/debug/app-debug.apk` on an Android 8.0 or newer test device. Open `android/` in Android Studio for development.
 
-For a release, check a clean install and an in-place update with saved profiles, teams and matches. Verify an offline relaunch, JSON import and export, Bluetooth scoring and reconnection. Test recovery from missing WebView storage only on a disposable simulator with synthetic data.
+For optional sync on Android, follow the [Google Drive setup guide](android/GOOGLE-DRIVE.md). Google sign-in grants access to the app’s private data in Drive. Local scoring works offline.
+
+### Upgrade and sync checks
+
+Use the same application ID and signing identity for upgrade tests. The 0.3.0 app uses `xyz.scoretrackrr.kinou` and has no access to the private files of the 0.2.0 beta. Use fixtures to exercise recovery from older files. Use a disposable simulator or emulator with synthetic profiles for failed writes, damaged files and migration tests.
+
+Run the [device sync checks](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Testing#device-checks-before-release) separately for iCloud Drive and Google Drive. Use a test account and synthetic data. Confirm the first transfer on each device, check that automatic sync waits for the match to end or pause, and verify that conflicting edits require a choice.
 
 ## Quality checks
 
 ```sh
 pnpm check
 pnpm lint
-pnpm test
-python3 -B -m unittest discover -s tests -p granboard_relay_test.py
-pnpm build
-pnpm exec playwright install chromium webkit
-pnpm test:e2e --workers=2
-pnpm audit
+pnpm coverage
+python3 -B -m unittest discover -s tests -p '*_test.py'
+pnpm mobile:ios
+pnpm mobile:android
 ```
 
-`check` verifies documentation links, ICU parity, generated-validator parity, Svelte/TypeScript and service-worker types. `lint` runs ESLint and Prettier. Tests exercise pure scoring, fake IndexedDB transactions/migrations and the production static build in Chromium/WebKit. Python 3 serves browser fixtures and runs the optional Linux GranBoard relay. Do not rebuild while browser tests are running.
+`check` validates translations, local documentation links, generated validators and TypeScript. `lint` checks ESLint and Prettier. `pnpm test` runs Vitest without coverage. See [testing](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Testing) and [coverage](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Coverage) for scope.
 
-GitHub Actions keeps browser traces for failed attempts and retries in the `browser-failure-diagnostics` artifact for seven days, including when a retry makes the job pass.
+- Change trusted schemas in `src/lib/domain/engine/schemas.ts`, then run `pnpm generate:engine`. Treat stored data as untrusted input.
+- Update the shared game forms under `src/native/` and both platform interfaces when an interaction changes. Preserve historical definitions, saved match order and the [storage format](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Storage).
+- Keep UI strings in the [translation resources](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Translations). Verify English and French with light and dark appearance, large text and screen readers.
+- For launcher artwork only, install Chromium with `pnpm exec playwright install chromium`, edit `static/icons/icon.svg` and run `pnpm generate:icons`.
 
-After changing trusted engine schemas, run `pnpm generate:engine`. Do not hand-edit generated validators or accept external runtime schemas/code. Keep focused tests for invalid input, state transitions, stale/concurrent commands, replay, compatibility and quota rollback. Do not add cosmetic tests that only lock exact markup/styles.
+## Android distribution
 
-## Design and localization
+Use Python 3.11 or later and the Android tools above. Put `$JAVA_HOME/bin` on `PATH`. Build and verify the APK and app bundle without production credentials.
 
-- Keep game rules/reducers pure; ESLint rejects storage/framework/browser imports in the domain.
-- Let repositories own IndexedDB writes and atomic transactions. Never write totals directly from UI controls.
-- Preserve existing immutable definitions, old snapshots and backup readers when adding new rules.
-- Reuse shared spacing/tokens, button/select patterns and the typed rounded-outline icon family.
-- Keep controls keyboard-accessible with visible names/focus and44px touch targets.
-- Add user-visible text to both ICU catalogs; see [translations](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Translations).
-- Keep PWA detection separate from explicit activation; preserve running-game, transfer and other-window interlocks.
+```sh
+export ANDROID_BUILD_NUMBER=1
+pnpm mobile:android:release
+```
+
+Set `ANDROID_BUILD_NUMBER` to a positive integer higher than your previous release, up to [Google Play’s limit of 2,100,000,000](https://developer.android.com/studio/publish/versioning). The APK and app bundle use this value as their `versionCode`.
+
+This command runs release lint, checks both manifests and APK alignment, verifies the mobile scoring engine and both offline languages, then exercises signing with a temporary key. It discards the test signatures and records the verified package hashes in `dist/android/verified.json`.
+
+### Sign a local release
+
+Back up the approved [Android signing key](https://developer.android.com/studio/publish/app-signing) in a secure location. Keep the keystore outside this checkout. Load credentials from your secret manager only for the signing step.
+
+| Environment variable | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_PATH` | Absolute path to the release keystore |
+| `ANDROID_STORE_PASSWORD` and `ANDROID_KEY_ALIAS` | Keystore password and signing entry |
+| `ANDROID_KEY_PASSWORD` | Entry password if different from the keystore password |
+| `ANDROID_SIGNING_CERT_SHA256` | Expected SHA-256 fingerprint of the public certificate, with or without colons |
+
+Keep the same `ANDROID_BUILD_NUMBER` and run `pnpm mobile:android:sign`. It refuses an unexpected certificate or a package that changed after verification. The output directory `dist/android/<version>-<number>/` contains one signed APK, one signed Android App Bundle and `SHA256SUMS`. The command never replaces an existing output directory.
+
+Run `shasum -a 256 -c SHA256SUMS` inside the output directory. Verify the [APK certificate](https://developer.android.com/tools/apksigner) and install the APK on a test phone or tablet. Register the [Google Drive client](android/GOOGLE-DRIVE.md) for each installed certificate, including the Play app signing certificate if it differs from the upload certificate.
+
+### Enable GitHub delivery
+
+1. Restrict the `android-release` environment to protected release tags. Add `ANDROID_KEYSTORE_BASE64` as a single-line Base64 secret in place of `ANDROID_KEYSTORE_PATH`. Store the passwords and alias as environment secrets.
+2. Check that the workflow run number is higher than previously distributed build numbers. Set `ANDROID_SIGNING_CERT_SHA256` as a **repository variable** to enable the signing job. Leave it unset for verification only.
+3. On an approved version tag, check the APK and `APK-SHA256SUMS` on the release. The signed bundle is available as a workflow artifact for 30 days. GitHub delivery works with Google Play disabled.
+
+### Google Play internal testing
+
+The optional Google Play job updates a private test by invitation. Public Android distribution is a separate decision. Leave `GOOGLE_PLAY_INTERNAL_ENABLED` unset until the first internal release is available.
+
+#### Set up the first test in Play Console
+
+1. Complete [developer registration](https://support.google.com/googleplay/android-developer/answer/6112435?hl=en) and create Scoretrackrr in [Play Console](https://play.google.com/console/). Use the Android package `xyz.scoretrackrr.kinou`.
+2. Choose the [Play app signing key](https://developer.android.com/studio/publish/app-signing) before distributing builds. To support updates between the GitHub APK and Play, the installed signatures must match. Google may sign installed apps with a different key from the bundle upload key. Register each installed certificate separately for [Drive sync](android/GOOGLE-DRIVE.md).
+3. In **Testing → Internal testing**, create the [first release](https://support.google.com/googleplay/android-developer/answer/9859348?hl=en). Upload the signed `-mobile.aab` from the GitHub Actions artifact or an approved local release. Its version code must be lower than the next CI run number. Complete the rollout and wait for the build to become available.
+4. Under **Testers**, add the invited Google accounts and share the [opt-in link](https://support.google.com/googleplay/android-developer/answer/9845334?hl=en) from that tab. Install on a test device before enabling updates.
+
+#### Allow GitHub Actions to send updates
+
+1. Enable the [Google Play Android Developer API](https://developers.google.com/android-publisher/getting_started), IAM Service Account Credentials API and Security Token Service API in Google Cloud. Create a dedicated service account. In Play Console, grant it app-level read access and [Release apps to testing tracks](https://support.google.com/googleplay/android-developer/answer/9844686?hl=en) for Scoretrackrr only. Leave production and tester management permissions disabled.
+2. Configure [Workload Identity Federation for GitHub](https://cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines) with issuer `https://token.actions.githubusercontent.com`. Map `google.subject=assertion.sub` and `attribute.repository_id=assertion.repository_id`. Use a dedicated pool and provider. Restrict its attribute condition to this repository, workflow, tag pushes and environment. Replace both numeric ID placeholders with the values from `gh api repos/kinouzero/scoretrackrr --jq '[.id, .owner.id]'`.
+
+   ```text
+   assertion.repository_id == 'REPOSITORY_ID' &&
+   assertion.repository_owner_id == 'OWNER_ID' &&
+   assertion.event_name == 'push' &&
+   assertion.ref.startsWith('refs/tags/v') &&
+   assertion.workflow_ref == 'kinouzero/scoretrackrr/.github/workflows/ci.yml@' + assertion.ref &&
+   assertion.environment == 'google-play-internal'
+   ```
+
+3. Grant `roles/iam.workloadIdentityUser` on this service account to the pool's `attribute.repository_id/REPOSITORY_ID` principal set. The [Google auth action](https://github.com/google-github-actions/auth) requests a short-lived access token. Keep service account keys out of GitHub.
+4. In GitHub, create or open the `google-play-internal` environment and allow only protected version tags. Set its **environment variables** `GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER` to `projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID` and `GOOGLE_PLAY_SERVICE_ACCOUNT` to the service account email.
+5. Check the active test build and pending changes in Play Console. Set the **repository variable** `GOOGLE_PLAY_INTERNAL_ENABLED` to `true` last. The next eligible release tag triggers delivery. Remove this variable to pause future updates without affecting APK or Apple delivery.
+
+See the [release checklist](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Releases#send-an-update-to-internal-testers) for verification and retries.
 
 ## Documentation screenshots
 
-Edit the scoreboard and trophy badge in `static/icons/icon.svg`, then run `pnpm generate:icons` with Playwright Chromium. The generator uses the named SVG elements to produce the opaque Apple and inset Android artwork, the monochrome Safari mask, the PNG exports and the multi-size ICO. Keep the element IDs and the 128 × 128 viewBox intact. The smallest favicons use simplified score rows. Review the 16px favicon and the masked launcher icon before committing the generated files.
+Use synthetic data and native screenshot tools on the simulator and emulator. Update the wiki image inventory and run `pnpm check:docs`. Follow [wiki maintenance](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Wiki-Maintenance) to keep one wiki commit per release.
 
-```sh
-pnpm build
-pnpm docs:screenshots
-```
+## Releases
 
-You need Playwright Chromium, Python 3 and free ports 4178 and 4179. Run the capture separately from browser tests, which also use port 4178.
-
-The script walks through a first Pétanque match in an empty browser, then uses a synthetic backup for the other examples. It captures the production build locally, including a new Yams grid and an update staged with two compiled service workers. It leaves personal browser data and the deployed site untouched.
-
-Review the screenshots listed in `docs/images/manifest.json`, including the favorites filter, paused match, player statistics and Settings. These files stay outside the PWA. Follow [wiki maintenance](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Wiki-Maintenance) to publish them with the guide.
-
-## Delivery scope
-
-The current app uses one device for everyone. Deferred peer transport/UI/diagnostics and old agent prompts are archived separately; historical peer data validators remain for backup integrity. Do not revive retired authoring/import/CSV/archive controls as a refactor side effect.
-
-No hosted-CI, deployment or physical-phone result should be claimed from local browser emulation. Preserve unrelated changes and real data; do not publish, force-push or perform destructive cleanup without authorization.
-
-Release maintainers should follow [version-tag publication](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Releases). The release workflow reuses quality checks and rejects tags outside remote `master` or inconsistent with the package version. Validate workflow edits with `actionlint .github/workflows/ci.yml`; the unit suite covers the Git eligibility gate without creating real releases.
-
-## Benchmarks and gameplay fixtures
-
-Run `pnpm bench` for optional preview/storage benchmarks and `pnpm bench:storage` for native Chromium IndexedDB measurements. See [performance](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Performance) for the reference workloads, limitations and test-fixture policy. Benchmarks stay outside the correctness suite and have no timing thresholds in CI. Preserve unit-file isolation and dedicated UI journeys when streamlining repeated gameplay prerequisites.
-
-Original contributions use the repository's [MIT License](https://github.com/kinouzero/scoretrackrr/blob/master/LICENSE). Third-party dependencies, game names and external rulebooks retain their own rights.
-
-## Documentation source
-
-`docs/` is a Git submodule pointing to the public GitHub wiki. It has its own history and remote. Follow [wiki maintenance](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Wiki-Maintenance) when changing it, and initialize submodules before running documentation checks. The application user manual lives in the wiki; developer and release references are grouped in the separate Developer section of the same wiki.
-
-## Source coverage
-
-Run `pnpm coverage` after installing Playwright Chromium and WebKit. It runs unit coverage, a coverage build, both browser suites and a combined source report with enforced minimums. See [coverage maintenance](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Coverage) for report paths and scope.
+A stable version tag on the approved `master` history starts publication after verification. Review the [release procedure](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Releases) and [Apple checklist](ios/AppStore/README.md) before pushing a tag. Use the existing application identifiers, update the version and release notes, and test an in-place upgrade with saved data. Never commit signing material.

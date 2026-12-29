@@ -33,7 +33,7 @@ describe.each(['en', 'fr'])('actionable UI errors (%s)', (language) => {
     [new PlayerValidationError('email'), text.players.invalidEmail],
     [new PlayerValidationError('color'), text.players.invalidAppearance],
     [new PlayerValidationError('avatar'), text.players.invalidAppearance],
-    [new PlayerValidationError('isGuest'), text.players.invalidAppearance],
+
     [new StorageError('quota_exceeded'), text.settings.quota],
     [new StorageError('conflict'), text.players.conflict],
     [new StorageError('missing_reference'), text.players.conflict],

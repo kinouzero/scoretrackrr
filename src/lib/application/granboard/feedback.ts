@@ -1,4 +1,5 @@
 import type { DartsAward, DartsOutcome } from '#lib/domain/games/darts-feedback';
+import { clockwiseSectors as clockwise } from '#lib/domain/games/dartboard';
 import { feedbackSettings } from '../darts-preferences';
 import { cricketTargetStatus, cricketTargets, type CricketState } from '#lib/domain/games/cricket';
 import type { BoardHit } from './protocol';
@@ -9,8 +10,6 @@ const yellow = 3;
 const green = 4;
 const violet = 6;
 const colorWheel = [red, 2, yellow, green, 5, violet] as const;
-// Wire slots are indexed by sector number. Physical neighbors follow the dartboard face.
-const clockwise = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 export type LightPattern = Uint8Array<ArrayBuffer>;
 export type LightOutcome = DartsOutcome | DartsAward;
 export const frameInterval = 145;
@@ -55,6 +54,11 @@ function doubleBull(): LightPattern {
 }
 
 export const readyLight = () => ring(palette().primary);
+// The color signals the required ring even when the phone is out of sight.
+export function challengeLight({ sector, multiplier }: BoardHit) {
+  return spot(sector, multiplier === 3 ? violet : multiplier === 2 ? green : yellow);
+}
+
 export function checkoutLight(sector: number) {
   const { guide } = palette();
   return sector === 25 ? ring(guide) : spot(sector, guide);
@@ -74,7 +78,6 @@ export function cricketLight(marks: CricketState['marks'], ownerId: string, poin
   return frame;
 }
 
-// The relay and both Bluetooth transports accept the same 20 indexed colors.
 // Sweep two mirrored arcs between 3 and 20, reversing at each half-cycle.
 function awardLights(award: DartsAward): LightPattern[] {
   const { primary, guide } = palette();
@@ -102,6 +105,12 @@ function awardLights(award: DartsAward): LightPattern[] {
     return frame;
   });
   return [...frames, ring(off)];
+}
+
+export function impactCue(hit: BoardHit) {
+  if (hit.sector === 0) return 'miss';
+  if (hit.sector === 25) return hit.multiplier === 2 ? 'doubleBull' : 'bull';
+  return hit.multiplier === 3 ? 'triple' : hit.multiplier === 2 ? 'double' : 'single';
 }
 
 export function impactLights(hit: BoardHit, outcome: LightOutcome): LightPattern[] {

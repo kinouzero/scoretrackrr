@@ -1,4 +1,4 @@
-import 'fake-indexeddb/auto';
+import { openDatabase } from '../fixtures/database';
 import { describe, expect, it } from 'vitest';
 import {
   createFarkleGame,
@@ -7,14 +7,12 @@ import {
   farkleVersion,
 } from '../../src/lib/domain/games/farkle';
 import type { EngineState, ScoreCommand } from '../../src/lib/domain/engine/types';
-import { LocalDatabase } from '../../src/lib/storage/database';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
 import { DeclarativeRepository } from '../../src/lib/storage/declarative';
-import { MatchJournal } from '../../src/lib/storage/journal';
-import { seedJournal, timestamp } from '../fixtures/journal';
+import { timestamp, seedCatalog, individualMatch, startGame } from '../fixtures/journal';
+
 const config = { mode: 'individual' as const, ownerIds: ['alice', 'bob'] };
-const roll = (ownerId: string, dice: number[], keep = 2 ** dice.length - 1): ScoreCommand => ({
-  type: 'record',
+const roll = (ownerId: string, dice: number[], keep = 2 ** dice.length - 1) => ({
+  type: 'record' as const,
   ownerId,
   values: { kind: 0, keep, ...Object.fromEntries(dice.map((die, i) => [`d${i + 1}`, die])) },
 });
@@ -131,54 +129,27 @@ describe('fixed Farkle score and turn rules', () => {
     expect(state).toEqual(game.initialState(config));
   });
   it('persists pending risk, banks, corrections and undo with pinned rules after reopen', async () => {
-    const db = new LocalDatabase(crypto.randomUUID());
-    try {
-      await seedJournal(db);
-      await new CatalogRepository(db).initialize(timestamp);
-      const match = await new DeclarativeRepository(db).create({
-        id: 'farkle-match',
-        versionId: farkleVersion(5000, 0, '').id,
-        mode: 'individual',
-        playerIds: ['alice', 'lucas'],
-        teams: [],
-        organizerPlayerId: 'alice',
-        cooperativeName: '',
-        createdAt: timestamp,
-      });
-      const journal = new MatchJournal(db);
-      async function submit(action: Record<string, unknown>) {
-        const previous = await journal.read(match.id);
-        return journal.submit({
-          matchId: match.id,
-          eventId: crypto.randomUUID(),
-          commandId: crypto.randomUUID(),
-          expectedVersion: previous.projection.lastEventSequence,
-          actorPlayerId: 'alice',
-          deviceId: 'test-device',
-          timestamp,
-          action: action as never,
-        });
-      }
-      await submit({ type: 'start' });
-      const first = await submit(roll('alice', [6, 6, 6, 6, 6, 6]));
-      db.close();
-      await db.open();
-      expect(gameRunning(await journal.read(match.id))).toBe(3000);
-      await submit({
-        type: 'correct',
-        targetEventId: first.audit.at(-1)!.event.id,
-        replacement: roll('alice', [1, 1, 1, 2, 2, 2]),
-      });
-      const banked = await submit(bank('alice'));
-      expect(banked.state.totals.alice).toBe(2500);
-      const undone = await submit({ type: 'undo', targetEventId: banked.audit.at(-1)!.event.id });
-      expect(undone.state.totals.alice).toBe(0);
-      expect(gameRunning(undone)).toBe(2500);
-      expect(match.rulesSnapshot).toEqual(farkleVersion(5000, 0, timestamp));
-    } finally {
-      db.close();
-      await db.delete();
-    }
+    const db = openDatabase();
+    await seedCatalog(db);
+    const match = await new DeclarativeRepository(db).create(
+      individualMatch('farkle-match', farkleVersion(5000, 0, '').id),
+    );
+    const { journal, submit } = await startGame(db, match.id);
+    const first = await submit(roll('alice', [6, 6, 6, 6, 6, 6]));
+    db.close();
+    await db.open();
+    expect(gameRunning(await journal.read(match.id))).toBe(3000);
+    await submit({
+      type: 'correct',
+      targetEventId: first.audit.at(-1)!.event.id,
+      replacement: roll('alice', [1, 1, 1, 2, 2, 2]),
+    });
+    const banked = await submit(bank('alice'));
+    expect(banked.state.totals.alice).toBe(2500);
+    const undone = await submit({ type: 'undo', targetEventId: banked.audit.at(-1)!.event.id });
+    expect(undone.state.totals.alice).toBe(0);
+    expect(gameRunning(undone)).toBe(2500);
+    expect(match.rulesSnapshot).toEqual(farkleVersion(5000, 0, timestamp));
   });
 });
 function gameRunning(view: { state: EngineState }) {

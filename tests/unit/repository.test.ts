@@ -1,28 +1,19 @@
-import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
-import { LocalDatabase } from '../../src/lib/storage/database';
+import { openDatabase } from '../fixtures/database';
+import { describe, expect, it } from 'vitest';
 import { LocalRepository } from '../../src/lib/storage/repository';
 
 const timestamp = '2026-11-16T12:00:00.000Z';
 const later = '2026-11-16T13:00:00.000Z';
-const databases: LocalDatabase[] = [];
-function open(name: string = crypto.randomUUID()) {
-  const db = new LocalDatabase(name);
-  databases.push(db);
+function open(name?: string) {
+  const db = openDatabase(name);
   return { db, repository: new LocalRepository(db) };
 }
-afterEach(async () => {
-  for (const db of databases) db.close();
-  for (const db of databases) await db.delete();
-  databases.length = 0;
-});
 
 function player(id: string) {
   return {
     id,
     displayName: id,
     color: '#153e35',
-    isGuest: false,
     createdAt: timestamp,
     updatedAt: timestamp,
   };

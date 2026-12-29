@@ -1,0 +1,651 @@
+import SwiftUI
+
+private enum Drill: String, CaseIterable {
+  case clock, doubles, triples, checkout, sprint, lights, coach, ghost, x01, cricket
+
+  var bot: Bool { self == .x01 || self == .cricket }
+  var timed: Bool { self == .sprint || self == .lights }
+
+  var title: String {
+    switch self {
+    case .clock: L("Around the clock")
+    case .doubles: L("Doubles")
+    case .triples: L("Triples")
+    case .checkout: L("Checkout challenge")
+    case .sprint: L("Timed scoring")
+    case .lights: L("Light challenge")
+    case .coach: L("Personal coach")
+    case .ghost: L("Ghost opponent")
+    case .x01: L("X01 vs. computer")
+    case .cricket: L("Cricket vs. computer")
+    }
+  }
+
+  var hint: String {
+    switch self {
+    case .clock: L("Hit 1 through 20 in order, then either bull. Any multiplier counts.")
+    case .doubles: L("Hit D1 through D20, then the double bull.")
+    case .triples: L("Hit T1 through T20 in order.")
+    case .checkout:
+      L("Finish in three darts or fewer, ending on a double. Each failed visit resets the target.")
+    case .sprint: L("Score as many points as possible before time runs out.")
+    case .lights:
+      L(
+        "Every dart changes the target. Yellow accepts any ring. After 3 hits, aim for green doubles. After 6, aim for purple triples. Each hit earns one point."
+      )
+    case .coach:
+      L("Hit each target in order, then repeat the circuit. Any ring counts for a plain number.")
+    case .ghost:
+      L(
+        "Pick a winning leg. You throw first, then the ghost replays one recorded visit after each of yours."
+      )
+    case .x01: L("You start. The computer plays after each visit. Reach exactly zero to win.")
+    case .cricket:
+      L(
+        "Close 20 through 15 and the bull with three marks each. Finish with at least as many points as the computer."
+      )
+    }
+  }
+}
+
+struct DartsLab: View {
+  @EnvironmentObject private var store: ScoreStore
+  @EnvironmentObject private var board: GranBoard
+  @Environment(\.dismiss) private var dismiss
+  @AppStorage("dartsPractice.v1") private var saved = ""
+  @State private var stats = false
+  @State private var reports = [DartLabView.Report]()
+  @State private var ghosts = [DartLabView.Ghost]()
+  @State private var coaches = [DartLabView.Coach]()
+  @State private var ghostID = ""
+  @State private var coachID = ""
+  @State private var player = ""
+  @State private var session: DartLabView.Practice?
+  @State private var drill = Drill.clock.rawValue
+  @State private var seconds = "0"
+  @State private var level = "2"
+  @State private var startScore = "301"
+  @State private var finish = "40"
+  @State private var doubleOut = true
+  @State private var multiplier = 1
+  @State private var confirm = false
+  @State private var failed = false
+  @State private var token = UUID().uuidString
+  @State private var speaker = DartsSound()
+
+  private var mode: Drill { Drill(rawValue: drill) ?? .clock }
+  private var missing: Bool {
+    (mode == .ghost && ghostID.isEmpty) || (mode == .coach && coachID.isEmpty)
+  }
+  private var ownsBoard: Bool { board.matchID == token }
+  private var connection: GranBoard.Status { ownsBoard ? board.status : .idle }
+  private var available: Bool {
+    store.library.active == nil && store.openMatch == nil && (board.matchID == nil || ownsBoard)
+  }
+
+  var body: some View {
+    NavigationStack {
+      VStack(spacing: 0) {
+        Picker(L("Darts lab"), selection: $stats) {
+          Text(L("Practice")).tag(false)
+          Text(L("Statistics")).tag(true)
+        }.pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8)
+        ScrollView {
+          VStack(alignment: .leading, spacing: 14) {
+            if failed {
+              Label(
+                L("Cannot load this entry. Try again or start a new session."),
+                systemImage: "exclamationmark.triangle"
+              )
+              .foregroundStyle(Color.negative)
+            }
+            if stats { statistics } else if let session { practice(session) } else { setup }
+          }.frame(maxWidth: 650).page()
+        }.id(stats ? "stats" : session?.mode ?? "setup")
+      }
+      .background(Color.canvas)
+      .navigationTitle(L("Darts lab"))
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          Button(L("Done")) { dismiss() }
+        }
+      }
+    }
+    .onAppear { reload() }
+    .onChange(of: stats) { _ in
+      stop()
+      reload()
+    }
+    .onChange(of: available) { if !$0 { stop() } }
+    .onDisappear { stop() }
+    .alert(L("Replace this practice session?"), isPresented: $confirm) {
+      Button(L("Keep practicing"), role: .cancel) {}
+      Button(L("New session"), role: .destructive) { reset() }
+    }
+  }
+
+  private func reload() {
+    failed = false
+    if stats { send("stats") } else if !saved.isEmpty { send("resume") }
+  }
+
+  private func send(_ action: String, _ values: [String: String] = [:]) {
+    do {
+      let result = try store.dartsLab(action, values, saved)
+      failed = false
+      if let ghosts = result.ghosts, let coaches = result.coaches {
+        self.ghosts = ghosts
+        self.coaches = coaches
+        if !ghosts.contains(where: { $0.id == ghostID }) { ghostID = ghosts.first?.id ?? "" }
+        if !coaches.contains(where: { $0.id == coachID }) { coachID = coaches.first?.id ?? "" }
+      }
+      if let reports = result.reports {
+        self.reports = reports
+        if !reports.contains(where: { $0.id == player }) { player = reports.first?.id ?? "" }
+      }
+      guard let session = result.session, let data = result.data else { return }
+      saved = data
+      self.session = session
+      drill = session.mode
+      level = String(session.level)
+      if session.mode == "x01" {
+        startScore = String(session.start)
+        doubleOut = session.doubleOut
+      } else if session.mode == "checkout" {
+        finish = String(session.start)
+      }
+      multiplier = 1
+      if ownsBoard {
+        board.feedback(lights: result.boardWrites, sound: result.sound)
+        if session.status != "active" { board.finish() }
+      } else if let sound = result.sound {
+        speaker.play(sound)
+      }
+    } catch { failed = true }
+  }
+
+  private func reset() {
+    stop()
+    saved = ""
+    session = nil
+    failed = false
+  }
+
+  private func stop() {
+    guard ownsBoard else { return }
+    board.onFrame = nil
+    board.stop()
+  }
+
+  private func toggle() {
+    if connection.controlsScoring { return stop() }
+    guard available else { return }
+    board.onFrame = { [weak store, weak board] frame in
+      guard let store, let board, store.foreground, board.matchID == token,
+        board.status == .connected, available, !stats, session?.status == "active"
+      else { return }
+      send("board", ["frame": frame])
+    }
+    board.toggle(token)
+  }
+
+  @ViewBuilder private var boardControls: some View {
+    if available {
+      Button(action: toggle) {
+        Label(
+          connection.connecting
+            ? L("Connecting…") : connection == .connected ? L("Disconnect") : L("GranBoard"),
+          systemImage: connection == .connected
+            ? "checkmark.circle.fill" : "dot.radiowaves.left.and.right")
+      }.buttonStyle(ActionStyle(primary: connection.controlsScoring))
+      if connection == .failed {
+        Text(L("Could not connect. Check Bluetooth and permissions.")).foregroundStyle(
+          Color.negative)
+      }
+    } else {
+      Text(L("Pause your match to use the board for practice.")).helpText()
+    }
+  }
+
+  private func scores(_ values: [Int]) -> [Choice] {
+    values.map { Choice(id: String($0), name: String($0)) }
+  }
+
+  private func prepare() {
+    if mode.timed && seconds == "0" { seconds = "60" }
+    if mode == .ghost || mode == .coach { send("plans") }
+  }
+
+  private func recording(_ item: DartLabView.Ghost) -> Choice {
+    let game = item.cricket ? "Cricket" : String(item.start)
+    let stamp = try? Date(
+      item.date, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+    let date = stamp?.formatted(date: .numeric, time: .shortened) ?? String(item.date.prefix(10))
+    return Choice(id: item.id, name: "\(item.name) · \(game) #\(item.leg) · \(date)")
+  }
+
+  @ViewBuilder private var recordings: some View {
+    if let ghost = ghosts.first(where: { $0.id == ghostID }) {
+      ChoiceMenu(title: L("Recorded leg"), choices: ghosts.map(recording), selected: $ghostID)
+      let rules =
+        ghost.cricket
+        ? (ghost.points ? L("Cricket with points") : L("Cricket without points"))
+        : (ghost.doubleOut ? L("Double out") : L("Straight out"))
+      metric(rules, L("Visits") + " · \(ghost.count)")
+      if ghost.points {
+        Text(
+          L("The ghost repeats the same darts. Cricket points depend on which targets you close.")
+        ).helpText()
+      }
+    } else {
+      Text(L("Finish an X01 or Cricket match to replay a winning leg of up to 100 visits."))
+        .helpText()
+    }
+  }
+
+  @ViewBuilder private var personalPlan: some View {
+    if let coach = coaches.first(where: { $0.id == coachID }) {
+      ChoiceMenu(
+        title: L("Player"), choices: coaches.map { Choice(id: $0.id, name: $0.name) },
+        selected: $coachID)
+      ForEach([2, 1], id: \.self) { factor in
+        let rows = coach.targets.filter { $0.multiplier == factor }
+        if !rows.isEmpty {
+          Text(factor == 2 ? L("Missed double finishes") : L("Least hit sectors")).font(
+            .footnote.bold())
+          HStack {
+            ForEach(rows, id: \.sector) { row in
+              let name = row.sector == 25 ? "Bull" : String(row.sector)
+              score(
+                factor == 2 ? "\(row.missed) / \(row.attempts)" : "\(row.hits) " + L("Hits"),
+                factor == 2 ? "D" + name : name)
+            }
+          }
+        }
+      }
+    } else {
+      Text(L("Finish a match with individual dart entries to get a personal drill.")).helpText()
+    }
+  }
+
+  @ViewBuilder private var setup: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      ChoiceMenu(
+        title: L("Challenge"),
+        choices: Drill.allCases.map { Choice(id: $0.rawValue, name: $0.title) }, selected: $drill
+      )
+      .onAppear { prepare() }
+      .onChange(of: drill) { _ in prepare() }
+      Text(mode.hint).helpText()
+      if mode == .ghost { recordings }
+      if mode == .coach { personalPlan }
+      if mode == .checkout {
+        ChoiceMenu(
+          title: L("Target"), choices: scores([24, 32, 40, 50, 62, 81, 87, 100, 121, 170]),
+          selected: $finish)
+      }
+      if mode == .x01 {
+        ChoiceMenu(
+          title: L("Starting score"), choices: scores([101, 201, 301, 401, 501, 601, 701]),
+          selected: $startScore)
+        Toggle(L("Double out"), isOn: $doubleOut)
+      }
+      if mode.bot {
+        ChoiceMenu(
+          title: L("Opponent level"),
+          choices: [
+            Choice(id: "1", name: L("Beginner")), Choice(id: "2", name: L("Intermediate")),
+            Choice(id: "3", name: L("Expert")),
+          ], selected: $level)
+      } else if mode != .ghost && !missing {
+        ChoiceMenu(
+          title: L("Time limit"),
+          choices: [0, 30, 60, 120, 180]
+            .filter { $0 != 0 || !mode.timed }
+            .map { Choice(id: String($0), name: $0 == 0 ? L("No timer") : "\($0) s") },
+          selected: $seconds)
+        if seconds != "0" {
+          Text(L("The clock keeps running if you leave this screen.")).helpText()
+        }
+      }
+    }.card()
+    if !missing || ownsBoard { boardControls }
+    Button {
+      send(
+        "start",
+        [
+          "mode": drill, "level": level, "seconds": mode.bot || mode == .ghost ? "0" : seconds,
+          "ghost": ghostID, "coach": coachID,
+          "start": mode == .checkout ? finish : startScore, "doubleOut": String(doubleOut),
+        ])
+    } label: {
+      Label(L("Start practice"), systemImage: "play.fill")
+    }
+    .buttonStyle(ActionStyle(primary: true)).disabled(connection.connecting || missing)
+    Text(L("Practice stays on this device until replaced. It does not change match standings."))
+      .helpText()
+  }
+
+  @ViewBuilder private func practice(_ round: DartLabView.Practice) -> some View {
+    let active = round.status == "active"
+    let rival = mode == .ghost ? (round.source ?? L("Ghost opponent")) : L("Computer")
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text(mode.title).font(.headline)
+        Spacer()
+        if active, let deadline = round.deadline {
+          Countdown(end: Date(timeIntervalSince1970: deadline / 1000)) { send("resume") }
+        }
+      }
+      if mode == .ghost {
+        let rules =
+          round.game == "cricket"
+          ? (round.cricketPoints ? L("Cricket with points") : L("Cricket without points"))
+          : "\(round.start) · " + (round.doubleOut ? L("Double out") : L("Straight out"))
+        metric(rules, L("Visits") + " · \(round.visits)/\(round.visitCount)")
+      } else if mode == .coach, let source = round.source {
+        Text(source).helpText()
+      } else if mode.bot {
+        let difficulty =
+          round.level == 1 ? L("Beginner") : round.level == 2 ? L("Intermediate") : L("Expert")
+        let format =
+          mode == .cricket
+          ? "" : " · " + String(round.start) + (round.doubleOut ? " · " + L("Double out") : "")
+        Text(difficulty + format).helpText()
+      }
+      if !active {
+        Label(
+          result(round.status),
+          systemImage: round.status == "won" ? "trophy.fill" : "flag.checkered"
+        )
+        .font(.title2.bold()).foregroundStyle(Color.ocean)
+      }
+      HStack {
+        if round.goal > 0 || mode == .lights {
+          score(
+            L("Target"), round.target.isEmpty ? (round.status == "won" ? "✓" : "—") : round.target)
+          score(L("Hits"), mode == .lights ? String(round.hits) : "\(round.hits)/\(round.goal)")
+        } else {
+          score(mode.bot || mode == .ghost ? L("You") : L("Score"), String(round.score))
+          if mode.bot || mode == .ghost { score(rival, String(round.opponent)) }
+        }
+        score(L("Darts"), String(round.darts))
+      }
+      if round.game == "cricket" {
+        cricketRow("", ["20", "19", "18", "17", "16", "15", "Bull"], .muted)
+        cricketRow(L("You"), round.marks.map(String.init), .ocean).accessibilityLabel(
+          L("You") + " " + round.marks.map(String.init).joined(separator: ", "))
+        cricketRow(rival, round.opponentMarks.map(String.init), .ink).accessibilityLabel(
+          rival + " " + round.opponentMarks.map(String.init).joined(separator: ", "))
+      }
+      // Keep every keypad row under the same finger throughout a visit.
+      if active && (round.game == "x01" || mode == .checkout) {
+        Label(
+          round.checkout.isEmpty ? "—" : round.checkout.joined(separator: " → "),
+          systemImage: "target"
+        )
+        .font(.headline).foregroundStyle(Color.ocean).lineLimit(1).minimumScaleFactor(0.65)
+      }
+      metric(round.bust ? L("Bust") : L("You"), visit(round.recent))
+        .foregroundStyle(round.bust ? Color.negative : .ink)
+      if mode.bot || mode == .ghost { metric(rival, visit(round.reply)) }
+    }.card()
+    if active {
+      boardControls
+      if connection.controlsScoring {
+        if round.waiting {
+          Label(L("Press the board button to continue."), systemImage: "button.programmable").font(
+            .headline)
+        }
+      } else if round.waiting {
+        Button {
+          send("next")
+        } label: {
+          Label(L("Next visit"), systemImage: "arrow.right")
+        }
+        .buttonStyle(ActionStyle(primary: true))
+      } else {
+        pad
+      }
+    }
+    HStack {
+      if round.darts > 0 && round.status != "expired" {
+        Button {
+          send("undo")
+        } label: {
+          Label(L("Undo"), systemImage: "arrow.uturn.backward")
+        }
+        .buttonStyle(ActionStyle(outline: true))
+      }
+      Button {
+        if active { confirm = true } else { reset() }
+      } label: {
+        Label(L("New session"), systemImage: "arrow.clockwise")
+      }.buttonStyle(ActionStyle())
+    }
+    if (round.goal > 0 || mode == .lights) && round.darts > 0 {
+      metric(L("Target accuracy"), percent(round.hits, round.darts))
+    }
+    if round.darts > 0 { HitMap(rows: round.distribution) }
+  }
+
+  private func visit(_ darts: [String]) -> String {
+    darts.isEmpty ? "— · — · —" : darts.joined(separator: " · ")
+  }
+
+  private func result(_ status: String) -> String {
+    switch status {
+    case "won": L("You won!")
+    case "lost": mode == .ghost ? L("Ghost won") : L("Computer won")
+    case "draw": L("Replay ended without a winner")
+    case "expired": L("Time’s up")
+    default: L("300 darts reached")
+    }
+  }
+
+  private func score(_ title: String, _ value: String) -> some View {
+    VStack {
+      Text(title).font(.caption).foregroundStyle(Color.muted)
+      Text(value).font(.title.bold()).foregroundStyle(Color.ocean).minimumScaleFactor(0.6)
+        .lineLimit(1)
+    }.monospacedDigit().frame(maxWidth: .infinity)
+  }
+
+  private func cricketRow(_ heading: String, _ values: [String], _ color: Color) -> some View {
+    HStack(spacing: 2) {
+      Text(heading).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.65)
+        .frame(width: 66, alignment: .leading)
+      ForEach(values.indices, id: \.self) { i in
+        Text(values[i]).lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity)
+      }
+    }.font(.subheadline.bold()).monospacedDigit().foregroundStyle(color)
+  }
+
+  @ViewBuilder private var pad: some View {
+    Picker(L("Score"), selection: $multiplier) {
+      Text(L("Single")).tag(1)
+      Text(L("Double")).tag(2)
+      Text(L("Triple")).tag(3)
+    }.pickerStyle(.segmented)
+    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 5), spacing: 7) {
+      ForEach(1...20, id: \.self) { digit in dart(String(digit), digit, multiplier) }
+    }
+    HStack {
+      dart(L("Miss"), 0, 1)
+      dart("Bull", 25, 1)
+      dart(L("Double bull"), 25, 2)
+    }
+  }
+
+  private func dart(_ title: String, _ number: Int, _ factor: Int) -> some View {
+    let lit = mode == .lights && session?.target.filter(\.isNumber) == String(number)
+    return Button {
+      send("throw", ["sector": String(number), "multiplier": String(factor)])
+    } label: {
+      Text(title).font(.headline).minimumScaleFactor(0.65).lineLimit(1)
+        .frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(lit ? Color.onOcean : .ink)
+        .background(lit ? Color.ocean : Color.selected, in: RoundedRectangle(cornerRadius: 13))
+    }.buttonStyle(.plain).accessibilityAddTraits(lit ? .isSelected : [])
+  }
+
+  private func metric(_ key: String, _ value: String) -> some View {
+    HStack {
+      Text(key).foregroundStyle(Color.muted)
+      Spacer()
+      Text(value).fontWeight(.semibold).monospacedDigit()
+    }.font(.subheadline)
+  }
+
+  private func percent(_ value: Int, _ total: Int) -> String {
+    (Double(value) / Double(max(total, 1))).formatted(.percent.precision(.fractionLength(1)))
+  }
+
+  @ViewBuilder private var statistics: some View {
+    if reports.isEmpty {
+      Text(L("Finish a game of X01 or Cricket to see your stats.")).helpText().card()
+    } else {
+      ChoiceMenu(
+        title: L("Player"), choices: reports.map { Choice(id: $0.id, name: $0.name) },
+        selected: $player)
+      if let row = reports.first(where: { $0.id == player }) {
+        VStack(alignment: .leading, spacing: 12) {
+          if let ppr = row.ppr {
+            trend(L("PPR · X01 points per visit"), ppr, row.pprTrend)
+            metric(L("Best X01 visit"), String(row.bestVisit))
+            metric(L("Highest checkout"), String(row.bestFinish))
+          }
+          if let mpr = row.mpr { trend(L("MPR · Cricket marks per visit"), mpr, row.mprTrend) }
+          Text(
+            L(
+              "Last eight matches, most recent on the right. Visit totals count toward PPR but cannot place an impact."
+            )
+          ).helpText()
+        }.card()
+        if row.darts > 0 {
+          VStack(alignment: .leading, spacing: 10) {
+            metric(L("Darts"), String(row.darts))
+            metric(L("On-board rate"), percent(row.darts - row.misses, row.darts))
+            metric(L("Doubles"), String(row.doubles) + " · " + percent(row.doubles, row.darts))
+            metric(L("Triples"), String(row.triples) + " · " + percent(row.triples, row.darts))
+            if row.attempts > 0 {
+              metric(
+                L("Double-out success"),
+                "\(row.finishes)/\(row.attempts) · " + percent(row.finishes, row.attempts))
+              Text(L("Each dart thrown with a possible one-dart double finish counts as a chance."))
+                .helpText()
+            }
+          }.card()
+          HitMap(rows: row.distribution)
+        } else {
+          Text(L("Enter individual darts to see your hit map.")).helpText()
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func trend(_ title: String, _ average: Double, _ values: [Double])
+    -> some View
+  {
+    metric(title, average.formatted(.number.precision(.fractionLength(2))))
+    if values.count > 1 {
+      let peak = max(values.max() ?? 1, 0.01)
+      HStack(alignment: .bottom, spacing: 6) {
+        ForEach(values.indices, id: \.self) { index in
+          VStack {
+            Text(values[index].formatted(.number.precision(.fractionLength(0...2))))
+              .font(.caption2).minimumScaleFactor(0.55).lineLimit(1)
+            RoundedRectangle(cornerRadius: 5).fill(Color.ocean)
+              .frame(height: max(2, values[index] / peak * 62))
+          }
+        }
+      }
+    }
+  }
+}
+
+private struct Countdown: View {
+  let end: Date
+  let expire: () -> Void
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 1)) { context in
+      let left = max(0, Int(ceil(end.timeIntervalSince(context.date))))
+      Label(String(format: "%d:%02d", left / 60, left % 60), systemImage: "timer")
+        .font(.headline).monospacedDigit().foregroundStyle(Color.ocean)
+    }.task(id: end) {
+      while end.timeIntervalSinceNow > 0 {
+        do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+      }
+      expire()
+    }
+  }
+}
+
+private struct HitMap: View {
+  let rows: [[Int]]
+  private let order = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5]
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      HStack {
+        Label(L("Hit map"), systemImage: "target").font(.headline)
+        Spacer()
+        Text(L("Miss") + " · \(rows[0][0])").font(.subheadline)
+      }
+      Canvas { context, size in
+        let peak = max(1, rows.dropFirst().flatMap { $0 }.max() ?? 1)
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let scale = min(size.width, size.height) * 0.45
+        func heat(_ count: Int, _ empty: Double) -> Color {
+          guard count > 0 else { return .init(white: empty) }
+          let ratio = sqrt(Double(count) / Double(peak))
+          return Color(red: 1, green: 0.87 - 0.60 * ratio, blue: 0.30 - 0.17 * ratio)
+        }
+        func circle(_ radius: CGFloat, _ color: Color) {
+          let point = center.x - scale * radius
+          let top = center.y - scale * radius
+          let bounds = CGRect(
+            x: point, y: top, width: radius * scale * 2, height: radius * scale * 2)
+          context.fill(Path(ellipseIn: bounds), with: .color(color))
+        }
+        circle(1.11, Color(white: 0.09))
+        for (index, digit) in order.enumerated() {
+          let angle = Double(index) * 18 - 90
+          func band(_ radius: CGFloat, _ width: CGFloat, _ col: Int) {
+            var path = Path()
+            path.addArc(
+              center: center, radius: scale * radius, startAngle: .degrees(angle - 8.6),
+              endAngle: .degrees(angle + 8.6), clockwise: false)
+            let shade = (index.isMultiple(of: 2) == (col == 0)) ? 0.21 : 0.32
+            context.stroke(
+              path, with: .color(heat(rows[digit][col], shade)), lineWidth: width * scale)
+          }
+          band(0.86, 0.08, 1)
+          band(0.68, 0.26, 0)
+          band(0.50, 0.075, 2)
+          band(0.30, 0.30, 0)
+          let radians = angle * Double.pi / 180
+          let point = CGPoint(
+            x: center.x + cos(radians) * scale, y: center.y + sin(radians) * scale)
+          context.draw(
+            Text(String(digit)).font(.system(size: scale * 0.095, weight: .bold)).foregroundColor(
+              .white), at: point)
+        }
+        circle(0.14, heat(rows[21][0], 0.35))
+        circle(0.07, heat(rows[21][1], 0.18))
+      }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 380).frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
+      DisclosureGroup(L("Hits by sector")) {
+        Text(L("S · Singles   D · Doubles   T · Triples")).helpText()
+        ForEach(1...21, id: \.self) { i in
+          HStack {
+            Text(i == 21 ? "Bull" : String(i)).fontWeight(.bold).frame(maxWidth: .infinity)
+            ForEach(0..<3, id: \.self) { j in
+              Text(i == 21 && j == 2 ? "—" : String(rows[i][j])).frame(maxWidth: .infinity)
+            }
+          }.font(.subheadline).monospacedDigit()
+        }
+      }
+    }.card()
+  }
+}

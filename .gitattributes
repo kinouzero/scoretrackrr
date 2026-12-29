@@ -1,4 +1,5 @@
 * text=auto
 *.md text eol=lf
 *.ts text eol=lf
-*.svelte text eol=lf
+*.swift text eol=lf
+*.kt text eol=lf

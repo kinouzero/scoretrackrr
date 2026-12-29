@@ -13,6 +13,9 @@ const DAY = 86_400_000;
 export function timerClock(at: number) {
   return { day: Math.floor(at / DAY), ms: at % DAY };
 }
+export function timerTimestamp(day: number, ms: number) {
+  return day * DAY + ms;
+}
 export function timesUpVersion(publishedAt: string): GameVersionRecord {
   return configuredTimesUpVersion(defaultTimesUpOptions, publishedAt);
 }
@@ -136,7 +139,7 @@ export function createTimesUpGame(input: unknown) {
     },
     reduce(state, action, config) {
       const { kind, day, ms, turn, points } = action.values;
-      const at = day! * DAY + ms!;
+      const at = timerTimestamp(day!, ms!);
       if (
         Object.keys(action.values).length !== (kind === 2 ? 5 : 4) ||
         !Number.isInteger(day) ||

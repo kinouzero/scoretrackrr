@@ -1,79 +1,67 @@
 # Scoretrackrr
 
-**Keep score, pass the phone, enjoy the game.**
+Keep score for **21 games** on an iPhone, iPad, Android phone or tablet. Save players and teams, play offline and pick up a match where you left off. You can play without a Scoretrackrr account.
 
-Scoretrackrr keeps score for tabletop and outdoor games on one shared phone or tablet. Save players and teams, pause a game, pick it up later and play offline. No account is required.
+- **iPhone and iPad** · [Install the beta with TestFlight](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#try-the-beta-on-iphone-or-ipad) when enrollment is open.
+- **Android** · [Join a Google Play test by invitation or install the signed APK from GitHub](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#android-phones-and-tablets) when a build is available. You can also [build a test APK](CONTRIBUTING.md#mobile-builds).
+- **Getting started** · [Keep score for your first match](https://github.com/kinouzero/scoretrackrr/wiki/First-Match).
 
-**iPhone and iPad** · [Join the Scoretrackrr beta on TestFlight](https://testflight.apple.com/join/fxhfFbtt). If the beta is full or closed, you can still [use the web app](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update).
+![X01 on a tablet](https://raw.githubusercontent.com/wiki/kinouzero/scoretrackrr/images/darts-tablet.png)
 
-![Scoretrackrr home screen](https://raw.githubusercontent.com/wiki/kinouzero/scoretrackrr/images/home-desktop.png)
+## Moving to 0.3.0
 
-## iPhone and iPad
+Version 0.3.0 has new native screens for iOS, iPadOS and Android. All 21 games run on the device. X01 and Cricket can connect directly to a GranBoard 3s over Bluetooth.
 
-You can [add the website to your Home Screen](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update). The native app includes the games and can connect directly to a GranBoard over Bluetooth.
+**Coming from the 0.2.0 beta?** The 0.3.0 app has a separate library. Keep the old app installed if you still need its scores.
 
-The website and the app have separate storage. To move your games, open **Settings** on the website, export a JSON backup, and save it in Files. Open **Settings** in the app and import that file.
+## Keep scores on your devices
 
-To [sync an iPhone and iPad](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#sync-an-iphone-and-ipad), use the same Apple Account with iCloud Drive enabled. In each app, turn on **Settings → iCloud → Use iCloud Drive**. Save your score and pause the match. Tap **Send to iCloud** on the device with the games you want, then **Retrieve from iCloud** on the other. Check the date and counts before confirming each step. Each transfer replaces the entire destination library.
+Sync is optional. On iPhone and iPad, use iCloud Drive with the same Apple Account. On Android, sign in with the same Google Account to use Scoretrackrr’s private space in Google Drive.
 
-After that first transfer on each device, sync runs automatically while the app is open. Pause or finish your match and let it sync before switching screens. If you edit both copies separately, sync pauses so you can choose which library to keep. Scores never merge.
-
-The mobile app keeps a private recovery copy on the device. It checks for missing local data before loading the game list and restores a valid copy if the database is empty. This also works offline. If you see a recovery warning, export your data and check available space. Always save a JSON backup outside the app before deleting it or changing devices. See the [privacy policy](static/privacy.html).
-
-## Install the website
-
-First host Scoretrackrr at an HTTPS address your phone can reach. Download and extract the Compose bundle from the [latest GitHub release](https://github.com/kinouzero/scoretrackrr/releases/latest). In the extracted directory, run:
-
-```sh
-docker compose pull
-docker compose up -d --no-build
-```
-
-The Compose bundle pulls the corresponding web image from GitHub Container Registry. Open **http://127.0.0.1:8090** on the host computer, then configure your HTTPS reverse proxy to forward to that address. The local HTTP endpoint alone is not sufficient for installing the PWA on another device.
-
-See [website installation](https://github.com/kinouzero/scoretrackrr/wiki/Hosting) for HTTPS setup, ports, updates and a static-hosting alternative. Once the HTTPS site is reachable, follow [phone installation](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update).
+In **Settings**, [choose which library to keep](https://github.com/kinouzero/scoretrackrr/wiki/Backups#set-up-sync) and confirm the first transfer on each device. **Sending replaces the cloud copy. Retrieving replaces the local copy.** After setup, changes sync automatically while the app is open and no match is active. If both copies change, sync pauses for you to choose one. The app never merges them.
 
 ## Start playing
 
-1. Open Scoretrackrr. If you use the website, connect to the internet for the first visit.
-2. On the web, you can add Scoretrackrr to your Home Screen.
-3. Open **Players** to add people. To create a team, choose the **Teams** tab on the same page.
-4. Open **Games** and tap the play button on a card. Choose the settings and participants, drag the names into playing order, then tap **Create match** and **Start match**.
-5. In turn-based games, confirm a score to move to the next player. **Matches** takes you back to the current game. Tap **Pause** to see your match list.
-6. After a match, open [Stats](https://github.com/kinouzero/scoretrackrr/wiki/Stats). Tap a player or team to see their win rate, recent results and head-to-head record.
+Scoretrackrr opens on **Games**. If a match is in progress, tap the play button beside it to continue.
 
-Use your own dice, cards, darts or outdoor equipment. Scoretrackrr records the results. [Follow a first match with pictures](https://github.com/kinouzero/scoretrackrr/wiki/First-Match).
+1. Open **Players** to add names. Switch to **Teams** on that screen to create a team.
+2. In **Games**, search for a game and tap its name. Select the participants, arrange the playing order and tap **Create match**.
+3. Enter scores as you play. In turn-based games, the app highlights the next player. Use **Undo** to fix an entry or **Pause** to take a break.
+4. Open **Matches** to return to the current match. To find an earlier one, tap the clock in **Games**. **Stats** shows standings and head-to-head results.
 
-## Supported games
+Use your own cards, dice, darts or board. Scoretrackrr keeps track of the results. [See the user guide](https://github.com/kinouzero/scoretrackrr/wiki/Home).
 
-421 · 5000 / 10000 · 6 qui prend! · Cricket · Flip 7 · Mölkky · Pétanque · Skull King · Time's Up! · X01 · Yams
+## Play more than one game
 
-Skyjo · Belote / Coinche · Tarot · Rummy · UNO / UNO Flip · Scrabble · 7 Wonders · Qwixx · Très Futé ! · Dominoes
+Open **Games → Game nights & tournaments**. A game night keeps a running total as you switch games. Choose a league, knockout, group stage with playoffs or Swiss tournament. In **Rotating pairs**, partners change after every match and players keep their own points. Scoretrackrr sets up each matchup. Tap **Standings** after a result to see who plays next.
 
-Each game has its own score-entry screen and a rules section. Compare player counts in the [game catalog](https://github.com/kinouzero/scoretrackrr/wiki/Game-Catalog).
+Save a regular lineup under **Players → Friend groups**. When several games are running on one device, open **Game tables** to seat different players and switch between scorecards.
 
-In X01 and Cricket, tap **GranBoard** to connect a GranBoard 3s. The board starts scoring as soon as it connects. The native iPhone and iPad app and Chrome on Android support direct Bluetooth. For an iPhone or iPad browser, use the [optional Linux relay](https://github.com/kinouzero/scoretrackrr/wiki/Hosting#optional-granboard-relay-for-iphone).
+Tap the lightning bolt next to a game to reuse a lineup. During play, the app keeps unfinished entries on the same device. You can correct an earlier score in **Action history** and share a picture of the final result.
 
-## Your games, on your device
+## Pick a game for your group
 
-Once the app has downloaded, scoring and saved matches work offline. You can correct an entry, pause or cancel a match, review earlier results and take a rematch. Language and appearance follow your device by default, with French and English available.
+Open **Games → What shall we play?** and select the people at the table and your available time. Start a suggested game with that lineup, or build balanced teams from four or more players. People can join or leave a game night between matches. Share the podium when you finish.
 
-Save a JSON backup in **Settings** before clearing browser data or changing the website address. The website and Android app store data locally. On iPhone and iPad, you can also [sync your library through iCloud](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#sync-an-iphone-and-ipad).
+- [Darts lab](https://github.com/kinouzero/scoretrackrr/wiki/Darts#darts-lab) lets you replay past visits against yourself, practice missed doubles and follow a timed light challenge on your GranBoard.
+- [Seasons and awards](https://github.com/kinouzero/scoretrackrr/wiki/Stats#seasons-and-awards) compares results within one game and date range. Open a match to see how the lead changed.
+- [Live scores](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#live-scores) can appear on a connected display or on your lock screen. On supported iPhones, you can also follow the match in the Dynamic Island. Spoken scores and confirmed voice commands are optional.
 
-## Help
+You can check dice with the camera in 421, Yams and 5000 / 10000. Pétanque has an optional distance estimate using an A4 sheet. Time's Up! can use a deck you type on the device, with taps or tilt gestures to play.
 
-- [User manual and menu guide](https://github.com/kinouzero/scoretrackrr/wiki/Home#find-your-way-around).
-- [Install on a phone](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update).
-- [Players, teams and matches](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide).
-- [Standings, win rates and head-to-head results](https://github.com/kinouzero/scoretrackrr/wiki/Stats).
-- [Game-by-game instructions](https://github.com/kinouzero/scoretrackrr/wiki/Games).
-- [Save and restore a backup](https://github.com/kinouzero/scoretrackrr/wiki/Backups).
-- [Privacy](https://github.com/kinouzero/scoretrackrr/wiki/Privacy).
+## Games
 
-For a problem or suggestion, open a [GitHub issue](https://github.com/kinouzero/scoretrackrr/issues) with the steps to reproduce it. Avoid sharing a personal backup publicly.
+- **Darts and outdoor games** · X01, Cricket, Mölkky and Pétanque
+- **Dice** · 421, 5000 / 10000, Yams, Qwixx and That's Pretty Clever!
+- **Cards** · 6 nimmt!, Belote / Coinche, Flip 7, Rummy, Skyjo, Skull King, Tarot and UNO / UNO Flip
+- **Board and party games** · 7 Wonders, Dominoes, Scrabble and Time's Up!
 
-## Contribute or host the app
+[Compare player counts](https://github.com/kinouzero/scoretrackrr/wiki/Game-Catalog) or [read the game guides](https://github.com/kinouzero/scoretrackrr/wiki/Games).
 
-To host the site, follow [website installation](https://github.com/kinouzero/scoretrackrr/wiki/Hosting). Developers can use [Contributing](https://github.com/kinouzero/scoretrackrr/blob/master/CONTRIBUTING.md) and the separate [maintainer documentation](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Home). The user manual does not require programming knowledge.
+## Help and development
 
-Scoretrackrr's source code and original documentation use the [MIT License](https://github.com/kinouzero/scoretrackrr/blob/master/LICENSE). Game names, trademarks, dependencies and publishers' rulebooks retain their own rights.
+- [Installation and updates](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update) · [Sync and recovery](https://github.com/kinouzero/scoretrackrr/wiki/Backups) · [Privacy](https://github.com/kinouzero/scoretrackrr/wiki/Privacy)
+- [Report an issue](https://github.com/kinouzero/scoretrackrr/issues). Use sample names and hide personal details in screenshots.
+- [Contributing](CONTRIBUTING.md) · [Developer documentation](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Home)
+
+The source code and original documentation use the [MIT License](LICENSE). Game names, trademarks, dependencies and publishers' rulebooks retain their own rights.

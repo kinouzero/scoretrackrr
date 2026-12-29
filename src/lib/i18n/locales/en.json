@@ -1,127 +1,4 @@
 {
-  "cloud.enable": {
-    "defaultMessage": "Use iCloud Drive"
-  },
-  "cloud.hint": {
-    "defaultMessage": "Use the same Apple Account on your devices to sync profiles, photos, email addresses, teams, favorites, setups and matches."
-  },
-  "cloud.firstTransfer": {
-    "defaultMessage": "Send the copy you want to keep, then retrieve it on the other device. Each device starts syncing automatically after its first confirmed transfer."
-  },
-  "cloud.automatic": {
-    "defaultMessage": "Your data syncs automatically while you use the app and each time you reopen it."
-  },
-  "cloud.push": {
-    "defaultMessage": "Send to iCloud"
-  },
-  "cloud.pull": {
-    "defaultMessage": "Retrieve from iCloud"
-  },
-  "cloud.replaceCloud": {
-    "defaultMessage": "The data on this device will replace the iCloud copy. Other devices with sync enabled will receive this copy."
-  },
-  "cloud.replaceDevice": {
-    "defaultMessage": "This copy from iCloud will replace all Scoretrackrr data on this device, including unsaved scores. Your device settings will stay the same."
-  },
-  "cloud.choose": {
-    "defaultMessage": "Choose a copy"
-  },
-  "cloud.busy": {
-    "defaultMessage": "Transfer in progress…"
-  },
-  "cloud.sent": {
-    "defaultMessage": "Copy saved to iCloud Drive. Allow time for it to appear on your other device."
-  },
-  "cloud.received": {
-    "defaultMessage": "This device now has the selected copy."
-  },
-  "cloud.synced": {
-    "defaultMessage": "Your data is up to date."
-  },
-  "cloud.offline": {
-    "defaultMessage": "You’re offline. Sync will resume when you reconnect."
-  },
-  "cloud.pending": {
-    "defaultMessage": "iCloud Drive is downloading the copy. If the transfer doesn’t resume, try again in a moment."
-  },
-  "cloud.active": {
-    "defaultMessage": "Pause or finish the current match before retrieving your data."
-  },
-  "cloud.afterMatch": {
-    "defaultMessage": "Sync will resume when you pause or finish the current match."
-  },
-  "cloud.draft": {
-    "defaultMessage": "Save or discard your pending score entry to resume syncing."
-  },
-  "cloud.conflict": {
-    "defaultMessage": "Both copies have changed. To keep this device’s copy, send it to iCloud. To keep the iCloud copy, retrieve it. The copies won’t be merged."
-  },
-  "cloud.unresolved": {
-    "defaultMessage": "iCloud Drive reports conflicting file versions. Sync is paused. Export a JSON backup before resolving the conflict."
-  },
-  "cloud.empty": {
-    "defaultMessage": "There is nothing to send from this device. Your iCloud copy is unchanged."
-  },
-  "cloud.missing": {
-    "defaultMessage": "No copy found. Send your data from the other device first, then try again."
-  },
-  "cloud.invalid": {
-    "defaultMessage": "No usable copy found in iCloud. This device has not been changed."
-  },
-  "cloud.error": {
-    "defaultMessage": "Transfer unavailable. Check your Apple Account, iCloud Drive and available storage."
-  },
-  "backup.exportedWithoutPhotos": {
-    "defaultMessage": "JSON backup exported without profile or match photos."
-  },
-  "backup.withoutPhotos": {
-    "defaultMessage": "Export without photos"
-  },
-  "backup.limit": {
-    "defaultMessage": "This backup exceeds the size or record limit. JSON files are limited to 20 MiB and each table to 50,000 records. Your data remains on this device."
-  },
-  "backup.title": {
-    "defaultMessage": "JSON backup"
-  },
-  "backup.help": {
-    "defaultMessage": "Export your players, teams and matches to a JSON file. Importing adds data without replacing your current matches."
-  },
-  "backup.privacy": {
-    "defaultMessage": "The file may contain email addresses and profile photos."
-  },
-  "backup.export": {
-    "defaultMessage": "Export JSON"
-  },
-  "backup.import": {
-    "defaultMessage": "Import JSON"
-  },
-  "backup.file": {
-    "defaultMessage": "JSON file to import"
-  },
-  "backup.exported": {
-    "defaultMessage": "JSON download started."
-  },
-  "backup.recoveryError": {
-    "defaultMessage": "Unable to open local data. The recovery file has been preserved. Unlock your device and try again."
-  },
-  "backup.copyError": {
-    "defaultMessage": "The automatic recovery copy could not be updated. Export your data in Settings and check available storage."
-  },
-  "backup.privacyPolicy": {
-    "defaultMessage": "Privacy policy"
-  },
-  "backup.exportError": {
-    "defaultMessage": "Unable to export your data. Try again."
-  },
-  "backup.working": {
-    "defaultMessage": "Processing…"
-  },
-  "backup.conflict": {
-    "defaultMessage": "Import failed: some records differ from existing data. Your current data has been kept."
-  },
-  "backup.invalid": {
-    "defaultMessage": "This JSON file is invalid, incompatible or larger than 20 MB. Your current data has been kept."
-  },
   "sharing.handoffTitle": {
     "defaultMessage": "Organizer transfer"
   },
@@ -338,33 +215,6 @@
   "history.replayRules": {
     "defaultMessage": "Play again with these rules"
   },
-  "history.export": {
-    "defaultMessage": "Export match and journal"
-  },
-  "history.download": {
-    "defaultMessage": "Download match JSON archive"
-  },
-  "history.exported": {
-    "defaultMessage": "Archive ready."
-  },
-  "history.exportError": {
-    "defaultMessage": "Unable to prepare archive."
-  },
-  "transfer.import": {
-    "defaultMessage": "Import game JSON"
-  },
-  "transfer.hint": {
-    "defaultMessage": "Custom games are imported as new copies. Built-in games must exactly match a supported version. Matches and profiles are not included."
-  },
-  "transfer.imported": {
-    "defaultMessage": "Rules imported on this device."
-  },
-  "transfer.invalid": {
-    "defaultMessage": "Import failed: invalid file, file too large or incompatible version."
-  },
-  "transfer.file": {
-    "defaultMessage": "Rules JSON file"
-  },
   "flip.title": {
     "defaultMessage": "Flip 7"
   },
@@ -411,7 +261,7 @@
     "defaultMessage": "Play Skull King"
   },
   "skull.rules": {
-    "defaultMessage": "Classic 2021, 3 to 8 players, without advanced cards or pirate powers. Bids before results; one trick per card dealt. Exact bid: 20 points per trick plus bonuses. Incorrect bid: −10 per trick off. Zero bid: +10 per card if successful, otherwise −10 per card. Ten rounds; ties trigger additional ten-card rounds (eight cards with eight players) until one winner remains. No two-player Graybeard mode."
+    "defaultMessage": "Play 10 rounds with 2 to 8 players. With two players, deal a third hand to Graybeard and leave out Loot. Enter only the human bids and tricks. Under classic scoring, a correct positive bid earns 20 points per trick plus bonuses. A missed bid costs 10 points per trick off. A zero bid wins or loses 10 points per card. Break ties with another round at the final hand size."
   },
   "skull.grid": {
     "defaultMessage": "Round bids and results"
@@ -427,6 +277,9 @@
   },
   "skull.bidPhase": {
     "defaultMessage": "Record all bids before entering results."
+  },
+  "skull.duelBids": {
+    "defaultMessage": "Enter both bids. Graybeard plays without bidding or scoring."
   },
   "skull.resultPhase": {
     "defaultMessage": "Enter each player’s tricks won and captures."
@@ -460,6 +313,12 @@
   },
   "skull.complete": {
     "defaultMessage": "All results recorded."
+  },
+  "skull.ghostTricks": {
+    "defaultMessage": "Graybeard won {count} {count, plural, one {trick} other {tricks}}."
+  },
+  "skull.unclaimed": {
+    "defaultMessage": "{count} {count, plural, one {trick won by the ghost or discarded} other {tricks won by the ghost or discarded}}."
   },
   "skull.overtime": {
     "defaultMessage": "Tie after ten rounds: play an extra round to break the tie."
@@ -560,9 +419,6 @@
   "granboard.bluetooth": {
     "defaultMessage": "Connect via Bluetooth"
   },
-  "granboard.relay": {
-    "defaultMessage": "Connect via relay"
-  },
   "granboard.connecting": {
     "defaultMessage": "Connecting to the board…"
   },
@@ -584,26 +440,11 @@
   "granboard.armed": {
     "defaultMessage": "Recording hits for this turn"
   },
-  "granboard.httpsRequired": {
-    "defaultMessage": "Open Scoretrackrr over HTTPS to connect a GranBoard."
-  },
-  "granboard.unavailable": {
-    "defaultMessage": "The GranBoard relay is unreachable. Check that it is running, then try again."
-  },
-  "granboard.checkingRelay": {
-    "defaultMessage": "Checking relay…"
-  },
-  "granboard.relayBlocked": {
-    "defaultMessage": "The server denied relay access. If you are already on local Wi-Fi, check the HTTPS proxy configuration and the allowed subnet."
-  },
-  "granboard.relayIncompatible": {
-    "defaultMessage": "The app and relay are running incompatible versions. Update both images, then try again."
-  },
   "granboard.help": {
     "defaultMessage": "The board records hits automatically. Press its button to move to the next player. Any remaining darts count as misses. Disconnect the board to enter scores manually."
   },
   "granboard.failed": {
-    "defaultMessage": "Could not connect to the board. Check that it is on and available. Stay on the local Wi-Fi network when using the relay."
+    "defaultMessage": "Unable to connect. Check Bluetooth, the app’s permissions and whether the board is available."
   },
   "granboard.reconnecting": {
     "defaultMessage": "Board connection lost. Reconnecting…"
@@ -977,6 +818,27 @@
   "timesUp.invalid": {
     "defaultMessage": "Check the team, timer and number of remaining cards."
   },
+  "molkky.finishOne": {
+    "defaultMessage": "One point left. Knock down pin 1 on its own."
+  },
+  "molkky.finish": {
+    "defaultMessage": "For 50, hit pin {n} alone or knock down {n} pins together."
+  },
+  "molkky.setup": {
+    "defaultMessage": "{n} points left. Aim for 12 now and {next} on your next throw."
+  },
+  "molkky.advance": {
+    "defaultMessage": "{n} points left. Aim for pin 12 on its own to reach {total}."
+  },
+  "molkky.risk": {
+    "defaultMessage": "More than {n} resets your score to 25."
+  },
+  "molkky.lastChance": {
+    "defaultMessage": "Two misses in a row. Another miss eliminates you."
+  },
+  "molkky.out": {
+    "defaultMessage": "Eliminated"
+  },
   "molkky.title": {
     "defaultMessage": "Mölkky · 50 points"
   },
@@ -1253,9 +1115,6 @@
   "home.localNote": {
     "defaultMessage": "One phone for everyone. No account or network needed after installation."
   },
-  "home.backups": {
-    "defaultMessage": "My backups"
-  },
   "games.title": {
     "defaultMessage": "What shall we play?"
   },
@@ -1264,15 +1123,6 @@
   },
   "games.searchHint": {
     "defaultMessage": "Yams, darts…"
-  },
-  "games.toolsEyebrow": {
-    "defaultMessage": "From a file"
-  },
-  "games.toolsTitle": {
-    "defaultMessage": "Import a game"
-  },
-  "games.toolsHint": {
-    "defaultMessage": "Add game rules from a JSON file."
   },
   "games.kinds.yams": {
     "defaultMessage": "Dice & combinations"
@@ -1395,7 +1245,7 @@
     "defaultMessage": "Who’s joining the game?"
   },
   "players.detail": {
-    "defaultMessage": "Save a profile or add a guest to prepare your next matches."
+    "defaultMessage": "Add a player to prepare your next match."
   },
   "players.add": {
     "defaultMessage": "Add player"
@@ -1456,18 +1306,6 @@
   },
   "players.avatarLabels.gravatar": {
     "defaultMessage": "Gravatar"
-  },
-  "players.guest": {
-    "defaultMessage": "Guest without an account"
-  },
-  "players.guestHint": {
-    "defaultMessage": "A guest is saved on this device and can be reused."
-  },
-  "players.savedProfile": {
-    "defaultMessage": "Saved profile"
-  },
-  "players.guestBadge": {
-    "defaultMessage": "Guest"
   },
   "players.deletedBadge": {
     "defaultMessage": "Deleted"
@@ -1584,7 +1422,7 @@
     "defaultMessage": "Profile pages"
   },
   "players.error": {
-    "defaultMessage": "Unable to access profiles. Check browser storage, then try again."
+    "defaultMessage": "Unable to access profiles. Check device storage, then try again."
   },
   "players.retry": {
     "defaultMessage": "Try again"
@@ -1596,7 +1434,7 @@
     "defaultMessage": "Enter a nickname of 1 to 120 characters on a single line."
   },
   "players.invalidEmail": {
-    "defaultMessage": "Enter a valid email address for a saved profile with Gravatar."
+    "defaultMessage": "Enter a valid email address to use Gravatar."
   },
   "players.invalidAppearance": {
     "defaultMessage": "Choose a valid color and avatar."
@@ -1737,7 +1575,7 @@
     "defaultMessage": "Select distinct players and at least two complete teams, with no players left over (up to 32 teams and 256 players)."
   },
   "teams.error": {
-    "defaultMessage": "Unable to access teams. Check browser storage, then try again."
+    "defaultMessage": "Unable to access teams. Check device storage, then try again."
   },
   "teams.conflict": {
     "defaultMessage": "This team changed. Close this dialog, then reopen it to resume editing."
@@ -1793,20 +1631,35 @@
   "matches.missing": {
     "defaultMessage": "This match was not found on this device."
   },
+  "history.bust": {
+    "defaultMessage": "{line} · Bust, back to {total}"
+  },
+  "history.roundScore": {
+    "defaultMessage": "{points} pts"
+  },
+  "history.bonus": {
+    "defaultMessage": "{line} · Bonus +{bonus}"
+  },
+  "history.molkkyReset": {
+    "defaultMessage": "{name} scored {points}, back to {total}"
+  },
+  "history.molkkyEliminated": {
+    "defaultMessage": "{name} eliminated after three misses"
+  },
   "matches.finish": {
-    "defaultMessage": "Finish match"
+    "defaultMessage": "Match finished"
   },
   "matches.start": {
-    "defaultMessage": "Start match"
+    "defaultMessage": "Match started"
   },
   "matches.pause": {
-    "defaultMessage": "Pause"
+    "defaultMessage": "Match paused"
   },
   "matches.resume": {
-    "defaultMessage": "Resume match"
+    "defaultMessage": "Match resumed"
   },
   "matches.cancel": {
-    "defaultMessage": "Cancel match"
+    "defaultMessage": "Match canceled"
   },
   "matches.statuses.draft": {
     "defaultMessage": "Preparing"
@@ -2034,28 +1887,16 @@
     "defaultMessage": "Make it yours"
   },
   "settings.intro": {
-    "defaultMessage": "Customize your display and manage backups."
+    "defaultMessage": "Customize your display and manage sync."
   },
   "settings.loading": {
     "defaultMessage": "Loading local data…"
   },
   "settings.error": {
-    "defaultMessage": "Local storage unavailable. Check browser permissions and free space, then try again."
+    "defaultMessage": "Local storage unavailable. Check the free space on your device, then try again."
   },
   "settings.quota": {
     "defaultMessage": "This device’s storage is full. Free some space, then try again. Your existing data is preserved."
-  },
-  "settings.installTitle": {
-    "defaultMessage": "Take Scoretrackrr with you"
-  },
-  "settings.install": {
-    "defaultMessage": "On iPhone, open the site in Safari, then Share → Add to Home Screen. On Android, use Install app in your browser’s menu."
-  },
-  "settings.installDetail": {
-    "defaultMessage": "The first load requires Internet and an HTTPS address. Wait until navigation is available offline before disconnecting."
-  },
-  "settings.updates": {
-    "defaultMessage": "The app notifies you when a new version is ready. Check and install it in App updates."
   },
   "theme.title": {
     "defaultMessage": "Appearance"
@@ -2237,9 +2078,6 @@
   "yams.invalid": {
     "defaultMessage": "Invalid category or score. Check the category and dice."
   },
-  "backup.restored": {
-    "defaultMessage": "Import complete: {added} {added, plural, one {record added} other {records added}}, {duplicates} already present."
-  },
   "sharing.boundIdentity": {
     "defaultMessage": "Profile assigned by organizer: {name}"
   },
@@ -2287,7 +2125,7 @@
     "defaultMessage": "{points} points this round"
   },
   "flip.entry": {
-    "defaultMessage": "Round {round} · {name}: {points} points"
+    "defaultMessage": "Round {round} · {name}: {bust, select, 1 {Bust · } other {}}{points, plural, one {# point} other {# points}}"
   },
   "skull.round": {
     "defaultMessage": "Round {round} · {cards} {cards, plural, one {card} other {cards}} per player"
@@ -2296,7 +2134,7 @@
     "defaultMessage": "Round score: {score}"
   },
   "skull.entry": {
-    "defaultMessage": "Round {round} · {name}: {kind, select, 0 {bid} other {tricks won}} {value}",
+    "defaultMessage": "Round {round} · {name}: {kind, select, 0 {bid {value}} other {{value, plural, one {# trick won} other {# tricks won}}}}",
     "description": "Journal entry: kind 0 is a bid; other values are tricks won."
   },
   "skull.nextEntry": {
@@ -2335,6 +2173,10 @@
   "cricket.visit": {
     "defaultMessage": "Dart {dart} of 3"
   },
+  "cricket.entry": {
+    "defaultMessage": "{name} · {sector, select, 0 {Miss} other {{multiplier, select, 2 {Double} 3 {Triple} other {Single}} {sector, select, 25 {bull} other {{sector}}}}}",
+    "description": "Cricket history shows the hit segment. A hit can close a target without scoring any points."
+  },
   "cricket.cell": {
     "defaultMessage": "{name} · {target, select, 25 {bull} other {{target}}}: {marks} of 3 marks{marks, select, 3 { · closed} other {}}",
     "description": "Accessible cell label. target is a dartboard sector (25 means bull); marks ranges from 0 to 3."
@@ -2343,7 +2185,7 @@
     "defaultMessage": "Total for {darts} remaining {darts, plural, one {dart} other {darts}}"
   },
   "darts.visitEntry": {
-    "defaultMessage": "{name}: visit of {total} points{hasCheckout, select, yes { · double-out confirmed} other {}}"
+    "defaultMessage": "{name}: visit of {total, plural, one {# point} other {# points}}{hasCheckout, select, yes { · double-out confirmed} other {}}"
   },
   "darts.checkouts": {
     "defaultMessage": "Possible checkouts · {darts} {darts, plural, one {dart} other {darts}} remaining"
@@ -2352,13 +2194,13 @@
     "defaultMessage": "Page {page} of {pages} · {total} possible routes"
   },
   "darts.preview": {
-    "defaultMessage": "Hit: {points} points"
+    "defaultMessage": "Hit: {points, plural, one {# point} other {# points}}"
   },
   "darts.visit": {
     "defaultMessage": "Dart {dart} of 3 · visit start: {start}"
   },
   "darts.entry": {
-    "defaultMessage": "{name}: {sector, select, 0 {miss} other {{sector} × {multiplier}}} ({points} points)",
+    "defaultMessage": "{name}: {sector, select, 0 {miss} other {{sector} × {multiplier}}} ({points, plural, one {# point} other {# points}})",
     "description": "Recorded physical dart. sector 0 is a miss; points is the computed score."
   },
   "farkle.running": {
@@ -2374,7 +2216,7 @@
     "defaultMessage": "Selection: {points} points"
   },
   "farkle.entry": {
-    "defaultMessage": "{kind, select, 1 {{name} banks the turn’s points} other {{name} rolls {dice}}}"
+    "defaultMessage": "{kind, select, 1 {{name} banks {points} points} other {{name} rolls {dice} · {points, select, 0 {turn lost} other {keeps {kept} (+{points})}}}}"
   },
   "sixNimmt.round": {
     "defaultMessage": "Round {round}"
@@ -2386,7 +2228,7 @@
     "defaultMessage": "{name}’s penalties"
   },
   "sixNimmt.entry": {
-    "defaultMessage": "{name} · round {round}: {points} bullheads"
+    "defaultMessage": "{name} · round {round}: {points, plural, one {# bullhead} other {# bullheads}}"
   },
   "sixNimmt.nextEntry": {
     "defaultMessage": "Starting round {round}"
@@ -2405,7 +2247,7 @@
     "defaultMessage": "{name}’s turn"
   },
   "timesUp.entry": {
-    "defaultMessage": "{kind, select, 2 {{name}: {points} cards guessed} 0 {{name} · timer started} 1 {{name} · timer paused} 3 {{name} · timer reset} other {{name} · timer}}",
+    "defaultMessage": "{kind, select, 2 {{name}: {points, plural, one {# card guessed} other {# cards guessed}}} 0 {{name} · timer started} 1 {{name} · timer paused} 3 {{name} · timer reset} other {{name} · timer}}",
     "description": "Journal entry: kind 0=start, 1=pause, 2=scoring, 3=reset. points is used only for scoring."
   },
   "molkky.score": {
@@ -2506,10 +2348,10 @@
     "defaultMessage": "Entry for {name}: {values}"
   },
   "matches.correct": {
-    "defaultMessage": "Correct action #{sequence} — {score}"
+    "defaultMessage": "Action #{sequence} corrected — {score}"
   },
   "matches.undo": {
-    "defaultMessage": "Undo action #{sequence}"
+    "defaultMessage": "Action #{sequence} undone"
   },
   "matches.superseded": {
     "defaultMessage": "Replaced by action #{sequence}"
@@ -2586,7 +2428,7 @@
   },
   "language.help": {
     "defaultMessage": "By default, language follows your device. Unavailable languages use English. You can also choose a language.",
-    "description": "Language is stored on this device, works offline and is excluded from backup exports."
+    "description": "Language is stored on this device, works offline and is excluded from cloud sync."
   },
   "language.label": {
     "defaultMessage": "App language"
@@ -3036,7 +2878,7 @@
     "defaultMessage": "Fill one empty box. If no combination fits, scratch a box with 0. Each box is used once."
   },
   "ruleGuide.yams.turns": {
-    "defaultMessage": "Confirming a box passes play to the next player. Other columns stay locked; use correction mode to edit earlier entries."
+    "defaultMessage": "Confirming a box passes play to the next player. Other columns stay locked. Use Undo to correct the last score."
   },
   "ruleGuide.yams.legacy": {
     "defaultMessage": "This match retains the earlier free-entry grid without enforced turn order."
@@ -3377,6 +3219,9 @@
   "ruleGuide.skull.deal": {
     "defaultMessage": "Deal one card per player in round 1, then one more per round, capped at {maxCards} cards with this deck and roster."
   },
+  "ruleGuide.skull.duel": {
+    "defaultMessage": "With two players, remove Loot and deal a third hand face down. Flip the top card for Graybeard. He plays second unless he won the previous trick and leads. His Tigress is an Escape. Record only your own bids and tricks."
+  },
   "ruleGuide.skull.bid": {
     "defaultMessage": "Everyone bids before play. Confirm all bids, then play the hand with physical cards."
   },
@@ -3690,87 +3535,6 @@
   "about.technologies": {
     "defaultMessage": "Technologies"
   },
-  "about.releases": {
-    "defaultMessage": "GitHub releases"
-  },
-  "about.checkHint": {
-    "defaultMessage": "Checks the latest stable GitHub release only when requested. A connection is required."
-  },
-  "about.check": {
-    "defaultMessage": "Check for updates"
-  },
-  "about.checking": {
-    "defaultMessage": "Checking…"
-  },
-  "about.noRelease": {
-    "defaultMessage": "No stable release has been published on GitHub yet."
-  },
-  "about.viewRelease": {
-    "defaultMessage": "View release"
-  },
-  "about.published": {
-    "defaultMessage": "Published {date}"
-  },
-  "about.checked": {
-    "defaultMessage": "Last checked: {date}"
-  },
-  "about.results.available": {
-    "defaultMessage": "New version available: {version}."
-  },
-  "about.results.current": {
-    "defaultMessage": "You are using the latest published stable version ({version})."
-  },
-  "about.results.ahead": {
-    "defaultMessage": "Your version is newer than the latest published release ({version})."
-  },
-  "about.results.unknown": {
-    "defaultMessage": "Latest publication: {version}. Open the release to check its version."
-  },
-  "about.errors.offline": {
-    "defaultMessage": "Checking requires a connection. Try again when you are online."
-  },
-  "about.errors.rateLimited": {
-    "defaultMessage": "GitHub’s request limit has been reached. Try again later."
-  },
-  "about.errors.unavailable": {
-    "defaultMessage": "GitHub releases cannot be checked right now. Check your connection and try again."
-  },
-  "about.errors.invalidResponse": {
-    "defaultMessage": "GitHub’s response could not be used to check the version. Open the repository or try again later."
-  },
-  "about.errors.timeout": {
-    "defaultMessage": "GitHub is taking too long to respond. Try again shortly."
-  },
-  "about.errors.cancelled": {
-    "defaultMessage": "Check cancelled."
-  },
-  "about.stack.svelte": {
-    "defaultMessage": "Svelte"
-  },
-  "about.stack.sveltekit": {
-    "defaultMessage": "SvelteKit"
-  },
-  "about.stack.typescript": {
-    "defaultMessage": "TypeScript"
-  },
-  "about.stack.tailwind": {
-    "defaultMessage": "Tailwind CSS"
-  },
-  "about.stack.dexie": {
-    "defaultMessage": "Dexie · IndexedDB"
-  },
-  "about.stack.vite": {
-    "defaultMessage": "Vite"
-  },
-  "about.stack.icu": {
-    "defaultMessage": "IntlMessageFormat · ICU"
-  },
-  "about.stack.capacitor": {
-    "defaultMessage": "Capacitor · Bluetooth LE"
-  },
-  "about.stack.pwa": {
-    "defaultMessage": "PWA · Service Worker"
-  },
   "dartsCork.enable": {
     "defaultMessage": "Start with a cork"
   },
@@ -3803,66 +3567,6 @@
   },
   "ruleGuide.sources.ndfc": {
     "defaultMessage": "NDFC — official bull throw rule"
-  },
-  "pwaUpdate.title": {
-    "defaultMessage": "App updates"
-  },
-  "pwaUpdate.help": {
-    "defaultMessage": "The PWA checks its hosting site for new versions. Installing reloads the app and keeps your saved data."
-  },
-  "pwaUpdate.available": {
-    "defaultMessage": "An update is ready"
-  },
-  "pwaUpdate.notice": {
-    "defaultMessage": "Save your input before opening Settings to install it. The app never reloads automatically."
-  },
-  "pwaUpdate.open": {
-    "defaultMessage": "Update"
-  },
-  "pwaUpdate.later": {
-    "defaultMessage": "Later"
-  },
-  "pwaUpdate.check": {
-    "defaultMessage": "Check PWA updates"
-  },
-  "pwaUpdate.checking": {
-    "defaultMessage": "Checking…"
-  },
-  "pwaUpdate.apply": {
-    "defaultMessage": "Install and reload"
-  },
-  "pwaUpdate.applying": {
-    "defaultMessage": "Installing and reloading…"
-  },
-  "pwaUpdate.ready": {
-    "defaultMessage": "The new version is downloaded and ready to install."
-  },
-  "pwaUpdate.current": {
-    "defaultMessage": "Your app is up to date on this site."
-  },
-  "pwaUpdate.beforeApply": {
-    "defaultMessage": "Pause or finish your games, then close other Scoretrackrr tabs and windows. Save any unfinished input before leaving its page."
-  },
-  "pwaUpdate.unsupported": {
-    "defaultMessage": "Updates are available in the production version, in a browser that supports PWAs."
-  },
-  "pwaUpdate.errors.offline": {
-    "defaultMessage": "Reconnect to check for updates. A version already downloaded can be installed offline."
-  },
-  "pwaUpdate.errors.checkFailed": {
-    "defaultMessage": "The update could not be checked or downloaded. Your current version remains available; try again later."
-  },
-  "pwaUpdate.errors.otherTabs": {
-    "defaultMessage": "Close other Scoretrackrr tabs and windows, then try again."
-  },
-  "pwaUpdate.errors.activationFailed": {
-    "defaultMessage": "The update could not be applied. Try again, or close all app windows before reopening it."
-  },
-  "pwaUpdate.errors.gameRunning": {
-    "defaultMessage": "A game is running. Pause or finish it before installing the update."
-  },
-  "pwaUpdate.errors.storage": {
-    "defaultMessage": "Local storage is unavailable. Updating is blocked to protect your games."
   },
   "matches.controlsError": {
     "defaultMessage": "The game controls could not be loaded. Your saved scores are preserved. Try again."
@@ -4446,10 +4150,58 @@
   "scoreSheet.dominoes.scoring": {
     "defaultMessage": "This sheet uses the sum of the opponents’ remaining pips. Agree on this scoring convention before starting."
   },
-  "pwaInstall.action": {
-    "defaultMessage": "Install app"
+  "native.oneLeg": {
+    "defaultMessage": "One leg"
   },
-  "pwaInstall.fallback": {
-    "defaultMessage": "To install Scoretrackrr, use your browser menu."
+  "native.noSets": {
+    "defaultMessage": "No sets"
+  },
+  "native.corkPosition": {
+    "defaultMessage": "Cork winner · position (0 = no cork)"
+  },
+  "native.expansion": {
+    "defaultMessage": "Expansion"
+  },
+  "native.noExpansion": {
+    "defaultMessage": "None"
+  },
+  "native.cricketBull": {
+    "defaultMessage": "B"
+  },
+  "native.misses": {
+    "defaultMessage": "Misses {count}/3"
+  },
+  "native.throw": {
+    "defaultMessage": "Throw {number}"
+  },
+  "native.seconds": {
+    "defaultMessage": "{count} s"
+  },
+  "native.libraryLimit": {
+    "defaultMessage": "Library size limit reached. Back up your data and free up space before trying again."
+  },
+  "native.conflict": {
+    "defaultMessage": "Backup conflict. Your library has not changed."
+  },
+  "native.rematchRosterChanged": {
+    "defaultMessage": "The lineup has changed. Start a new match to choose players or teams."
+  },
+  "native.bracketConflict": {
+    "defaultMessage": "This would change the lineup of a round already started. Check the tournament bracket."
+  },
+  "native.eventLineup": {
+    "defaultMessage": "Check the number of participants and team sizes. Each player can join only one team in this competition."
+  },
+  "native.eventRoster": {
+    "defaultMessage": "This change would prevent a match from starting. Check the lineup or finish the competition first."
+  },
+  "native.lastNightResult": {
+    "defaultMessage": "This is the only result of a finished game night. Delete the game night before deleting the match."
+  },
+  "native.staleEntry": {
+    "defaultMessage": "The match has changed. Check the current turn and try again."
+  },
+  "native.invalid": {
+    "defaultMessage": "Check your entries and the match rules."
   }
 }

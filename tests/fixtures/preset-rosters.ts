@@ -1,4 +1,4 @@
-import { LocalDatabase } from '../../src/lib/storage/database';
+import type { LocalDatabase } from '../../src/lib/storage/database';
 import { LocalRepository } from '../../src/lib/storage/repository';
 import { timestamp } from './journal';
 export function countDatabaseReads(db: LocalDatabase) {
@@ -47,8 +47,7 @@ export function countDatabaseReads(db: LocalDatabase) {
     },
   };
 }
-export async function presetRosterFixture(teamCount: number) {
-  const db = new LocalDatabase(crypto.randomUUID());
+export async function presetRosterFixture(db: LocalDatabase, teamCount: number) {
   const counter = countDatabaseReads(db);
   const repository = new LocalRepository(db);
   const teamIds: string[] = [];
@@ -59,7 +58,6 @@ export async function presetRosterFixture(teamCount: number) {
         id,
         displayName: id,
         color: '#2459d3',
-        isGuest: true,
         createdAt: timestamp,
         updatedAt: timestamp,
       });

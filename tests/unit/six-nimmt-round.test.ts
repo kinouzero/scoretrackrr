@@ -1,44 +1,13 @@
-import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
-import { seedJournal, timestamp } from '../fixtures/journal';
-import { LocalDatabase } from '../../src/lib/storage/database';
-import { CatalogRepository } from '../../src/lib/storage/catalog';
-import { DeclarativeRepository } from '../../src/lib/storage/declarative';
+import { openDatabase } from '../fixtures/database';
+import { describe, expect, it } from 'vitest';
+import { timestamp, startRound } from '../fixtures/journal';
 import { MatchJournal, type JournalSubmission } from '../../src/lib/storage/journal';
 import { submitSixNimmtRound, type SixNimmtRoundSubmission } from '../../src/lib/storage/six-nimmt';
 import { sixNimmtVersion } from '../../src/lib/domain/games/six-nimmt';
 
-const databases: LocalDatabase[] = [];
-afterEach(async () => {
-  for (const db of databases.splice(0)) await db.delete();
-});
 async function setup() {
-  const db = new LocalDatabase(`six-round-${crypto.randomUUID()}`);
-  databases.push(db);
-  await seedJournal(db);
-  await new CatalogRepository(db).initialize(timestamp);
-  const match = await new DeclarativeRepository(db).create({
-    id: 'six-round',
-    versionId: sixNimmtVersion('').id,
-    mode: 'individual',
-    playerIds: ['alice', 'lucas', 'emma'],
-    teams: [],
-    organizerPlayerId: 'alice',
-    cooperativeName: '',
-    createdAt: timestamp,
-  });
-  const journal = new MatchJournal(db);
-  await db.readOrCreateDeviceId('test-device');
-  await journal.submit({
-    matchId: match.id,
-    eventId: 'start',
-    commandId: 'start',
-    actorPlayerId: 'alice',
-    deviceId: 'test-device',
-    timestamp,
-    expectedVersion: 0,
-    action: { type: 'start' },
-  });
+  const db = openDatabase(`six-round-${crypto.randomUUID()}`);
+  const { journal, match } = await startRound(db, 'six-round', sixNimmtVersion('').id);
   const input = (
     scores: SixNimmtRoundSubmission['scores'],
     expectedVersion = 1,
@@ -181,21 +150,17 @@ describe('atomic 6 nimmt! round forms', () => {
   });
   it('allows only one of two concurrent round forms to commit', async () => {
     const { db, journal, match, input } = await setup();
-    const other = new LocalDatabase(db.name);
-    try {
-      const submission = input([
-        { ownerId: 'alice', points: 1 },
-        { ownerId: 'lucas', points: 2 },
-        { ownerId: 'emma', points: 3 },
-      ]);
-      const results = await Promise.allSettled([
-        submitSixNimmtRound(db, journal, submission),
-        submitSixNimmtRound(other, new MatchJournal(other), submission),
-      ]);
-      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-      expect((await journal.read(match.id)).audit).toHaveLength(4);
-    } finally {
-      other.close();
-    }
+    const other = openDatabase(db.name);
+    const submission = input([
+      { ownerId: 'alice', points: 1 },
+      { ownerId: 'lucas', points: 2 },
+      { ownerId: 'emma', points: 3 },
+    ]);
+    const results = await Promise.allSettled([
+      submitSixNimmtRound(db, journal, submission),
+      submitSixNimmtRound(other, new MatchJournal(other), submission),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect((await journal.read(match.id)).audit).toHaveLength(4);
   });
 });

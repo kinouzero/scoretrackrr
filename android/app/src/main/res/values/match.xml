@@ -41,7 +41,6 @@
     <string name="match_before">Before saving</string>
     <string name="match_options">Score entry</string>
     <string name="match_clock">%1$02d:%2$02d</string>
-    <string name="match_ranking">Final standings</string>
     <string name="match_turn">%1$s’s turn</string>
     <string name="match_page">%1$d / %2$d</string>
     <string name="match_decrease">Decrease %1$s</string>
@@ -52,7 +51,6 @@
     <string name="match_throwing">Throwing</string>
     <string name="match_target">Target</string>
     <string name="match_suggest">Suggested checkout</string>
-    <string name="match_routes">Possible checkouts</string>
     <string name="match_visits">Visit %1$d</string>
     <string name="match_legs">Legs %1$d</string>
     <string name="match_sets">Sets %1$d</string>
@@ -82,4 +80,5 @@
     <string name="match_surprises">Player limit reduced to %1$d. Card passing and variable-length rows are disabled.</string>
     <string name="match_too_many">Reduce the number of participants to %1$d or fewer.</string>
     <string name="match_player_limit">Teams can include up to 256 players in total.</string>
+    <string name="match_other_routes">Other checkouts</string>
 </resources>

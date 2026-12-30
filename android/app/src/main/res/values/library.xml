@@ -1,13 +1,15 @@
 <resources>
     <string name="games_recent_matches">Recent matches</string>
     <string name="games_all_matches">Full history</string>
-    <string name="games_search">Search games</string>
     <string name="games_empty">No games match these filters.</string>
     <string name="players_empty">Add a player to get started.</string>
     <string name="players_create_title">A new player</string>
     <string name="players_edit_title">Edit profile</string>
     <string name="players_name">Nickname</string>
     <string name="players_identity_title">Identity</string>
+    <string name="players_primary">Primary profile</string>
+    <string name="players_primary_hint">Stats open on this player on this device.</string>
+    <string name="players_me">Me</string>
     <string name="players_appearance_title">Appearance</string>
     <string name="players_color">Color</string>
     <string name="players_avatar">Avatar</string>
@@ -51,6 +53,7 @@
     <string name="history_status">Match status</string>
     <string name="stats_title">Statistics</string>
     <string name="stats_empty">No results yet</string>
+    <string name="stats_empty_player">%1$s has no finished matches yet.</string>
     <string name="stats_empty_hint">Finish a match to see your first rankings and head-to-head results.</string>
     <string name="stats_no_teams">No team matches yet</string>
     <string name="stats_no_teams_hint">Team results will appear here after your first team match.</string>
@@ -76,6 +79,18 @@
     <string name="stats_short_draws">T</string>
     <string name="settings_sound_title">Darts</string>
     <string name="settings_darts_sound">Darts sound effects</string>
+    <string name="sound_style">Sound style</string>
+    <string name="sound_classic">Classic</string>
+    <string name="sound_arcade">Arcade</string>
+    <string name="sound_percussion">Percussion</string>
+    <string name="sound_crystal">Crystal</string>
+    <string name="sound_sitcom">Sitcom</string>
+    <string name="sound_bull">Bull</string>
+    <string name="sound_high">High score</string>
+    <string name="sound_maximum">Maximum score</string>
+    <string name="sound_leg_win">Leg won</string>
+    <string name="sound_win">Match won</string>
+    <string name="preview_sitcom">Preview a sound</string>
     <string name="language_label">App language</string>
     <string name="theme_label">Theme</string>
     <string name="about_github">Source code on GitHub</string>
@@ -98,4 +113,15 @@
     <string name="reset_filters">Reset filters</string>
     <string name="team_or_player_name">Team or player name</string>
     <string name="clear_search">Clear search</string>
+    <string name="result_entries">Score entries</string>
+    <string name="result_draw">Tie</string>
+    <string name="history_series">Match series</string>
+    <string name="history_actions">Match actions</string>
+    <string name="quick_events">Events</string>
+    <string name="quick_tables">Tables</string>
+    <string name="quick_ideas">Ideas</string>
+    <string name="quick_lab">Darts lab</string>
+    <string name="setup_standard">Standard rules</string>
+    <string name="setup_individual">Individual</string>
+    <string name="match_total">Total</string>
 </resources>

@@ -1,16 +1,21 @@
-import Charts
 import SwiftUI
 
 struct Statistics: View {
   @EnvironmentObject private var store: ScoreStore
   @Environment(\.dynamicTypeSize) private var type
   @Binding var filters: StatsFilters
+  private enum Screen { case general, opponents, progress }
+  @State private var screen = Screen.general
+  @State private var period = 6
+  @State private var focus: Date?
+  @State private var gamePage = 0
+  @State private var darts = false
 
   var body: some View {
-    let data = StatsData(library: store.library, filters: filters)
-    let activity = StatsActivity(store.library.results, filters: data.filters)
+    let data = StatsData(
+      library: store.library, filters: filters, primaryPlayerID: store.primaryPlayerID)
     GeometryReader { geo in
-      let wide = geo.size.width >= 680 && type <= .xLarge
+      let wide = PageLayout.wide(geo.size.width, type)
       let horizontal =
         wide
         ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
@@ -19,58 +24,135 @@ struct Statistics: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 16) {
             PageHeading(icon: Area.stats.symbol, title: L("Statistics"))
-            SeasonsButton(filters: filters)
-            controls(data, wide: wide).id("filters")
-            if data.rows.isEmpty {
+            tabs.id("screens")
+            if screen == .general && !data.rows.isEmpty
+              && (data.selected != nil || data.profile == nil)
+            {
+              horizontal {
+                if let selected = data.selected {
+                  resultCard(selected)
+                } else {
+                  totals(data, StatsActivity(store.library.results, filters: data.filters))
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                  controls(data, wide: false)
+                  reports
+                }.frame(maxWidth: .infinity)
+              }
+            } else {
+              controls(data, wide: wide)
+            }
+            if let profile = data.profile, data.selected == nil {
+              EmptyCard(
+                icon: Area.stats.symbol,
+                title: String(format: L("No finished matches for %@ yet."), profile.name))
+              if !data.rows.isEmpty { standingsButton }
+            } else if data.rows.isEmpty {
               EmptyCard(
                 icon: Area.stats.symbol,
                 title: filters.teams
                   ? L("No finished team matches yet.") : L("Finish a match to see your stats."))
-            } else {
+            } else if screen == .progress {
+              let activity = StatsActivity(
+                store.library.results, filters: data.filters, period: period, focus: focus)
               horizontal {
-                VStack(alignment: .leading, spacing: 16) {
-                  if let selected = data.selected {
-                    resultCard(selected)
-                  } else {
-                    let metrics =
-                      type.isAccessibilitySize
-                      ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-                    metrics {
-                      metric(L("Matches"), activity.played, Area.matches.symbol)
-                      Divider()
-                      metric(
-                        filters.teams ? L("Teams") : L("Players"), data.rows.count,
-                        filters.teams ? "person.3" : Area.players.symbol)
-                      Divider()
-                      metric(L("Games"), activity.games.count, Area.games.symbol)
-                    }.fixedSize(horizontal: false, vertical: true).card()
-                  }
-                  Standings(data: data) { filters.person = $0 }
-                    .id(data.filters)
-                }.frame(maxWidth: .infinity)
-                VStack(spacing: 16) {
-                  ActivityChart(months: activity.months)
-                  if data.filters.game.isEmpty {
-                    gamesChart(activity, detail: data.selected != nil)
-                  }
-                }.frame(width: wide ? min(380, geo.size.width * 0.385) : nil)
+                ActivityChart(
+                  activity: activity, detail: data.selected != nil, period: $period, focus: $focus)
+                if data.filters.game.isEmpty && !activity.games.isEmpty {
+                  gamesChart(activity, detail: data.selected != nil)
+                }
               }
-              Text(
-                filters.teams
-                  ? L("Tied leaders get a tie. Other participants get a loss.")
-                  : L(
-                    "Players also receive their team’s result. Tied leaders get a tie. Other participants get a loss."
-                  )
-              )
-              .font(.footnote).foregroundStyle(Color.muted)
+            } else if screen == .opponents || data.selected == nil {
+              if screen == .opponents && data.selected == nil {
+                Text(L("Choose a profile to see its opponents.")).font(.subheadline)
+                  .foregroundStyle(Color.muted)
+              }
+              Standings(data: data) { filters.person = $0 }
+                .id(data.filters)
+            }
+            if screen == .general {
+              if let person = data.profile, !filters.teams, data.filters.game.isEmpty,
+                person.id == store.primaryPlayerID
+              {
+                PersonalDashboard(player: person).id(person.id)
+              }
+              if data.rows.isEmpty || (data.profile != nil && data.selected == nil) { reports }
+              if !data.rows.isEmpty {
+                Text(
+                  filters.teams
+                    ? L("Tied leaders get a tie. Other participants get a loss.")
+                    : L(
+                      "Players also receive their team’s result. Tied leaders get a tie. Other participants get a loss."
+                    )
+                )
+                .font(.footnote).foregroundStyle(Color.muted)
+              }
             }
           }.page()
         }
-        .onChange(of: data.filters) { _ in scroll.scrollTo("filters", anchor: .top) }
+        .onChange(of: data.filters) { _ in
+          gamePage = 0
+          scroll.scrollTo("screens", anchor: .top)
+        }
+        .onChange(of: screen) { _ in scroll.scrollTo("screens", anchor: .top) }
+        .onChange(of: period) { _ in
+          focus = nil
+          gamePage = 0
+        }
+        .onChange(of: focus) { _ in gamePage = 0 }
       }
+    }
+    .sheet(isPresented: $darts) {
+      PlaySheet(title: L("Darts statistics")) {
+        DartsStatistics(selectedPlayer: filters.teams ? nil : data.profile)
+      }.editor(store)
     }
     .onAppear { if filters != data.filters { filters = data.filters } }
     .onChange(of: filters != data.filters) { stale in if stale { filters = data.filters } }
+  }
+
+  private var tabs: some View {
+    ViewThatFits(in: .horizontal) {
+      Picker(L("Statistics"), selection: $screen) {
+        Text(L("General")).tag(Screen.general)
+        Text(L("Head-to-head matches")).tag(Screen.opponents)
+        Text(L("Progress")).tag(Screen.progress)
+      }.pickerStyle(.segmented).controlSize(.large).fixedSize()
+      Menu {
+        Picker(L("Statistics"), selection: $screen) {
+          Text(L("General")).tag(Screen.general)
+          Text(L("Head-to-head matches")).tag(Screen.opponents)
+          Text(L("Progress")).tag(Screen.progress)
+        }
+      } label: {
+        Label(
+          screen == .general
+            ? L("General") : screen == .opponents ? L("Head-to-head matches") : L("Progress"),
+          systemImage: "chevron.down")
+      }.buttonStyle(ActionStyle(outline: true))
+    }
+  }
+
+  private var reports: some View {
+    ShortcutGrid {
+      SeasonsButton(filters: filters)
+      Shortcut(title: L("Darts"), icon: "scope") { darts = true }
+    }
+  }
+
+  private func totals(_ data: StatsData, _ activity: StatsActivity) -> some View {
+    let metrics =
+      type.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+    return metrics {
+      metric(L("Matches"), activity.played, Area.matches.symbol)
+      Divider()
+      metric(
+        filters.teams ? L("Teams") : L("Players"), data.rows.count,
+        filters.teams ? "person.3" : Area.players.symbol)
+      Divider()
+      metric(L("Games"), activity.games.count, Area.games.symbol)
+    }.fixedSize(horizontal: false, vertical: true).card()
   }
 
   private func controls(_ data: StatsData, wide: Bool) -> some View {
@@ -85,19 +167,23 @@ struct Statistics: View {
       PeopleTabs(
         teams: Binding(
           get: { filters.teams },
-          set: {
-            filters = StatsFilters(teams: $0, game: data.filters.game)
+          set: { teams in
+            guard teams != filters.teams else { return }
+            filters = StatsFilters(
+              teams: teams, game: data.filters.game,
+              person: teams ? "" : store.primaryPlayerID ?? "")
           }))
-      if !data.rows.isEmpty {
+      if !data.people.isEmpty {
         inputs {
-          ChoiceMenu(
-            title: L("Game"), choices: [Choice(id: "", name: L("All games"))] + data.games,
-            selected: Binding(get: { data.filters.game }, set: { filters.game = $0 }))
+          if !data.games.isEmpty {
+            ChoiceMenu(
+              title: L("Game"), choices: [Choice(id: "", name: L("All games"))] + data.games,
+              selected: Binding(get: { data.filters.game }, set: { filters.game = $0 }))
+          }
           ChoiceMenu(
             title: filters.teams ? L("Team") : L("Player"),
             choices: [Choice(id: "", name: filters.teams ? L("All teams") : L("All players"))]
-              + data.rows.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-              .map { Choice(id: $0.id, name: $0.name) },
+              + data.people,
             selected: Binding(get: { data.filters.person }, set: { filters.person = $0 }))
         }
       }
@@ -115,6 +201,15 @@ struct Statistics: View {
       .accessibilityElement(children: .combine)
   }
 
+  private var standingsButton: some View {
+    Button {
+      filters.person = ""
+    } label: {
+      Label(L("Standings"), systemImage: "arrow.left")
+    }
+    .buttonStyle(ActionStyle(expand: false, outline: true))
+  }
+
   private func resultCard(_ row: Statistic) -> some View {
     let pct = Double(row.wins) / Double(max(row.played, 1))
     let layout =
@@ -128,12 +223,7 @@ struct Statistics: View {
           Text(L("Matches") + " · \(row.played)").font(.caption).foregroundStyle(Color.muted)
         }
         if type <= .xLarge { Spacer() }
-        Button {
-          filters.person = ""
-        } label: {
-          Label(L("Standings"), systemImage: "arrow.left")
-        }
-        .buttonStyle(ActionStyle(expand: false, outline: true))
+        standingsButton
       }
       layout {
         ZStack {
@@ -157,18 +247,21 @@ struct Statistics: View {
       }
       Divider()
       if let form = row.form {
-        VStack(spacing: 10) {
+        DisclosureGroup {
+          VStack(spacing: 10) {
+            detail(L("Longest winning streak"), form.best, .ocean)
+            if let points = form.bestPoints {
+              LabeledContent(L("Personal best"), value: points.formatted())
+            }
+            if let trend = form.trend {
+              LabeledContent(
+                L("Win rate · last 5 vs previous 5"),
+                value: (trend > 0 ? "+" : "") + "\(trend) " + L("pts"))
+            }
+          }.font(.subheadline).padding(.top, 8)
+        } label: {
           detail(L("Current winning streak"), form.current, .positive)
-          detail(L("Longest winning streak"), form.best, .ocean)
-          if let points = form.bestPoints {
-            LabeledContent(L("Personal best"), value: points.formatted())
-          }
-          if let trend = form.trend {
-            LabeledContent(
-              L("Win rate · last 5 vs previous 5"),
-              value: (trend > 0 ? "+" : "") + "\(trend) " + L("pts"))
-          }
-        }.font(.subheadline)
+        }
       }
       Text(L("Recent results")).font(.footnote.bold())
       TagFlow(gap: 4) {
@@ -198,8 +291,10 @@ struct Statistics: View {
 
   private func gamesChart(_ activity: StatsActivity, detail: Bool) -> some View {
     VStack(alignment: .leading, spacing: 12) {
-      Label(detail ? L("Wins by game") : L("Matches by game"), systemImage: "dice").font(.headline)
-      ForEach(activity.games) { game in
+      SectionHeading(title: detail ? L("Wins by game") : L("Matches by game"), icon: "dice")
+      let pages = (activity.games.count + 4) / 5
+      let index = min(gamePage, max(0, pages - 1))
+      ForEach(activity.games.dropFirst(index * 5).prefix(5)) { game in
         Button {
           filters.game = game.id
         } label: {
@@ -220,6 +315,7 @@ struct Statistics: View {
           }.frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain)
       }
+      if pages > 1 { Pages(index: index, count: pages) { gamePage = $0 } }
     }.card()
   }
 }
@@ -228,7 +324,7 @@ private struct Standings: View {
   let data: StatsData
   let select: (String) -> Void
   @State private var page = 0
-  private let pageSize = 10
+  private let pageSize = 5
 
   var body: some View {
     let opponents = data.selected != nil
@@ -237,10 +333,10 @@ private struct Standings: View {
     let index = min(page, max(0, pages - 1))
     let visible = list.dropFirst(index * pageSize).prefix(pageSize)
     VStack(alignment: .leading, spacing: 10) {
-      Label(
-        opponents ? L("Head-to-head") : L("Standings"),
-        systemImage: opponents ? "person.2" : "list.number"
-      ).font(.headline)
+      SectionHeading(
+        title: opponents ? L("Head-to-head") : L("Standings"),
+        icon: opponents ? "person.2" : "list.number"
+      )
       if opponents {
         Text(
           data.filters.teams
@@ -272,6 +368,10 @@ private struct Standings: View {
 
   private func summary(_ row: Statistic, selectable: Bool) -> some View {
     let rate = Double(row.wins) / Double(max(1, row.played))
+    let duels = selectable ? [] : Array((row.recent ?? []).reversed())
+    let spoken = duels.map {
+      $0 == "wins" ? L("Wins") : $0 == "losses" ? L("Losses") : L("Draws")
+    }
     return VStack(alignment: .leading, spacing: 6) {
       HStack {
         Text(row.name).font(.subheadline.bold()).multilineTextAlignment(.leading)
@@ -289,10 +389,10 @@ private struct Standings: View {
         Text("\(row.draws) \(L("T"))").foregroundStyle(Color.muted)
       }.font(.caption.bold()).monospacedDigit()
       ProgressView(value: rate).accessibilityHidden(true)
-      if !selectable, let outcomes = row.recent, !outcomes.isEmpty {
+      if !duels.isEmpty {
         Text(
           L("Recent duels") + " · "
-            + outcomes.reversed().map {
+            + duels.map {
               $0 == "wins" ? L("W") : $0 == "losses" ? L("L") : L("T")
             }.joined(separator: "  ")
         ).font(.caption.bold())
@@ -303,24 +403,87 @@ private struct Standings: View {
     .accessibilityLabel(row.name)
     .accessibilityValue(
       "\(L("Matches")) \(row.played), \(L("Wins")) \(row.wins), \(L("Losses")) \(row.losses), \(L("Draws")) \(row.draws), \(L("Win rate")) \(rate.formatted(.percent.precision(.fractionLength(0))))"
+        + (spoken.isEmpty ? "" : ", " + L("Recent duels") + ", " + spoken.joined(separator: ", "))
     )
   }
 }
 
 private struct ActivityChart: View {
-  let months: [StatsActivity.Month]
+  let activity: StatsActivity
+  let detail: Bool
+  @Binding var period: Int
+  @Binding var focus: Date?
+  @ScaledMetric(relativeTo: .caption) private var columnWidth: CGFloat = 46
+
+  private var selected: Date? { activity.months.first { $0.id == focus }?.id }
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 18) {
-      Label(L("Last six months"), systemImage: "chart.bar").font(.headline)
-      let label = Date.FormatStyle(locale: Locale(identifier: appLanguage)).month(.abbreviated)
-      Chart(months) { month in
-        BarMark(
-          x: .value(L("Month"), month.id.formatted(label)), y: .value(L("Matches"), month.count)
-        )
-        .foregroundStyle(Color.ocean).cornerRadius(4)
-        .annotation(position: .top) { Text("\(month.count)").font(.caption2.bold()) }
+    let locale = Locale(identifier: appLanguage)
+    let label = Date.FormatStyle(locale: locale).month(.abbreviated)
+    let full = Date.FormatStyle(locale: locale).month(.wide).year()
+    let peak = max(1, activity.months.map(\.count).max() ?? 1)
+    return VStack(alignment: .leading, spacing: 12) {
+      SectionHeading(title: L("Activity"), icon: "chart.bar")
+      Picker(L("Months shown"), selection: $period) {
+        ForEach([3, 6, 12], id: \.self) { count in
+          Text(String(format: L("%d months"), count)).tag(count)
+        }
+      }.pickerStyle(.segmented).controlSize(.large)
+      GeometryReader { geo in
+        ScrollViewReader { reader in
+          ScrollView(.horizontal) {
+            HStack(alignment: .bottom, spacing: 0) {
+              ForEach(activity.months) { month in
+                let active = month.id == selected
+                Button {
+                  focus = active ? nil : month.id
+                } label: {
+                  VStack(spacing: 5) {
+                    Text(String(month.count)).font(.caption.bold()).monospacedDigit()
+                    RoundedRectangle(cornerRadius: 4)
+                      .fill(
+                        active ? Color.positive : Color.ocean.opacity(selected == nil ? 1 : 0.45)
+                      )
+                      .frame(width: 22, height: max(2, 78 * CGFloat(month.count) / CGFloat(peak)))
+                    Text(month.id.formatted(label)).font(.caption)
+                  }
+                  .frame(
+                    width: max(columnWidth, geo.size.width / CGFloat(period)),
+                    height: geo.size.height, alignment: .bottom
+                  ).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(month.id.formatted(full))
+                .accessibilityValue(L("Matches") + " · " + String(month.count))
+                .accessibilityAddTraits(active ? .isSelected : [])
+              }
+            }
+          }
+          .onAppear {
+            if let target = selected ?? activity.months.last?.id {
+              reader.scrollTo(target, anchor: .trailing)
+            }
+          }
+          .onChange(of: period) { _ in
+            if let target = activity.months.last?.id { reader.scrollTo(target, anchor: .trailing) }
+          }
+        }
+      }.frame(height: 88 + columnWidth)
+      HStack {
+        Text(selected?.formatted(full) ?? L("All months")).font(.headline)
+        Spacer()
+        if selected != nil {
+          Button {
+            focus = nil
+          } label: {
+            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+          }.accessibilityLabel(L("All months"))
+        }
       }
-      .chartYAxis(.hidden).frame(height: 146)
+      LabeledContent(L("Matches"), value: String(activity.played))
+      if detail {
+        LabeledContent(L("Wins"), value: String(activity.games.reduce(0) { $0 + $1.wins }))
+      }
     }.card()
   }
 }

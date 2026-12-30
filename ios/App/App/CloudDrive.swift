@@ -10,11 +10,31 @@ actor CloudDrive {
     enum Failure: Error { case unavailable, accountChanged, pending, changed, stale, unresolved, missing }
     enum Pause: String, Codable { case recovered, conflict, stale }
 
+    struct LastTransfer: Codable, Equatable {
+        let date: Date
+        let sending: Bool
+    }
+
     struct Checkpoint: Codable {
         enum Action { case idle, send, receive, acknowledge }
 
         let local: String
         let remote: String
+        let lastTransfer: LastTransfer?
+
+        init(local: String, remote: String, lastTransfer: LastTransfer? = nil) {
+            self.local = local
+            self.remote = remote
+            self.lastTransfer = lastTransfer
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            local = try values.decode(String.self, forKey: .local)
+            remote = try values.decode(String.self, forKey: .remote)
+            // A damaged display date must not hide a conflict or prevent recovery from unlinking.
+            lastTransfer = try? values.decode(LastTransfer.self, forKey: .lastTransfer)
+        }
 
         var isValid: Bool {
             func isDigest(_ value: String) -> Bool {
@@ -105,10 +125,10 @@ actor CloudDrive {
         guard current.isEqual(saved) else { throw Failure.accountChanged }
     }
 
-    func status() throws -> (enabled: Bool, linked: Bool, pause: Pause?) {
-        guard files.fileExists(atPath: settings.path) else { return (false, false, nil) }
+    func status() throws -> (enabled: Bool, linked: Bool, pause: Pause?, lastTransfer: LastTransfer?) {
+        guard files.fileExists(atPath: settings.path) else { return (false, false, nil, nil) }
         let current = try binding()
-        return (true, current.checkpoint != nil, current.pause)
+        return (true, current.checkpoint != nil, current.pause, current.checkpoint?.lastTransfer)
     }
 
     func pauseSync(_ reason: Pause) throws {
@@ -137,9 +157,11 @@ actor CloudDrive {
         return current.pause == nil ? current.checkpoint : nil
     }
 
-    func acknowledge(local: String, remote: String) throws {
+    func acknowledge(local: String, remote: String, transfer: LastTransfer? = nil) throws {
         var current = try binding()
-        current.checkpoint = Checkpoint(local: local, remote: remote)
+        // Matching revisions can advance the checkpoint without transferring a library.
+        current.checkpoint = Checkpoint(
+            local: local, remote: remote, lastTransfer: transfer ?? current.checkpoint?.lastTransfer)
         current.pause = nil
         try save(current)
     }

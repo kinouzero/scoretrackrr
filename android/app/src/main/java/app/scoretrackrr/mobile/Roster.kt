@@ -2,6 +2,10 @@ package app.scoretrackrr.mobile
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -33,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
@@ -173,8 +178,57 @@ internal fun matchingProfiles(rows: List<JSONObject>, search: String,
 }
 
 @Composable
-internal fun RosterScreen(store: Engine, groups: () -> Unit) {
-    var teams by rememberSaveable { mutableStateOf(false) }
+internal fun SectionTabs(labels: List<String>, selected: Int, change: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.widthIn(max = 680.dp).fillMaxWidth().clip(controlShape)
+        .background(colors.surfaceContainer).padding(4.dp)) {
+        val target = maxWidth / labels.size
+        val scroll = if (target < 124.dp * scale) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+        Row(Modifier.fillMaxWidth().selectableGroup().then(scroll)) {
+            labels.forEachIndexed { index, label ->
+                val active = selected == index
+                Box(Modifier.widthIn(min = target).heightIn(min = 48.dp).clip(controlShape)
+                    .background(if (active) colors.surface else Color.Transparent)
+                    .selectable(active, role = Role.RadioButton) { change(index) }.padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text(label, color = if (active) colors.primary else colors.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DirectoryTabs(selected: Int, change: (Int) -> Unit) {
+    SectionTabs(listOf(tr(R.string.players), tr(R.string.teams), tr(R.string.directory_groups)), selected) {
+        if (it != selected) change(it)
+    }
+}
+
+@Composable
+internal fun SwipeProfile(modifier: Modifier, enabled: Boolean, remove: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState()
+    LaunchedEffect(state.currentValue) {
+        if (state.currentValue == SwipeToDismissBoxValue.EndToStart) {
+            if (enabled) remove()
+            state.reset()
+        }
+    }
+    SwipeToDismissBox(state, modifier = modifier.clip(cardShape), enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = enabled, backgroundContent = {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer)
+                .padding(end = 16.dp), contentAlignment = Alignment.CenterEnd) {
+                Icon(LineIcons.Trash, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        }) { content() }
+}
+
+@Composable
+internal fun RosterScreen(store: Engine) {
+    var section by rememberSaveable { mutableIntStateOf(0) }
+    val teams = section == 1
     var playerSearch by rememberSaveable { mutableStateOf("") }
     var teamSearch by rememberSaveable { mutableStateOf("") }
     val search = if (teams) teamSearch else playerSearch
@@ -182,8 +236,16 @@ internal fun RosterScreen(store: Engine, groups: () -> Unit) {
     var remove by rememberSaveable { mutableStateOf<String?>(null) }
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
     var multi by rememberSaveable { mutableStateOf(false) }
+    var merging by rememberSaveable { mutableStateOf(false) }
     var deleteMany by rememberSaveable { mutableStateOf(false) }
     var draw by rememberSaveable { mutableStateOf(false) }
+    fun switch(index: Int) {
+        section = index
+        merging = false
+        multi = false
+        selected = emptyList()
+    }
+    if (section == 2) return FriendsScreen(store, ::switch)
     val people = sortedByName(store.view, "players")
     val all = if (teams) sortedByName(store.view, "teams") else people
     val editing = remember(edit, all) {
@@ -193,36 +255,37 @@ internal fun RosterScreen(store: Engine, groups: () -> Unit) {
     if (multi || editing != null || removing != null || draw) BlockDriveEdits(store.drive)
     val names = remember(people) { people.associate { it.id to it.name } }
     val rows = remember(all, search, names) { matchingProfiles(all, search, names) }
-    val columns = ((screenWidth().value - 26) / if (teams) 330 else 390).toInt().coerceIn(1, if (teams) 3 else 2)
-    fun switch(team: Boolean) {
-        teams = team
-        multi = false
-        selected = emptyList()
+    val readableWidth = screenWidth() / LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val columns = ((readableWidth.value - 26) / if (teams) 330 else 390).toInt().coerceIn(1, if (teams) 3 else 2)
+    val records = remember(store.view, teams) {
+        store.view.list(if (teams) "teamStats" else "stats").associateBy { it.id }
     }
     Page {
         item { PageHeader(LineIcons.Teams, tr(if (teams) R.string.teams else R.string.players)) {
             Primary(tr(if (teams) R.string.teams_add else R.string.add_player), LineIcons.Plus,
                 !multi && (!teams || people.isNotEmpty())) { edit = "" }
         } }
-        item { RosterTabs(teams, ::switch) }
-        if (!teams) item { OutlineButton(tr(R.string.club_groups), LineIcons.Teams, Modifier.fillMaxWidth(), onClick = groups) }
+        item { DirectoryTabs(section, ::switch) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 FieldLabel(tr(if (teams) R.string.teams_search else R.string.players_search))
-                val drawBelow = teams && !wideScreen()
+                val stacked = readableWidth < if (teams) 560.dp else 360.dp
+                val action = @Composable { modifier: Modifier ->
+                    if (teams) OutlineButton(tr(R.string.teams_random), LineIcons.Shuffle, modifier,
+                        enabled = people.size >= 2) { draw = true }
+                    else OutlineButton(tr(if (multi) R.string.players_exit_selection_short else R.string.select),
+                        if (multi) LineIcons.Close else LineIcons.Check, modifier) {
+                        multi = !multi
+                        selected = emptyList()
+                    }
+                }
                 Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
                     Search(search, Modifier.weight(1f), if (teams) R.string.team_or_player_name else R.string.roster_search) {
                         if (teams) teamSearch = it else playerSearch = it
                     }
-                    if (!teams) OutlineButton(tr(if (multi) R.string.players_exit_selection_short else R.string.select),
-                        if (multi) LineIcons.Close else LineIcons.Check) {
-                        multi = !multi
-                        selected = emptyList()
-                    } else if (!drawBelow) OutlineButton(tr(R.string.teams_random), LineIcons.Shuffle,
-                        enabled = people.size >= 2) { draw = true }
+                    if (!stacked) action(Modifier.heightIn(min = 56.dp))
                 }
-                if (drawBelow) OutlineButton(tr(R.string.teams_random), LineIcons.Shuffle, Modifier.fillMaxWidth(),
-                    enabled = people.size >= 2) { draw = true }
+                if (stacked) action(Modifier.fillMaxWidth())
             }
         }
         if (multi) item {
@@ -235,6 +298,7 @@ internal fun RosterScreen(store: Engine, groups: () -> Unit) {
                     SoftButton(tr(R.string.teams_add), LineIcons.Teams, enabled = selected.size in 1..32) { edit = "" }
                     OutlineButton(tr(R.string.players_distribute_teams_short), LineIcons.Shuffle,
                         enabled = selected.size >= 2) { draw = true }
+                    if (selected.size == 2) OutlineButton(tr(R.string.me_merge), LineIcons.Transfer) { merging = true }
                     IconButton({ deleteMany = true }, enabled = selected.isNotEmpty()) {
                         Icon(LineIcons.Trash, tr(R.string.delete), tint = MaterialTheme.colorScheme.error)
                     }
@@ -249,42 +313,53 @@ internal fun RosterScreen(store: Engine, groups: () -> Unit) {
                     else -> R.string.teams_empty
                 }))
             }
-        } else if (rows.isEmpty()) item { Muted(tr(if (teams) R.string.teams_no_results else R.string.players_no_results)) }
-        else if (search.isNotBlank()) item { Muted(tr(R.string.profile_count, rows.size)) }
+        } else if (rows.isEmpty()) item {
+            NoResults(tr(if (teams) R.string.teams_no_results else R.string.players_no_results)) {
+                if (teams) teamSearch = "" else playerSearch = ""
+            }
+        } else if (search.isNotBlank()) item { Muted(tr(R.string.profile_count, rows.size)) }
         rows(rows, columns) { row, modifier ->
             val checked = row.id in selected
             fun choose() { selected = toggleMember(selected, row.id, 256) }
-            CardFrame(modifier.clip(cardShape).clickable { if (multi) choose() else edit = row.id }) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val members = row.strings("members")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PersonIcon(row)
-                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                            Text(row.name, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold)
-                            if (teams) Text(
-                                pluralStringResource(R.plurals.team_members_count, members.size, members.size),
-                                fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (multi) Checkbox(checked, { choose() }, enabled = checked || selected.size < 256)
-                        else {
-                            IconButton({ edit = row.id }) {
-                                Icon(LineIcons.Edit, tr(R.string.score_change, row.name), Modifier.size(19.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            val change = tr(R.string.score_change, row.name)
+            SwipeProfile(modifier, !multi, { remove = row.id }) {
+                CardFrame(Modifier.fillMaxSize().clip(cardShape)
+                    .semantics { if (!multi) contentDescription = change }
+                    .clickable { if (multi) choose() else edit = row.id }) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val members = row.strings("members")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PersonIcon(row)
+                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                Text(row.name, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold)
+                                if (!teams && row.id == store.primaryPlayerId) {
+                                    Tag(tr(R.string.players_me), MaterialTheme.colorScheme.primary)
+                                }
+                                if (teams) Text(
+                                    pluralStringResource(R.plurals.team_members_count, members.size, members.size),
+                                    fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                val record = records[row.id]
+                                Text(tr(R.string.stats_played) + " · " + (record?.optInt("played") ?: 0) +
+                                    "   " + tr(R.string.won) + " · " + (record?.optInt("wins") ?: 0),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                             }
-                            IconButton({ remove = row.id }) {
-                                Icon(LineIcons.Trash, tr(R.string.score_delete, row.name), Modifier.size(19.dp),
-                                    tint = MaterialTheme.colorScheme.error)
+                            if (multi) Checkbox(checked, { choose() }, enabled = checked || selected.size < 256)
+                            else {
+                                IconButton({ remove = row.id }) {
+                                    Icon(LineIcons.Trash, tr(R.string.score_delete, row.name), Modifier.size(19.dp),
+                                        tint = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
-                    }
-                    if (teams) {
-                        HorizontalDivider()
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            members.mapNotNull { names[it] }.forEach { Tag(it) }
+                        if (teams) {
+                            HorizontalDivider()
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                members.mapNotNull { names[it] }.forEach { Tag(it) }
+                            }
+                            if (members.any { it !in names }) Muted(tr(R.string.team_missing))
                         }
-                        if (members.any { it !in names }) Muted(tr(R.string.team_missing))
                     }
                 }
             }
@@ -296,7 +371,7 @@ internal fun RosterScreen(store: Engine, groups: () -> Unit) {
         }
     }
     if (deleteMany) Confirm(tr(R.string.players_delete_many_detail), { deleteMany = false }) {
-        store.run("deletePlayers", "members" to selected) { switch(false) }
+        store.run("deletePlayers", "members" to selected) { switch(0) }
     }
     editing?.let { row ->
         Editor(store, row, teams || multi, selected, { edit = null }) {
@@ -304,18 +379,22 @@ internal fun RosterScreen(store: Engine, groups: () -> Unit) {
             if (!row.has("id")) {
                 if (multi || teams) teamSearch = "" else playerSearch = ""
             }
-            if (multi) switch(true)
+            if (multi) switch(1)
         }
+    }
+    if (multi && merging && selected.size == 2) MergePlayers(store, selected, names, { merging = false }) {
+        merging = false
+        switch(0)
     }
     if (draw) TeamDraw(store, people, if (multi) selected else people.map { it.id }.take(256), { draw = false }) {
         draw = false
         teamSearch = ""
-        switch(true)
+        switch(1)
     }
 }
 
 @Composable
-private fun EditorDialog(title: String, saveLabel: String, enabled: Boolean, dismiss: () -> Unit,
+internal fun EditorDialog(title: String, saveLabel: String, enabled: Boolean, dismiss: () -> Unit,
                          submit: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.widthIn(max = 570.dp).fillMaxWidth().padding(10.dp).imePadding(), shape = cardShape) {
@@ -395,6 +474,7 @@ internal fun Editor(store: Engine, row: JSONObject, team: Boolean, initial: List
                     dismiss: () -> Unit, saved: (String) -> Unit) {
     val players = sortedByName(store.view, "players")
     val id = row.optString("id").ifBlank { null }
+    var primary by rememberSaveable(id) { mutableStateOf(!team && id != null && id == store.primaryPlayerId) }
     var name by rememberSaveable { mutableStateOf(row.optString("name")) }
     var email by rememberSaveable { mutableStateOf(row.optString("email")) }
     var color by rememberSaveable { mutableStateOf(row.optString("color", profileColors[players.size % profileColors.size])) }
@@ -411,7 +491,11 @@ internal fun Editor(store: Engine, row: JSONObject, team: Boolean, initial: List
         store.releaseAvatar(draft)
         dismiss()
     }
-    fun done(result: JSONObject) { draft.savedId = result.optString("savedId") }
+    fun done(result: JSONObject) {
+        val savedId = result.optString("savedId")
+        if (!team) store.updatePrimaryPlayer(savedId, primary)
+        draft.savedId = savedId
+    }
     draft.savedId?.let { savedId ->
         LaunchedEffect(savedId) {
             store.releaseAvatar(draft)
@@ -444,6 +528,8 @@ internal fun Editor(store: Engine, row: JSONObject, team: Boolean, initial: List
                 email = updated
             }
             Muted(tr(R.string.players_email_hint))
+            Toggle(tr(R.string.players_primary), primary, enabled = !store.busy) { primary = it }
+            Muted(tr(R.string.players_primary_hint))
         }
         HorizontalDivider()
         FieldLabel(tr(R.string.players_appearance_title).uppercase())

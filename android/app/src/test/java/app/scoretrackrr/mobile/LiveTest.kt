@@ -95,11 +95,13 @@ class LiveTest {
         fun lines(before: JSONObject?, after: JSONObject) = announcedLines(before, after, false) { key, args ->
             when (key) {
                 R.string.live_remaining -> args.joinToString(" ")
+                R.string.live_remaining_one -> args[0] + " one"
                 R.string.live_turn -> "turn " + args[0]
                 R.string.live_checkout -> "finish " + args[0]
                 R.string.live_double -> "double " + args[0]
                 R.string.live_triple -> "triple " + args[0]
                 R.string.live_winner -> "winner " + args[0]
+                R.string.live_winners -> "winners " + args[0]
                 else -> error("Unexpected announcement")
             }
         }
@@ -109,6 +111,11 @@ class LiveTest {
         after.put("status", "finished")
         after.list("players")[1].put("winner", true)
         assertEquals(listOf("Inès 27", "winner Jean-Luc"), lines(first, after))
+        after.list("players")[1].put("score", "0")
+        after.list("players")[0].put("score", "1")
+        assertEquals(listOf("Inès one", "winner Jean-Luc"), lines(first, after))
+        after.list("players")[0].put("winner", true).put("score", "0")
+        assertEquals(listOf("winners Inès, Jean-Luc"), lines(first, after))
     }
 
     @Test fun lockScreenUsesOnlyTheActiveSummaryAndStopsWhenPaused() {

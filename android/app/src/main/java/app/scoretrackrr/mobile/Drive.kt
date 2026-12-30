@@ -10,15 +10,24 @@ import java.net.URLEncoder
 import java.nio.charset.CharacterCodingException
 import java.util.concurrent.CancellationException
 
+private const val LIMIT = 20 * 1024 * 1024
 private const val HOST = "www.googleapis.com"
 private const val API = "https://$HOST/drive/v3"
 private const val UPLOAD = "https://$HOST/upload/drive/v3/files"
 private const val NAME = "scoretrackrr-library-v1"
 private const val FIELDS = "id,version,modifiedTime,sha256Checksum,appProperties"
 private val fileId = Regex("[A-Za-z0-9_-]{1,110}")
-// Leave space to verify a new revision even when previous cleanup stopped at 24 files.
-private const val MAX_FILES = 32
+// Healthy uploads still compact to 30. A confirmed repair cannot retire anything
+// up front, so reserve space for it and one concurrent write beyond the usual 32.
+private const val UPLOAD_LIMIT = 30
+private const val REPAIR_LIMIT = UPLOAD_LIMIT + 2
+private const val MAX_FILES = REPAIR_LIMIT + 2
 private const val MAX_PARENTS = 24
+
+internal fun DriveLibrary.checkUploadCapacity(repair: Boolean) {
+    if (heads.size > MAX_PARENTS || repair && files.size > REPAIR_LIMIT)
+        throw DriveFailure(DriveProblem.CAPACITY)
+}
 
 private fun invalid(): Nothing = throw DriveFailure(DriveProblem.INVALID)
 
@@ -50,6 +59,7 @@ private inline fun <T> decoded(operation: () -> T): T = try {
 // forward the authorization header to an arbitrary upload session URL.
 internal class GoogleDrive(
     private val canWrite: () -> Boolean = { true },
+    private val allowEarlyCleanup: Boolean = false,
     private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }
 ) : LibraryDrive {
     private fun request(token: String, uri: String, method: String = "GET",
@@ -112,7 +122,7 @@ internal class GoogleDrive(
         if (response.has("nextPageToken") || response.has("incompleteSearch") &&
             response.opt("incompleteSearch") != false) invalid()
         val entries = response.getJSONArray("files")
-        if (entries.length() > MAX_FILES) invalid()
+        if (entries.length() > MAX_FILES) throw DriveFailure(DriveProblem.CAPACITY)
         val files = List(entries.length()) { file(entries.getJSONObject(it)) }
         DriveLibrary(digest(account.toByteArray()), files)
     }
@@ -120,40 +130,71 @@ internal class GoogleDrive(
     override fun download(token: String, file: DriveFile) =
         request(token, "$API/files/${file.id}?alt=media", limit = LIMIT)
 
-    override fun publish(token: String, data: String, previous: DriveLibrary): DriveFile = decoded {
-        // Keep the index readable after this upload and a competing device's upload.
-        if (previous.files.size + 2 > MAX_FILES || previous.heads.size > MAX_PARENTS) invalid()
+    private fun recheck(token: String, expected: DriveLibrary): DriveLibrary {
+        val listed = list(token)
+        if (listed.account != expected.account) throw DriveFailure(DriveProblem.ACCOUNT)
+        if (listed.files.toSet() != expected.files.toSet()) throw DriveFailure(DriveProblem.CHANGED)
+        return listed
+    }
+
+    // Only retire ancestors of a single verified head. The first list was just checked
+    // by the caller. Check the entire remaining graph before each subsequent deletion.
+    private fun retire(token: String, verified: DriveLibrary, count: Int): DriveLibrary {
+        val head = verified.latest ?: throw DriveFailure(DriveProblem.DIVERGED)
+        var remaining = verified
+        for ((index, old) in verified.oldestFirst.take(count).withIndex()) {
+            if (old.id == head.id) invalid()
+            if (index > 0) recheck(token, remaining)
+            request(token, "$API/files/${old.id}", "DELETE")
+            remaining = DriveLibrary(verified.account, remaining.files - old)
+        }
+        return remaining
+    }
+
+    private fun makeRoom(token: String, previous: DriveLibrary): DriveLibrary {
+        val excess = previous.files.size - UPLOAD_LIMIT
+        if (excess <= 0) return previous
+        if (previous.latest == null) throw DriveFailure(DriveProblem.DIVERGED)
+        // Do not discard recovery copies if the selected head failed inspection.
+        if (!allowEarlyCleanup) invalid()
+        val checked = recheck(token, previous)
+        val remaining = retire(token, checked, excess)
+        return recheck(token, remaining)
+    }
+
+    override fun publish(token: String, data: String, previous: DriveLibrary, repair: Boolean): DriveFile = decoded {
+        previous.checkUploadCapacity(repair)
         val bytes = data.toByteArray()
         if (bytes.size !in 1..LIMIT) invalid()
+        val baseline = if (repair) previous else makeRoom(token, previous)
         val parents = JSONObject()
-        previous.heads.forEachIndexed { index, old -> parents.put("previous_$index", old.id) }
+        baseline.heads.forEachIndexed { index, old -> parents.put("previous_$index", old.id) }
         val metadata = JSONObject().put("name", NAME).put("parents", JSONArray().put("appDataFolder"))
             .put("appProperties", parents).put("mimeType", "application/json")
         val session = request(token, "$UPLOAD?uploadType=resumable&fields=$FIELDS", "POST",
             metadata.toString().toByteArray(), bytes.size)
         val uploaded = file(JSONObject(request(token, session, "PUT", bytes)))
         val verified = list(token)
-        if (verified.account != previous.account) throw DriveFailure(DriveProblem.ACCOUNT)
+        if (verified.account != baseline.account) throw DriveFailure(DriveProblem.ACCOUNT)
         val current = verified.latest ?: throw DriveFailure(DriveProblem.CHANGED)
-        if (current.id != uploaded.id || current.version != uploaded.version ||
-            current.parents != uploaded.parents || uploaded.parents != previous.heads.map { it.id }.toSet() ||
-            verified.files.any { it != current && it !in previous.files }) {
+        if (baseline.files.any { it.id == current.id } || current.id != uploaded.id ||
+            current.version != uploaded.version ||
+            current.parents != uploaded.parents || uploaded.parents != baseline.heads.map { it.id }.toSet() ||
+            verified.files.toSet() != baseline.files.toSet() + current) {
             throw DriveFailure(DriveProblem.CHANGED)
         }
         val expected = digest(bytes)
         val actual = current.checksum ?: digest(download(token, current).toByteArray())
         if (expected != actual) invalid()
 
-        // Retire verified ancestors oldest first. If cleanup is interrupted,
-        // the surviving chain must still identify the current copy.
-        for (old in previous.oldestFirst) {
-            if (old !in verified.files || old.id == current.id) continue
-            if (!canWrite()) break
-            try {
-                request(token, "$API/files/${old.id}", "DELETE")
-            } catch (_: DriveFailure) {
-                break
-            }
+        // A temporary cleanup failure must not invalidate an already verified upload.
+        // Leave the surviving ancestors linked for the next attempt.
+        try {
+            val checked = if (current.checksum == null && verified.files.size > 1)
+                recheck(token, verified) else verified
+            retire(token, checked, checked.files.size - 1)
+        } catch (failure: DriveFailure) {
+            if (failure.reason != DriveProblem.UNAVAILABLE) throw failure
         }
         current
     }

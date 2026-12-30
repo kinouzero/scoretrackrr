@@ -1,6 +1,13 @@
-import { EngineError, type EngineState } from '../engine/types';
-import { copyBoundedJson, immutable, parseConfig } from '../engine/validation';
+import { EngineError, type EngineConfig } from '../engine/types';
+import { copyBoundedJson, immutable } from '../engine/validation';
 import type { GameVersionRecord } from '../records';
+import {
+  isTableSheet,
+  tableResult,
+  tableSheets,
+  tieBreakBounds,
+  type SheetState,
+} from './table-sheets';
 import { recordedGame } from './recorded';
 
 export const scoreSheets = {
@@ -14,6 +21,7 @@ export const scoreSheets = {
   qwixx: { name: 'Qwixx', max: 5, min: 2, final: true },
   clever: { name: 'Très Futé !', max: 4, min: 1, final: true },
   dominoes: { name: 'Dominos', max: 4, min: 2 },
+  ...tableSheets,
 } satisfies Record<
   string,
   {
@@ -107,24 +115,24 @@ export function createScoreSheetGame(id: ScoreSheetId, input: unknown) {
   if (JSON.stringify(copyBoundedJson(input)) !== JSON.stringify(version.definition))
     throw new EngineError('invalid_rules');
   const spec = scoreSheetSpec(id);
-  function validateConfig(value: unknown) {
-    const config = parseConfig(value);
-    if (
-      config.mode !== (spec.teams ? 'teams' : 'individual') ||
-      config.ownerIds.length < spec.min ||
-      config.ownerIds.length > spec.max
-    )
+  const definition = immutable(version.definition) as typeof version.definition & {
+    schemaVersion: 1;
+    supportedModes: readonly ('teams' | 'individual')[];
+  };
+  // recordedGame has already checked the IDs and minimum player count.
+  function checkSheet(config: EngineConfig) {
+    if (config.mode !== definition.supportedModes[0] || config.ownerIds.length > spec.max)
       throw new EngineError('invalid_config');
-    return immutable(config);
   }
-  const engine = recordedGame<EngineState>({
+  const engine = recordedGame<SheetState>({
     id,
     rulesetVersion: version.rulesetVersion,
     lowest: spec.lowest,
+    tieBreak: (state) => state.tieBreak,
     minimumOwners: spec.min,
-    initial(input) {
-      const config = validateConfig(input);
+    initial(config) {
       return {
+        ...(id === 'cabo' ? { resets: 0 } : {}),
         totals: Object.fromEntries(config.ownerIds.map((id) => [id, 0])),
         eventCount: 0,
         status: 'in_progress',
@@ -132,15 +140,39 @@ export function createScoreSheetGame(id: ScoreSheetId, input: unknown) {
       };
     },
     check(state, config) {
-      validateConfig(config);
-      if (Object.keys(state).length !== 4) throw new EngineError('invalid_state');
+      checkSheet(config);
+      const bounds = state.status === 'finished' && tieBreakBounds.get(id);
+      if (Object.keys(state).length !== 4 + Number(id === 'cabo') + Number(!!bounds))
+        throw new EngineError('invalid_state');
+      if (
+        id === 'cabo' &&
+        (!Number.isInteger(state.resets) ||
+          state.resets! < 0 ||
+          state.resets! >= 2 ** config.ownerIds.length)
+      )
+        throw new EngineError('invalid_state');
+      if (bounds) {
+        const tie = state.tieBreak;
+        if (
+          !tie ||
+          typeof tie !== 'object' ||
+          Array.isArray(tie) ||
+          Object.keys(tie).length !== config.ownerIds.length ||
+          config.ownerIds.some(
+            (owner) =>
+              !Number.isInteger(tie[owner]) || tie[owner]! < bounds[0] || tie[owner]! > bounds[1],
+          )
+        )
+          throw new EngineError('invalid_state');
+      }
     },
     reduce(state, action, config) {
       const { round, end } = action.values;
+      if (action.ownerId !== config.ownerIds[0] || round !== state.eventCount + 1)
+        throw new EngineError('invalid_command');
+      if (isTableSheet(id)) return tableResult(id, state, action.values, config.ownerIds);
       const points = config.ownerIds.map((_, i) => action.values[`p${i}`]!);
       if (
-        action.ownerId !== config.ownerIds[0] ||
-        round !== state.eventCount + 1 ||
         (end !== 0 && (end !== 1 || spec.target !== undefined)) ||
         Object.keys(action.values).length !== points.length + 2 ||
         points.some(
@@ -171,10 +203,12 @@ export function createScoreSheetGame(id: ScoreSheetId, input: unknown) {
   });
   return Object.freeze({
     ...engine,
-    validateConfig,
-    definition: immutable(version.definition) as typeof version.definition & {
-      schemaVersion: 1;
-      supportedModes: readonly ('teams' | 'individual')[];
+    definition,
+    supportedModes: definition.supportedModes,
+    validateConfig(input: unknown) {
+      const config = engine.validateConfig(input);
+      checkSheet(config);
+      return config;
     },
   });
 }

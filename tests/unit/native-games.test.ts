@@ -87,7 +87,11 @@ describe('native scoring forms', () => {
       expect(text.join(' ')).not.toMatch(/[{}]|NaN|undefined/);
     }
     const action = game.panel().actions[0]!;
-    game.play(action.id, id === '5000-10000' ? { keep0: 'true' } : {});
+    const required: Record<string, Values> = {
+      '5000-10000': { keep0: 'true' },
+      yams: { category: '0' },
+    };
+    game.play(action.id, required[id]);
     expect(game.state().eventCount).toBeGreaterThan(0);
   });
 
@@ -298,6 +302,15 @@ describe('native scoring forms', () => {
     game.play('score', { category: '7', points: '5' });
     game.play('score', { category: '12', points: '30' });
     expect(game.state().totals.s0).toBe(35);
+  });
+
+  it('requires an explicit Yams cell before scoring a roll or scratching a cell', () => {
+    const game = start('yams');
+    const sixes = { d1: '6', d2: '6', d3: '6', d4: '6', d5: '6' };
+    expect(() => game.play('score', { points: '0' })).toThrow('invalid_command');
+    expect(() => game.play('dice', sixes)).toThrow('invalid_command');
+    game.play('dice', { category: '5', ...sixes });
+    expect(game.state().totals.s0).toBe(30);
   });
 
   it('locks filled Yams categories, rotates and uses the configured four of a kind score', () => {

@@ -64,7 +64,11 @@ function buildOptions(gameId: string, lang: Lang): Options {
       rules: rules(
         `scoreSheet.${gameId}.hint`,
         `scoreSheet.${gameId}.scoring`,
-        spec.lowest ? 'scoreSheet.lowest' : 'scoreSheet.highest',
+        gameId === 'trio'
+          ? 'scoreSheet.trio.goal'
+          : spec.lowest
+            ? 'scoreSheet.lowest'
+            : 'scoreSheet.highest',
       ),
     };
   }

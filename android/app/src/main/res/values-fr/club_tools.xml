@@ -15,7 +15,6 @@
     <string name="club_add">Nouveau groupe</string>
     <string name="club_group_name">Nom du groupe</string>
     <string name="club_remove">Supprimer le groupe</string>
-    <string name="club_select">Choisir un groupe</string>
     <string name="club_group_help">Enregistrez un ordre de jeu pour sélectionner tout le groupe en une fois. Supprimer un groupe conserve ses joueurs.</string>
     <string name="club_pick">Choisir un jeu</string>
     <string name="club_duplicate">Ce nom est déjà utilisé.</string>

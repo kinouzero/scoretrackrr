@@ -68,10 +68,10 @@ describe('local catalog and immutable versions', () => {
       code: 'missing_reference',
     });
   });
-  it('initializes 21 games and immutable built-in presets without resetting favorites', async () => {
+  it('initializes 32 games and immutable built-in presets without resetting favorites', async () => {
     const { db, catalog } = await setup();
-    expect(await db.games.count()).toBe(21);
-    expect(await db.gameVersions.count()).toBe(32);
+    expect(await db.games.count()).toBe(32);
+    expect(await db.gameVersions.count()).toBe(43);
     expect(await db.variants.count()).toBe(4);
     await catalog.setFavorite('petanque', true);
     const original = await db.gameVersions.toArray();

@@ -113,8 +113,10 @@ it('preserves the Time’s Up clock and team order when adjusting cards', () => 
 it('maintains the physical dart handoff and refuses to invalidate a subsequent leg', () => {
   const { call, id, correct, view } = game('darts');
   const current = call('board', { id, frame: '3.4@3.4@3.4@' }).view.match;
+  expect(current.reaction).toBe('maximum');
   expect(current.pendingOwner).toBeTruthy();
   const changed = correct(2, { sector: '19' }).view.match;
+  expect(changed.reaction).toBeUndefined();
   expect(changed.pendingOwner).toBe(current.pendingOwner);
   expect(changed.players[0].score).toBe('124');
   call('board', { id, frame: '3.4@' });
@@ -132,8 +134,10 @@ it('rechecks the board lock when changing a partial visit into a bust and back',
   const turn = call('board', { id, frame: '3.4@3.4@' }).view.match;
   expect(turn.pendingOwner).toBe(members[0]);
   const partial = correct(3, { multiplier: '1' }).view.match;
+  expect(partial.reaction).toBeUndefined();
   expect(partial.pendingOwner).toBeUndefined();
   const bust = correct(4, { multiplier: '3' }).view.match;
+  expect(bust.reaction).toBe('bust');
   expect(bust.pendingOwner).toBe(members[0]);
   expect(call('board', { id, frame: '3.4@' }).view.match.revision).toBe(bust.revision);
 });
@@ -342,5 +346,194 @@ it('allows a blocked Scrabble game to have deductions only', () => {
   expect(correct(3, { p0: '-1', p1: '-2' }).view.match.players).toMatchObject([
     { score: '5' },
     { score: '-2' },
+  ]);
+});
+
+it('records each Punto round once and can reopen a match by correcting the winner', () => {
+  const { play, correct } = game('punto');
+  play('score', { winner: '1' });
+  expect(play('score', { winner: '1' }).players[1]).toMatchObject({ score: '2', winner: true });
+  expect(correct(2, { winner: '0' }).view.match.status).toBe('in_progress');
+});
+
+it('awards Trio immediately for the sevens, even behind, then replays an edited trio', () => {
+  const { play, correct } = game('trio');
+  play('score', { winner: '1' });
+  play('score', { winner: '1' });
+  const seven = play('score', { winner: '2', seven: 'true' });
+  expect(seven.players).toMatchObject([
+    { score: '0' },
+    { score: '2', winner: false },
+    { score: '1', winner: true },
+  ]);
+  expect(correct(4, { seven: 'false' }).view.match.status).toBe('in_progress');
+  expect(play('score', { winner: '1' }).players[1]).toMatchObject({ score: '3', winner: true });
+});
+
+it('applies CABO calls, the special hand and one reset per player through save and reload', () => {
+  const { play, call, id } = game('cabo');
+  expect(play('score', { caller: '0', p0: '4', p1: '4' }).players).toMatchObject([
+    { score: '0' },
+    { score: '4' },
+  ]);
+  play('score', { caller: '0', p0: '40', p1: '0' });
+  const reset = play('score', { special: '1' });
+  expect(reset.players).toMatchObject([{ score: '50' }, { score: '4' }]);
+  const next = nativeClient('en');
+  next('init', { state: call('snapshot').export });
+  const score = () => next('score', { id, action: 'score', values: { special: '1' } }).view.match;
+  const second = score();
+  expect(second).toMatchObject({
+    status: 'in_progress',
+    players: [{ score: '100' }, { score: '4' }],
+  });
+  expect(score()).toMatchObject({
+    status: 'finished',
+    players: [{ score: '150' }, { score: '4', winner: true }],
+  });
+});
+
+it('breaks a CABO tie by the final hand and recalculates the reset after correction', () => {
+  const { play, correct } = game('cabo');
+  play('score', { p0: '90', p1: '95' });
+  const total = play('score', { p0: '11', p1: '6' });
+  expect(total.players).toMatchObject([
+    { score: '101', winner: false },
+    { score: '101', winner: true },
+  ]);
+  expect(correct(3, { p0: '10' }).view.match.players).toMatchObject([
+    { score: '50', winner: true },
+    { score: '101', winner: false },
+  ]);
+});
+
+it('adds Carcassonne unfinished features and cities per field to the existing track', () => {
+  const { play } = game('carcassonne');
+  const end = play('score', {
+    p0_track: '88',
+    p0_roads: '6',
+    p0_cities: '4',
+    p0_monasteries: '2',
+    p0_farms: '3',
+    p1_track: '100',
+  });
+  expect(end).toMatchObject({
+    status: 'finished',
+    players: [{ score: '109', winner: true }, { score: '100' }],
+  });
+});
+
+it('scores Ticket to Ride with penalties, completed ticket counts and longest path priority', () => {
+  const { play, correct } = game('ticket-to-ride', {}, 3);
+  const end = play('score', {
+    p0_routes: '70',
+    p0_ticketsWon: '30',
+    p0_ticketsLost: '10',
+    p0_longest: 'true',
+    p0_completed: '2',
+    p1_routes: '70',
+    p1_ticketsWon: '30',
+    p1_completed: '3',
+    p2_ticketsLost: '8',
+  });
+  expect(end.players).toMatchObject([
+    { score: '100', winner: false },
+    { score: '100', winner: true },
+    { score: '-8' },
+  ]);
+  expect(correct(2, { t0: '3' }).view.match.players[0].winner).toBe(true);
+});
+
+it.each([
+  [
+    'azul',
+    { p0_track: '31', p0_columns: '1', p0_rows: '1', p0_colors: '1', p1_track: '46', p1_rows: '2' },
+    '50',
+    '0',
+  ],
+  [
+    'splendor',
+    {
+      p0_prestige: '12',
+      p0_nobles: '1',
+      p0_developments: '9',
+      p1_prestige: '15',
+      p1_developments: '8',
+    },
+    '15',
+    '10',
+  ],
+] as const)(
+  'breaks final ties in %s without modifying actual scores',
+  (id, values, total, changed) => {
+    const { play, correct } = game(id);
+    expect(play('score', values).players).toMatchObject([
+      { score: total, winner: false },
+      { score: total, winner: true },
+    ]);
+    expect(correct(2, { t1: changed }).view.match.players[0].winner).toBe(true);
+  },
+);
+
+it('allows cashing out but no more rebuys once the poker table reaches its chip limit', () => {
+  const { play } = game('poker', {}, 2);
+  play('score', { p0: '500000000', p1: '499999999' });
+  const full = play('rebuy', { buyer: '1', chips: '1' });
+  expect(full.actions.map((a: { id: string }) => a.id)).toEqual(['finish']);
+  const end = play('finish', { p0: '1000000000', p1: '0' });
+  expect(end.players).toMatchObject([{ score: '500000000' }, { score: '-500000000' }]);
+});
+
+it('balances poker stacks with multiple rebuys and rejects unbalanced settlements atomically', () => {
+  const { play, call, id, correct, snapshot } = game('poker', {}, 3);
+  expect(
+    play('score', { p0: '100', p1: '150', p2: '100' }).actions.map((a: { id: string }) => a.id),
+  ).toEqual(['rebuy', 'finish']);
+  play('rebuy', { buyer: '2', chips: '50' });
+  play('rebuy', { buyer: '2', chips: '100' });
+  const before = snapshot();
+  call('score', { id, action: 'finish', values: { p0: '300', p1: '100', p2: '99' } }, false);
+  expect(snapshot()).toBe(before);
+  const end = play('finish', { p0: '300', p1: '100', p2: '100' });
+  expect(end).toMatchObject({
+    status: 'finished',
+    players: [{ score: '200', winner: true }, { score: '-50' }, { score: '-150' }],
+  });
+  correct(3, { p2: '99' }, false);
+  expect(correct(5, { p0: '80', p1: '320' }).view.match.players[1]).toMatchObject({
+    score: '170',
+    winner: true,
+  });
+});
+
+it.each(['english-pool', 'american-pool'])(
+  'tracks a series of %s racks and changes an earlier result',
+  (id) => {
+    const { play, correct } = game(id);
+    play('score', { winner: '1' });
+    const end = play('score', { winner: '0', end: 'true' });
+    expect(end).toMatchObject({
+      status: 'finished',
+      players: [
+        { score: '1', winner: true },
+        { score: '1', winner: true },
+      ],
+    });
+    expect(correct(2, { winner: '0' }).view.match.players[0]).toMatchObject({
+      score: '2',
+      winner: true,
+    });
+  },
+);
+
+it('keeps snooker frame scores separate from frames won, including concessions and ties', () => {
+  const { play, id, call, correct } = game('snooker');
+  call('score', { id, action: 'score', values: { s0: '45', s1: '45' } }, false);
+  play('score', { s0: '50', s1: '25', conceded: '0' });
+  const end = play('score', { s0: '28', s1: '52', end: 'true' });
+  expect(end.players).toMatchObject([{ score: '0' }, { score: '2', winner: true }]);
+  expect(correct(2, { conceded: '-1' }).view.match.players).toMatchObject([
+    { score: '1' },
+    { score: '1' },
   ]);
 });

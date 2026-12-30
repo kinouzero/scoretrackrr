@@ -2,7 +2,7 @@ import Foundation
 
 extension EngineTests {
     @MainActor static func verifyRecoverySync(script: URL, root: URL, state: String) async throws {
-        for scenario in ["empty", "previous", "damaged", "invalidLink", "normal"] {
+        for scenario in ["empty", "previous", "damaged", "invalidLink", "normal", "badDate"] {
             let folder = root.appendingPathComponent("restore-" + scenario)
             let files = LibraryFiles(root: folder, legacy: folder)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -10,10 +10,16 @@ extension EngineTests {
             let token = try NSKeyedArchiver.archivedData(
                 withRootObject: "account" as NSString, requiringSecureCoding: true)
             let revision = digest(Data(state.utf8))
-            let saved: [String: Any] = [
+            var saved: [String: Any] = [
                 "account": token,
                 "checkpoint": ["local": scenario == "invalidLink" ? "" : revision, "remote": revision],
             ]
+            if scenario == "badDate" {
+                saved["pause"] = "conflict"
+                saved["checkpoint"] = [
+                    "local": revision, "remote": revision, "lastTransfer": ["date": "invalid", "sending": true],
+                ] as [String: Any]
+            }
             try PropertyListSerialization.data(fromPropertyList: saved, format: .binary, options: 0).write(
                 to: settings)
             if scenario != "empty" {
@@ -25,6 +31,15 @@ extension EngineTests {
             _ = try await files.launch(script: script, lang: "en", recovering: scenario == "damaged")
             let drive = CloudDrive(root: folder, identity: { "account" as NSString }, container: { nil })
             let status = try await drive.status()
+            if scenario == "badDate" {
+                try require(
+                    status.linked && status.pause == .conflict && status.lastTransfer == nil,
+                    "An unreadable display date hid a valid conflict")
+                try await drive.prepareRecovery()
+                let recovered = try await drive.status()
+                try require(!recovered.linked && recovered.pause == .recovered, "Recovery kept a stale link")
+                continue
+            }
             try require(
                 status.enabled && status.linked == (scenario == "normal"),
                 "Unexpected automatic sync after startup: " + scenario)
@@ -37,8 +52,118 @@ extension EngineTests {
 }
 
 extension EngineTests {
+    @MainActor static func verifySyncSelections(script: URL, root: URL) async throws {
+        let folder = root.appendingPathComponent("selection-cloud")
+        func device(_ name: String) async throws -> ScoreStore {
+            let local = root.appendingPathComponent(name)
+            let cloud = CloudDrive(root: local, identity: { "owner" as NSString }, container: { folder })
+            let store = try await launchStore(in: local, script: script, cloud: cloud)
+            await store.configureCloud(true)
+            return store
+        }
+        func link(_ store: ScoreStore, sending: Bool) async throws {
+            await store.previewTransfer(sending: sending)
+            guard let plan = store.transfer else { throw Check(store.cloudMessage) }
+            await store.confirmTransfer(plan)
+            try require(store.cloudLinked, "Could not link the simulated device")
+        }
+
+        let first = try await device("selection-phone")
+        let second = try await device("selection-tablet")
+        let (match, input, members) = try visitFixture(first)
+        let id = ["id": match.id]
+        guard first.run("pause", id) != nil,
+            let team = first.run("team", ["name": "Team", "members": members])?.savedId
+        else { throw Check("Cannot prepare the paused match and team") }
+        try await link(first, sending: true)
+        try await link(second, sending: false)
+        let selected = first.editRevision
+        try require(second.run("resume", id) != nil, "Cannot resume the shared match")
+        let win = second.run("score", ["id": match.id, "action": "visit", "values": ["total": "101"]])
+        try require(win?.view?.match?.status == "finished", "Cannot finish the shared match")
+        second.openMatch = nil
+        await second.autoSync()
+        await first.autoSync()
+        try require(first.library.matches.first?.status == "finished", "Result was not received")
+        let current = first.editRevision
+        try require(!first.validateSelection(selected), "An obsolete dialog remained valid")
+        try require(
+            first.run("deleteMatch", id) == nil
+                && first.run("deleteMatch", id, at: selected) == nil
+                && first.run("cancel", id, at: selected) == nil
+                && first.run("deleteTeam", ["id": team], at: selected) == nil
+                && first.run("deletePlayers", ["members": members], at: selected) == nil
+                && first.problem != nil && first.editRevision == current,
+            "A stale action changed the newly received library")
+        await first.autoSync()
+        await second.autoSync()
+        try require(second.library.matches.first?.status == "finished", "The stale action propagated")
+
+        _ = first.run("view")
+        try require(
+            first.run("deleteMatch", id, at: current) != nil && first.library.matches.isEmpty,
+            "Refreshing the view invalidated a current confirmation")
+        guard let next = first.run("create", input)?.view?.match else { throw Check("Missing new match") }
+        try require(
+            first.run("cancel", ["id": next.id], at: first.editRevision) != nil
+                && first.run("deleteTeam", ["id": team], at: first.editRevision) != nil
+                && first.run("deletePlayers", ["members": members], at: first.editRevision) != nil,
+            "A fresh confirmation was rejected")
+    }
+
+    @MainActor static func verifyCloudReconnect(script: URL, root: URL) async throws {
+        let local = root.appendingPathComponent("reconnect-device")
+        let folder = root.appendingPathComponent("reconnect-cloud")
+        let account = root.appendingPathComponent("reconnect-identity")
+        let cloud = CloudDrive(
+            root: local,
+            identity: { try? NSString(contentsOf: account, encoding: String.Encoding.utf8.rawValue) },
+            container: { folder })
+        let owner = Data("owner".utf8)
+        try owner.write(to: account)
+        let first = try await launchStore(in: local, script: script, cloud: cloud)
+        _ = first.run("player", ["name": "Alice"])
+        await first.configureCloud(true)
+        await first.previewTransfer(sending: true)
+        guard let plan = first.transfer else { throw Check(first.cloudMessage) }
+        await first.confirmTransfer(plan)
+        let initial = try await cloud.read().data
+        try FileManager.default.removeItem(at: account)
+        let store = try await launchStore(in: local, script: script, cloud: cloud)
+        await store.refreshCloud()
+        try require(!store.cloudLinked && store.cloudNeedsAttention, "Missing identity ignored")
+        _ = store.run("player", ["name": "Bob"])
+        await store.autoSync()
+        try owner.write(to: account)
+        await store.autoSync()
+        let uploaded = try await cloud.read().data
+        try require(
+            store.cloudLinked && !store.cloudNeedsAttention && uploaded?.contains("Bob") == true,
+            "The original account required a restart after a transient outage")
+
+        let file = folder.appendingPathComponent("Snapshots/NativeLibrary.json")
+        try Data("other".utf8).write(to: account, options: .atomic)
+        store.accountChanged()
+        _ = store.run("player", ["name": "Charlie"])
+        await store.autoSync()
+        try require(
+            !store.cloudLinked && store.cloudNeedsAttention && (try LibraryFiles.read(file)) == uploaded,
+            "A different account received local changes")
+        try owner.write(to: account, options: .atomic)
+        store.accountChanged()
+        try initial?.write(to: file, atomically: true, encoding: .utf8)
+        await store.autoSync()
+        let status = try await cloud.status()
+        try require(
+            status.pause == .conflict && store.library.players.count == 3
+                && (try LibraryFiles.read(file)) == initial,
+            "Reconnection silently resolved a two-device conflict")
+    }
+
     @MainActor static func verifySyncTransfers(script: URL, root: URL, remote: String) async throws {
         try await verifyCloudRepairs(script: script, root: root, remote: remote)
+        try await verifySyncSelections(script: script, root: root)
+        try await verifyCloudReconnect(script: script, root: root)
         let local = root.appendingPathComponent("device")
         let folder = root.appendingPathComponent("cloud")
         let current = folder.appendingPathComponent("Snapshots/NativeLibrary.json")
@@ -112,6 +237,7 @@ extension EngineTests {
         resume.signal()
         await uploading.value
         try require(!FileManager.default.fileExists(atPath: current.path), "Uploaded an out-of-date library")
+        try require(store.lastCloudTransfer == nil, "A preview or canceled send set a sync date")
         let first = try await plan(sending: true)
         store.transfer = nil  // SwiftUI dismisses the alert before the confirmation task.
         await store.confirmTransfer(first)
@@ -120,6 +246,10 @@ extension EngineTests {
         let sent = try LibraryFiles.read(current)
         try require(sent.contains("Local"), "Missing player in the uploaded library")
         let checkpoint = try await cloud.checkpoint()
+        guard let upload = store.lastCloudTransfer, upload.sending, checkpoint?.lastTransfer == upload
+        else { throw Check("Upload time was not persisted with the verified revision") }
+        await store.refreshCloud()
+        try require(store.lastCloudTransfer == upload, "An idle check moved the upload time")
         try require(
             checkpoint?.local == digest(Data(sent.utf8)) && checkpoint?.local == checkpoint?.remote,
             "Saved checkpoint does not match uploaded bytes")
@@ -130,6 +260,7 @@ extension EngineTests {
         await store.autoSync()
         let conflict = try await cloud.status()
         try require(conflict.pause == .conflict && store.cloudNeedsAttention, "Lost the two-device conflict")
+        try require(conflict.lastTransfer == upload, "A conflict moved the last successful transfer")
         try require(try LibraryFiles.read(current) == remote, "Conflicting remote library overwritten")
         try Data(sent.utf8).write(to: current, options: .atomic)
         await store.refreshCloud()
@@ -166,11 +297,16 @@ extension EngineTests {
         try require(
             store.cloudNeedsAttention && store.run("view")?.view?.players.count == 3,
             "A failed disk write leaked into the scoring session")
+        try require(store.lastCloudTransfer == upload, "Failed installation was reported as a successful sync")
         try FileManager.default.removeItem(at: previous)
         await store.confirmTransfer(try await plan(sending: false))
         try require(
             store.library.players.count == 2 && !store.cloudNeedsAttention && store.cloudLinked,
             "Manual conflict resolution failed: " + store.cloudMessage)
+        let received = try await cloud.status().lastTransfer
+        try require(
+            received?.sending == false && received == store.lastCloudTransfer,
+            "The confirmed download did not replace the persisted upload time")
 
         try Data(sent.utf8).write(to: current, options: .atomic)
         let pulling = try await stalled { await store.autoSync() }
@@ -190,6 +326,7 @@ extension EngineTests {
         store.accountChanged()
         resume.signal()
         await refreshing.value
+        try require(store.lastCloudTransfer == nil, "The previous account's transfer remained visible")
         try require(
             !store.cloudEnabled && store.cloudNeedsAttention && store.library.players.count == 1,
             "Late sync overrode account change or replaced the local library")

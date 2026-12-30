@@ -19,6 +19,7 @@ internal object LineIcons {
                 strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round
             ).build()
 
+    val Tables by lazy { icon("Tables", "M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z") }
     val Search by lazy { icon("Search", "M20.5 20.5 16 16M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z") }
     val Save by lazy { icon("Save", "M5 3h12l4 4v14H3V3Zm2 0v6h9V3M7 21v-8h10v8") }
     val Photo by lazy { icon("Photo", "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 17l5-5 4 4 4-5 5 6M16 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z") }

@@ -2,6 +2,7 @@ import { parseConfig } from '#lib/domain/engine/validation';
 import { matchEngineConfig } from '#lib/domain/games/engine';
 import { petanqueCommand, petanqueSides } from '#lib/domain/games/petanque';
 import { isScoreSheet, scrabbleScorer } from '#lib/domain/games/score-sheets';
+import { frameWinner, maxChips } from '#lib/domain/games/table-sheets';
 import { createSixNimmtGame } from '#lib/domain/games/six-nimmt';
 import { createSkullKingGame, skullCards } from '#lib/domain/games/skull-king';
 import { createYamsGame, yamsPossibleScores, yamsScoring } from '#lib/domain/games/yams';
@@ -156,6 +157,89 @@ export function correctionForms(match: MatchRecord, { audit }: JournalView) {
           }
           return { ...command, values: { ...values, ...numericValues(fields, input) } };
         });
+      }
+      if (gameId === 'poker') {
+        const direction = values.end ? 1 : -1;
+        const fields = ids.flatMap((id, i) => {
+          const key = 'p' + i,
+            amount = direction * values[key]!;
+          return amount || values.end
+            ? [numeric(key, name(id), values.end ? 0 : 1, maxChips, amount)]
+            : [];
+        });
+        return edit(fields, (input) => ({
+          ...command,
+          values: {
+            ...values,
+            ...Object.fromEntries(fields.map(({ id }) => [id, direction * Number(input[id])])),
+          },
+        }));
+      }
+      if (gameId === 'snooker') {
+        return edit(
+          [
+            select(
+              'conceded',
+              t('scoreSheet.conceded'),
+              [[-1, t('scoreSheet.none')], ...sides],
+              values.conceded,
+            ),
+            amount('s0', name(ids[0]!), 999),
+            amount('s1', name(ids[1]!), 999),
+          ],
+          (input) => {
+            const s0 = Number(input.s0),
+              s1 = Number(input.s1),
+              conceded = Number(input.conceded);
+            const winner = frameWinner(s0, s1, conceded);
+            return {
+              ...command,
+              values: { ...values, s0, s1, conceded, p0: 1 - winner, p1: winner },
+            };
+          },
+        );
+      }
+      if (
+        gameId === 'punto' ||
+        gameId === 'trio' ||
+        gameId === 'american-pool' ||
+        gameId === 'english-pool'
+      ) {
+        const winner = ids.findIndex((_, i) => values['p' + i] === 1);
+        const fields = [
+          select(
+            'winner',
+            t(gameId === 'trio' ? 'scoreSheet.trioWinner' : 'scoreSheet.winner'),
+            sides,
+            winner,
+          ),
+        ];
+        if (gameId === 'trio') fields.push(toggle('seven', t('scoreSheet.seven'), !!values.seven));
+        return edit(fields, (input) => ({
+          ...command,
+          values: {
+            ...values,
+            ...Object.fromEntries(ids.map((_, i) => ['p' + i, Number(i === Number(input.winner))])),
+            ...(gameId === 'trio' ? { seven: Number(input.seven === 'true') } : {}),
+          },
+        }));
+      }
+      if (gameId === 'ticket-to-ride' || gameId === 'azul' || gameId === 'splendor') {
+        const trains = gameId === 'ticket-to-ride';
+        const criterion = t(
+          trains
+            ? 'scoreSheet.completed'
+            : gameId === 'azul'
+              ? 'scoreSheet.rows'
+              : 'scoreSheet.developments',
+        );
+        return update(
+          ids.flatMap((id, i) => [
+            amount('p' + i, name(id) + ' · ' + t('scoreSheet.points'), 10000, trains ? -999 : 0),
+            amount('t' + i, name(id) + ' · ' + criterion, trains ? 30 : gameId === 'azul' ? 5 : 90),
+            ...(trains ? [amount('l' + i, name(id) + ' · ' + t('scoreSheet.pathFlag'), 1)] : []),
+          ]),
+        );
       }
       const singleWinner = gameId === 'uno' || gameId === 'dominoes' || gameId === 'rummy';
       // Older sheets can hold points for several players. Never discard them

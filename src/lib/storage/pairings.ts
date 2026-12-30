@@ -1,6 +1,7 @@
 // Fix one seed while rotating the others. The empty slot is a rotating bye.
-export function* partnerRounds(ids: string[]) {
+export function* partnerRounds(ids: string[], balancedOpeners = false) {
   const ring = ids.length % 2 ? [...ids, ''] : ids.slice();
+  const seeds = new Map(ids.map((id, i) => [id, i]));
   for (let round = 1; round < ring.length; round++) {
     const pairs: string[][] = [];
     let bye: string | undefined;
@@ -8,10 +9,55 @@ export function* partnerRounds(ids: string[]) {
       const a = ring[i]!,
         b = ring[ring.length - 1 - i]!;
       if (!a || !b) bye = a || b;
-      else pairs.push((round + i) % 2 ? [a, b] : [b, a]);
+      else {
+        // Each seed opens against the preceding half of the circle. With an even
+        // draw, opposite seeds meet once and only one gets an extra opening.
+        const first = balancedOpeners
+          ? (seeds.get(a)! - seeds.get(b)! + ids.length) % ids.length <= ids.length / 2
+          : (round + i) % 2;
+        pairs.push(first ? [a, b] : [b, a]);
+      }
     }
     yield { round, pairs, bye };
     ring.splice(1, 0, ring.pop()!);
+  }
+}
+
+// In a mêlée the opening side is a whole pair. Preserve the order within
+// each partnership, including on replay of older draws.
+export function* meleeRounds(ids: string[], balancedOpeners = false) {
+  const first = ids.length % 2 ? 2 : 1;
+  const last = first + ids.length - 2;
+  for (const day of partnerRounds(ids)) {
+    // The second pair sweeps over every rotating seed twice. Give the fixed
+    // seed its first and last playable rounds instead. On its bye, the second
+    // available pair covers the two starts lost to the empty slot.
+    // At four, a second fixed start would leave one player with none.
+    const fixedOpens = day.round === first || (ids.length > 4 && day.round === last);
+    if (balancedOpeners && !fixedOpens) {
+      const { pairs } = day;
+      [pairs[0], pairs[1]] = [pairs[1]!, pairs[0]!];
+    }
+    yield day;
+  }
+}
+
+// A cycle covers every pair exactly once. Round numbers keep increasing between cycles.
+export function* championshipDays(
+  ids: string[],
+  cycle: number,
+  cycles = 1,
+  balancedOpeners = false,
+) {
+  const days = [...partnerRounds(ids, balancedOpeners)];
+  for (let index = cycle; index < cycle + cycles; index++) {
+    for (const { round, pairs, bye } of days) {
+      yield {
+        round: index * days.length + round,
+        pairs: index % 2 ? pairs.map((pair) => [...pair].reverse()) : pairs,
+        bye,
+      };
+    }
   }
 }
 

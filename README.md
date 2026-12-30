@@ -1,6 +1,6 @@
 # Scoretrackrr
 
-Keep score for **21 games** on an iPhone, iPad, Android phone or tablet. Save players and teams, play offline and pick up a match where you left off. You can play without a Scoretrackrr account.
+Keep score for **32 games** on an iPhone, iPad, Android phone or tablet. Save players and teams, play offline and pick up a match where you left off. You can play without a Scoretrackrr account.
 
 - **iPhone and iPad** · [Install the beta with TestFlight](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#try-the-beta-on-iphone-or-ipad) when enrollment is open.
 - **Android** · [Join a Google Play test by invitation or install the signed APK from GitHub](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#android-phones-and-tablets) when a build is available. You can also [build a test APK](CONTRIBUTING.md#mobile-builds).
@@ -10,7 +10,7 @@ Keep score for **21 games** on an iPhone, iPad, Android phone or tablet. Save pl
 
 ## Moving to 0.3.0
 
-Version 0.3.0 has new native screens for iOS, iPadOS and Android. All 21 games run on the device. X01 and Cricket can connect directly to a GranBoard 3s over Bluetooth.
+Version 0.3.0 has new native screens for iOS, iPadOS and Android. All 32 games run on the device. X01 and Cricket can connect directly to a GranBoard 3s over Bluetooth.
 
 **Coming from the 0.2.0 beta?** The 0.3.0 app has a separate library. Keep the old app installed if you still need its scores.
 
@@ -18,34 +18,40 @@ Version 0.3.0 has new native screens for iOS, iPadOS and Android. All 21 games r
 
 Sync is optional. On iPhone and iPad, use iCloud Drive with the same Apple Account. On Android, sign in with the same Google Account to use Scoretrackrr’s private space in Google Drive.
 
-In **Settings**, [choose which library to keep](https://github.com/kinouzero/scoretrackrr/wiki/Backups#set-up-sync) and confirm the first transfer on each device. **Sending replaces the cloud copy. Retrieving replaces the local copy.** After setup, changes sync automatically while the app is open and no match is active. If both copies change, sync pauses for you to choose one. The app never merges them.
+In **Settings → iCloud** or **Settings → Google Drive**, [choose which library to keep](https://github.com/kinouzero/scoretrackrr/wiki/Backups#set-up-sync) and confirm the first transfer on each device. **Sending replaces the cloud copy. Retrieving replaces the local copy.** After setup, changes sync automatically while the app is open and no match is active. If both copies change, sync pauses for you to choose one. The app never merges them.
 
 ## Start playing
 
 Scoretrackrr opens on **Games**. If a match is in progress, tap the play button beside it to continue.
 
-1. Open **Players** to add names. Switch to **Teams** on that screen to create a team.
-2. In **Games**, search for a game and tap its name. Select the participants, arrange the playing order and tap **Create match**.
+1. Open **Players** to add names. Use **Teams** to share a score or **Groups** to save a regular lineup.
+2. In **Games**, search for a game and tap its name. Check **Match settings**, select the participants and arrange the playing order. Tap **Create match** at the bottom.
 3. Enter scores as you play. In turn-based games, the app highlights the next player. Use **Undo** to fix an entry or **Pause** to take a break.
-4. Open **Matches** to return to the current match. To find an earlier one, tap the clock in **Games**. **Stats** shows standings and head-to-head results.
+4. Open **Matches** to return to the current match. To find an earlier one, tap the clock in **Games**. Expand **Match series** to find a rematch.
 
 Use your own cards, dice, darts or board. Scoretrackrr keeps track of the results. [See the user guide](https://github.com/kinouzero/scoretrackrr/wiki/Home).
 
+## Follow your own results
+
+In **Players**, edit your profile and turn on **Primary profile**. The app selects you for new individual games on this device. Open **Stats → General** for your results, daily challenge, 30-day goal and [year in review](https://github.com/kinouzero/scoretrackrr/wiki/Stats#my-progress-and-daily-challenges). Use **Head-to-head** to compare opponents. In **Progress**, choose 3, 6 or 12 months and tap a bar for that month’s results.
+
+Use the search field in **Games** to find a player, game or match. For left-handed score controls, open **Settings → General** on iOS or **Settings → Language** on Android.
+
 ## Play more than one game
 
-Open **Games → Game nights & tournaments**. A game night keeps a running total as you switch games. Choose a league, knockout, group stage with playoffs or Swiss tournament. In **Rotating pairs**, partners change after every match and players keep their own points. Scoretrackrr sets up each matchup. Tap **Standings** after a result to see who plays next.
+Open **Games → Events** (called **Game nights & tournaments** on larger screens). In a game night, pass the phone around to vote for the next game. The standings carry over between games. Choose a weekly championship for a regular group, or try a league, knockout, group stage with playoffs or Swiss tournament. In **Rotating pairs**, partners change after every match and players keep their own points. Scoretrackrr sets up each matchup. Tap **Standings** after a result to see who plays next.
 
-Save a regular lineup under **Players → Friend groups**. When several games are running on one device, open **Game tables** to seat different players and switch between scorecards.
+Save a lineup under **Players → Groups** and tap its name during match setup. When several games are running on one device, open **Tables** or **Game tables** to seat different players and switch between scorecards.
 
-Tap the lightning bolt next to a game to reuse a lineup. During play, the app keeps unfinished entries on the same device. You can correct an earlier score in **Action history** and share a picture of the final result.
+Tap the lightning bolt next to a game to reuse a lineup. Tap **Rematch** after a result to keep a running tally of wins and draws. During play, the app keeps unfinished entries on the same device. You can correct an earlier score in **Action history** and share a picture of the final result.
 
 ## Pick a game for your group
 
-Open **Games → What shall we play?** and select the people at the table and your available time. Start a suggested game with that lineup, or build balanced teams from four or more players. People can join or leave a game night between matches. Share the podium when you finish.
+Open **Games → Ideas** (also called **What shall we play?**) and select the people at the table and your available time. Start a suggested game with that lineup, or build balanced teams from four or more players. People can join or leave a game night between matches. Share the podium when you finish.
 
-- [Darts lab](https://github.com/kinouzero/scoretrackrr/wiki/Darts#darts-lab) lets you replay past visits against yourself, practice missed doubles and follow a timed light challenge on your GranBoard.
+- [Darts lab](https://github.com/kinouzero/scoretrackrr/wiki/Darts#darts-lab) includes Around the Clock, Shanghai, Killer, Halve-It and Baseball. See your practice history, play an adaptive opponent or try a timed light challenge with a GranBoard. Open **Stats → General → Darts** for X01 and Cricket averages, finishes and hit maps.
 - [Seasons and awards](https://github.com/kinouzero/scoretrackrr/wiki/Stats#seasons-and-awards) compares results within one game and date range. Open a match to see how the lead changed.
-- [Live scores](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#live-scores) can appear on a connected display or on your lock screen. On supported iPhones, you can also follow the match in the Dynamic Island. Spoken scores and confirmed voice commands are optional.
+- [Live scores](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#live-scores) can appear on a connected display or on your lock screen. On supported iPhones, you can also follow the match in the Dynamic Island. In **Settings**, choose from ten accent colors, six game themes, five darts sound styles including Sitcom and [a female or male announcer](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#choose-the-announcer). Choose a personality and listen to a sample before you play. Spoken scores and confirmed voice commands are optional.
 
 You can check dice with the camera in 421, Yams and 5000 / 10000. Pétanque has an optional distance estimate using an A4 sheet. Time's Up! can use a deck you type on the device, with taps or tilt gestures to play.
 
@@ -59,8 +65,9 @@ The scoreboard highlights the active player and adapts to the game. Follow check
 
 - **Darts and outdoor games** · X01, Cricket, Mölkky and Pétanque
 - **Dice** · 421, 5000 / 10000, Yams, Qwixx and That's Pretty Clever!
-- **Cards** · 6 nimmt!, Belote / Coinche, Flip 7, Rummy, Skyjo, Skull King, Tarot and UNO / UNO Flip
-- **Board and party games** · 7 Wonders, Dominoes, Scrabble and Time's Up!
+- **Cards** · 6 nimmt!, Belote / Coinche, CABO, Flip 7, Poker, Punto, Rummy, Skyjo, Skull King, Tarot, Trio and UNO / UNO Flip
+- **Board and party games** · 7 Wonders, Azul, Carcassonne, Dominoes, Scrabble, Splendor, Ticket to Ride and Time's Up!
+- **Billiards** · American pool, English pool and Snooker
 
 [Compare player counts](https://github.com/kinouzero/scoretrackrr/wiki/Game-Catalog) or [read the game guides](https://github.com/kinouzero/scoretrackrr/wiki/Games).
 

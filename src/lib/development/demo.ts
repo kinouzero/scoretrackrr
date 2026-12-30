@@ -62,6 +62,34 @@ const record = (ownerId: string, values: Record<string, number>): JournalAction 
   ownerId,
   values,
 });
+function exampleSheet(id: ScoreSheetId, n: number): Record<string, number> {
+  switch (id) {
+    case 'punto':
+    case 'american-pool':
+    case 'english-pool':
+      return { p0: 1, p1: 0 };
+    case 'trio':
+      return { p0: 1, p1: 0, p2: 0, seven: 0 };
+    case 'snooker':
+      return { p0: 1, p1: 0, s0: 67, s1: 28, conceded: -1 };
+    case 'poker':
+      return { p0: -100, p1: -100 };
+    case 'ticket-to-ride':
+      return { p0: 110, p1: 101, t0: 4, t1: 3, l0: 0, l1: 1 };
+    case 'azul':
+      return { p0: 65, p1: 78, t0: 1, t1: 2 };
+    case 'splendor':
+      return { p0: 15, p1: 14, t0: 12, t1: 11 };
+    case 'tarot':
+      return { p0: 54, p1: -27, p2: -27 };
+    case 'uno':
+    case 'scrabble':
+      return { p0: 45, p1: 0 };
+    default:
+      return Object.fromEntries(Array.from({ length: n }, (_, i) => ['p' + i, 20 + i * 5]));
+  }
+}
+
 function examples(at: string): Example[] {
   const individual = (version: GameVersionRecord, actions: Example['actions']): Example => ({
     version,
@@ -177,26 +205,7 @@ function examples(at: string): Example[] {
         version: scoreSheetVersion(id, at),
         mode: spec.teams ? 'teams' : 'individual',
         owners: spec.min,
-        actions: (ids) => [
-          record(ids[0]!, {
-            round: 1,
-            end: 0,
-            ...Object.fromEntries(
-              ids.map((_, index) => [
-                `p${index}`,
-                id === 'tarot'
-                  ? index === 0
-                    ? 54
-                    : -27
-                  : id === 'uno' || id === 'scrabble'
-                    ? index === 0
-                      ? 45
-                      : 0
-                    : 20 + index * 5,
-              ]),
-            ),
-          }),
-        ],
+        actions: (ids) => [record(ids[0]!, { round: 1, end: 0, ...exampleSheet(id, ids.length) })],
       };
     }),
   ];

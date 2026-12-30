@@ -255,5 +255,8 @@ export function commands(
   if (view.projection.status !== 'in_progress') throw new EngineError('invalid_command');
   const spec = panel(match, view, 'en').actions.find((a) => a.id === action);
   if (!spec) throw new EngineError('invalid_command');
+  // The first available cell is a display default. Only the player can choose where to score.
+  if (match.rulesSnapshot.gameId === 'yams' && !Object.hasOwn(values, 'category'))
+    throw new EngineError('invalid_command');
   return spec.run(readFields(spec.fields, values));
 }

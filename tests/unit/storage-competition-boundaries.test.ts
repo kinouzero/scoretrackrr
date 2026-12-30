@@ -1,7 +1,7 @@
 import { openDatabase } from '../fixtures/database';
 import { describe, expect, it } from 'vitest';
 import { competitionProgress, eligibleGames, type Competition } from '#lib/storage/competitions';
-import { swissRound } from '#lib/storage/pairings';
+import { meleeRounds, partnerRounds, swissRound } from '#lib/storage/pairings';
 import { seedJournal, timestamp } from '../fixtures/journal';
 
 const event: Competition = {
@@ -42,6 +42,27 @@ describe('competition edge cases', () => {
       table: [],
       played: [],
     });
+  });
+  it('balances opening pairs without redrawing the partnerships or byes in any mêlée', () => {
+    for (let size = 4; size <= 16; size++) {
+      const ids = Array.from({ length: size }, (_, i) => String(i));
+      const original = [...partnerRounds(ids)];
+      const days = [...meleeRounds(ids, true)];
+      expect([...meleeRounds(ids)]).toEqual(original);
+      expect(days).toHaveLength(size % 2 ? size : size - 1);
+      for (const [index, day] of days.entries()) {
+        expect(day).toEqual({
+          ...original[index],
+          pairs: expect.arrayContaining(original[index]!.pairs),
+        });
+        expect(day.pairs).toHaveLength(Math.floor(size / 2));
+      }
+      const starts = ids.map((id) => days.filter(({ pairs }) => pairs[0]!.includes(id)).length);
+      // At four, any two opening teams share a player. The only schedules
+      // are a star (3/1/1/1) or a triangle (2/2/2/0). Let everyone open.
+      expect(Math.min(...starts)).toBe(size % 2 ? 2 : 1);
+      expect(Math.max(...starts)).toBe(size === 4 ? 3 : 2);
+    }
   });
   it('moves a Swiss bye to the next-lowest eligible seed', () => {
     const ids = ['a', 'b', 'c', 'd', 'e'];

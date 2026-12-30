@@ -1,7 +1,10 @@
 <resources>
-    <string name="lab_title">Darts lab</string>
-    <string name="lab_practice">Practice</string>
-    <string name="lab_stats">Statistics</string>
+    <string name="lab_stats">Darts statistics</string>
+    <string name="lab_stats_error">Could not load darts statistics.</string>
+    <string name="lab_title">Darts practice</string>
+    <string name="lab_bobs27">Bob’s 27</string>
+    <string name="lab_bobs27_help">Start with 27 points. Throw three darts at each double from D1 to D20, then the double bull. Add the double’s value for each hit. Miss all three and subtract its value once. Stay at or above zero to win.</string>
+    <string name="lab_below_zero">Below zero</string>
     <string name="lab_challenge">Challenge</string>
     <string name="lab_clock">Around the clock</string>
     <string name="lab_clock_help">Hit 1 through 20 in order, then either bull. Any multiplier counts.</string>
@@ -24,7 +27,7 @@
     <string name="lab_start">Start practice</string>
     <string name="lab_finish">New session</string>
     <string name="lab_confirm">Replace this practice session?</string>
-    <string name="lab_notice">Practice stays on this device until replaced. It does not change match standings.</string>
+    <string name="lab_notice">Practice history stays on this device. It does not change match standings.</string>
     <string name="lab_timer">Time limit</string>
     <string name="lab_untimed">No timer</string>
     <string name="lab_timer_help">The clock keeps running if you leave this screen.</string>
@@ -87,4 +90,29 @@
     <string name="lab_weak">Least hit sectors</string>
     <string name="lab_lights">Light challenge</string>
     <string name="lab_lights_help">Every dart changes the target. Yellow accepts any ring. After 3 hits, aim for green doubles. After 6, aim for purple triples. Each hit earns one point.</string>
+    <string name="lab_shanghai">Shanghai</string>
+    <string name="lab_shanghai_help">Play 1 to 7. Only the current number scores. A single, double and triple in one visit win immediately.</string>
+    <string name="lab_killer">Killer</string>
+    <string name="lab_killer_help">Hit your assigned double to arm. Each double you hit then costs its owner one of three lives, including your own. Last survivor wins.</string>
+    <string name="lab_halve_it">Halve-It</string>
+    <string name="lab_halve_it_help">Score freely once, then aim at 20, 19, any double, 18, 17, any triple, 16, 15 and bull. Three misses halve your score, rounded down.</string>
+    <string name="lab_baseball">Baseball</string>
+    <string name="lab_baseball_help">Play nine innings, from 1 to 9. On the current number, earn one run per single, two per double or three per triple.</string>
+    <string name="lab_history">Practice history</string>
+    <string name="lab_history_failed">Practice history is unavailable.</string>
+    <string name="lab_progressive">Progressive</string>
+    <string name="lab_progressive_help">Win to move up one level. Lose to move down.</string>
+    <string name="lab_killer_empty">Add at least two profiles in Players to play Killer.</string>
+    <string name="lab_order">Playing order</string>
+    <string name="lab_solo">Solo</string>
+    <string name="lab_killer_pick">Choose 2 to 8 players.</string>
+    <string name="lab_rivals">Rival doubles</string>
+    <string name="lab_free">Free scoring</string>
+    <string name="lab_finished">Finished</string>
+    <string name="lab_armed">Armed</string>
+    <string name="lab_win_rate">Win rate · last 5 sessions</string>
+    <string name="lab_sessions">Sessions</string>
+    <string name="lab_hat_trick">Hat Trick</string>
+    <string name="lab_white_horse">White Horse</string>
+    <string name="lab_big_checkout">Big checkout</string>
 </resources>

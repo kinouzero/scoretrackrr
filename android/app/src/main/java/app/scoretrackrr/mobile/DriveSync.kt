@@ -2,8 +2,9 @@ package app.scoretrackrr.mobile
 
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.time.Instant
 
-internal enum class DriveProblem { ACCESS, UNAVAILABLE, CHANGED, MISSING, EMPTY, INVALID, ACCOUNT, DIVERGED }
+internal enum class DriveProblem { ACCESS, UNAVAILABLE, CHANGED, MISSING, EMPTY, INVALID, ACCOUNT, DIVERGED, CAPACITY, STORAGE }
 internal class DriveFailure(val reason: DriveProblem) : Exception()
 
 internal val driveChecksum = Regex("[a-f0-9]{64}")
@@ -41,23 +42,45 @@ internal fun pauseReason(value: String?): DriveProblem? {
 // Keep the checked bytes in memory only for this confirmation, never in saved state or logs.
 internal class DrivePlan(
     val sending: Boolean,
-    val head: DriveFile?,
-    val account: String,
+    val library: DriveLibrary,
     val local: String,
-    val revision: String,
     val checkpoint: String?,
     val preview: String?
 ) {
-    val newCopy get() = sending && revision.isEmpty()
-    val diverged get() = head == null && revision.isNotEmpty()
+    val head get() = library.latest
+    val newCopy get() = sending && library.files.isEmpty()
+    val diverged get() = library.heads.size > 1
+    val repair get() = sending && !newCopy && preview == null
+
+    init {
+        if (sending) library.checkUploadCapacity(repair)
+    }
+
+    fun unreadable() = DrivePlan(sending, library, local, checkpoint, null)
 }
 
-internal class DriveResult(private val account: String, private val local: String,
-                           private val remote: String, val download: String? = null) {
+internal data class DriveTransfer(val date: String, val sending: Boolean)
+
+internal fun lastDriveTransfer(checkpoint: String?): DriveTransfer? {
+    val link = checkpoint?.let(::checkpointData) ?: return null
+    val date = link.opt("transferredAt") as? String ?: return null
+    val sending = link.opt("sent") as? Boolean ?: return null
+    return DriveTransfer(date, sending)
+}
+
+internal class DriveResult(
+    private val account: String,
+    private val local: String,
+    private val remote: String,
+    val download: String? = null,
+    private val transfer: DriveTransfer? = DriveTransfer(Instant.now().toString(), download == null)
+) {
     val checkpoint: String get() = encode(local)
     fun checkpointFor(saved: String) = encode(fingerprint(saved))
     private fun encode(hash: String) = JSONObject().put("account", account)
-        .put("local", hash).put("remote", remote).toString()
+        .put("local", hash).put("remote", remote).apply {
+            transfer?.let { put("transferredAt", it.date).put("sent", it.sending) }
+        }.toString()
 }
 
 internal data class DriveFile(
@@ -74,6 +97,14 @@ internal class DriveLibrary(val account: String, val files: List<DriveFile>) {
     val heads = files.filterNot { file -> files.any { file.id in it.parents } }
     val revision = heads.map { it.id + ":" + it.version }.sorted().joinToString(",")
     val latest = heads.singleOrNull()
+
+    fun requireSingleHead(): DriveFile {
+        latest?.let { return it }
+        if (files.isEmpty()) throw DriveFailure(DriveProblem.MISSING)
+        // Only suggest sending a replacement if there is room for that repair.
+        checkUploadCapacity(repair = true)
+        throw DriveFailure(DriveProblem.DIVERGED)
+    }
 
     // Validate every branch, including a disconnected cycle alongside a healthy head.
     // The same order retires ancestors safely after a verified upload.
@@ -92,7 +123,7 @@ internal class DriveLibrary(val account: String, val files: List<DriveFile>) {
 internal interface LibraryDrive {
     fun list(token: String): DriveLibrary
     fun download(token: String, file: DriveFile): String
-    fun publish(token: String, data: String, previous: DriveLibrary): DriveFile
+    fun publish(token: String, data: String, previous: DriveLibrary, repair: Boolean = false): DriveFile
 }
 
 internal class DriveSync(private val drive: LibraryDrive = GoogleDrive()) {
@@ -117,8 +148,7 @@ internal class DriveSync(private val drive: LibraryDrive = GoogleDrive()) {
         if (sending) checkSend(local, checkpoint)
         val library = drive.list(token)
         previous(checkpoint, library.account)
-        if (!sending && library.heads.isEmpty()) throw DriveFailure(DriveProblem.MISSING)
-        if (!sending && library.latest == null) throw DriveFailure(DriveProblem.DIVERGED)
+        if (!sending) library.requireSingleHead()
         val preview = library.latest?.let { head ->
             try {
                 checkedDownload(token, head)
@@ -128,8 +158,7 @@ internal class DriveSync(private val drive: LibraryDrive = GoogleDrive()) {
                 null
             }
         }
-        return DrivePlan(sending, library.latest, library.account,
-            fingerprint(local), library.revision, checkpoint, preview)
+        return DrivePlan(sending, library, fingerprint(local), checkpoint, preview)
     }
 
     private fun checkedDownload(token: String, head: DriveFile): String {
@@ -148,34 +177,35 @@ internal class DriveSync(private val drive: LibraryDrive = GoogleDrive()) {
         if (plan == null) pauseReason(checkpoint)?.let { throw DriveFailure(it) }
         val library = drive.list(token)
         val link = previous(checkpoint, library.account)
-        val head = library.latest
         val sending = if (plan != null) {
-            if (plan.account != library.account) throw DriveFailure(DriveProblem.ACCOUNT)
-            if (plan.revision != library.revision || plan.head != head) throw DriveFailure(DriveProblem.CHANGED)
+            if (plan.library.account != library.account) throw DriveFailure(DriveProblem.ACCOUNT)
+            if (plan.library.files.toSet() != library.files.toSet()) throw DriveFailure(DriveProblem.CHANGED)
             plan.sending
         } else {
-            if (library.heads.isEmpty()) throw DriveFailure(DriveProblem.MISSING)
-            if (head == null) throw DriveFailure(DriveProblem.DIVERGED)
+            val head = library.requireSingleHead()
             val remoteChanged = library.revision != link!!.getString("remote")
             val localChanged = hash != link.getString("local")
             when {
+                // Idle checks and matching content must not advance the last transfer time.
                 (!remoteChanged && !localChanged) || head.checksum == hash ->
-                    return DriveResult(library.account, hash, library.revision)
+                    return DriveResult(library.account, hash, library.revision,
+                        transfer = lastDriveTransfer(checkpoint))
                 remoteChanged && localChanged -> throw DriveFailure(DriveProblem.CHANGED)
                 else -> localChanged
             }
         }
         if (sending) {
             checkSend(local, checkpoint)
-            val uploaded = drive.publish(token, local, library)
+            val uploaded = drive.publish(token, local, library, repair = plan?.repair == true)
             return DriveResult(library.account, hash, uploaded.id + ":" + uploaded.version)
         }
+        val head = library.requireSingleHead()
         // The confirmation's list above already rechecked the account and file after the preview.
         if (plan != null) {
             val data = plan.preview ?: throw DriveFailure(DriveProblem.INVALID)
-            return DriveResult(library.account, head?.checksum ?: fingerprint(data), library.revision, data)
+            return DriveResult(library.account, head.checksum ?: fingerprint(data), library.revision, data)
         }
-        val download = checkedDownload(token, head ?: throw DriveFailure(DriveProblem.MISSING))
+        val download = checkedDownload(token, head)
         val verified = drive.list(token)
         if (verified.account != library.account) throw DriveFailure(DriveProblem.ACCOUNT)
         if (verified.revision != library.revision || verified.latest != head)

@@ -1,5 +1,76 @@
 import SwiftUI
 
+struct FinalPodium: View {
+  let match: Match
+  @Environment(\.dynamicTypeSize) private var type
+
+  private func detail(_ player: Participant) -> String {
+    guard !match.darts, !["yams", "times-up"].contains(match.gameId) else { return "" }
+    return player.detail?.replacingOccurrences(of: "🏆", with: "")
+      .trimmingCharacters(in: .whitespaces) ?? ""
+  }
+
+  var body: some View {
+    let rows = match.scoreRows
+    let leaders = rows.filter { $0.resultPosition <= 3 }
+    let stacked = type.isAccessibilitySize || leaders.count > 3
+    let layout = stacked
+      ? AnyLayout(VStackLayout(spacing: 6))
+      : AnyLayout(HStackLayout(alignment: .bottom, spacing: 6))
+    VStack(spacing: 10) {
+      if !leaders.isEmpty {
+        layout {
+          ForEach(leaders) { player in
+            let first = player.resultPosition == 1
+            let tint = first ? Color.ocean : Color.muted
+            VStack(spacing: 4) {
+              Label("#\(player.resultPosition)", systemImage: first ? "trophy.fill" : "medal")
+                .font(.subheadline.bold()).foregroundStyle(tint)
+              Text(player.name).font(.subheadline.bold()).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+              Text(player.score).font(.title2.bold().monospacedDigit()).minimumScaleFactor(0.6)
+              let extra = detail(player)
+              if !extra.isEmpty {
+                Text(extra).font(.caption).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+              }
+            }
+            .padding(.horizontal, 4).padding(.bottom, 10)
+            .padding(.top, stacked ? 10 : CGFloat(10 + (3 - player.resultPosition) * 9))
+            .frame(maxWidth: .infinity)
+            .background(tint.opacity(first ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 14))
+            .accessibilityElement(children: .combine)
+          }
+        }
+      }
+      if !match.darts {
+        ForEach(rows.filter { $0.resultPosition > 3 }) { player in
+          HStack {
+            Text(player.rankedName).font(.subheadline.bold())
+            Spacer()
+            let extra = detail(player)
+            if !extra.isEmpty { Text(extra).font(.caption).foregroundStyle(Color.muted) }
+            Text(player.score).bold().monospacedDigit()
+          }
+        }
+      }
+      if let highlights = match.highlights {
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 20) { metrics(highlights) }
+          VStack(alignment: .leading) { metrics(highlights) }
+        }.font(.footnote.weight(.semibold)).foregroundStyle(Color.muted)
+      }
+    }
+  }
+
+  @ViewBuilder private func metrics(_ stats: Match.Highlights) -> some View {
+    if stats.seconds > 0 {
+      Label(playingTime(stats.seconds), systemImage: "clock")
+        .accessibilityLabel(L("Playing time") + " " + playingTime(stats.seconds))
+    }
+    Label(L("Score entries") + " · \(stats.entries)", systemImage: "list.number")
+  }
+}
+
 struct MatchShare: View {
   let match: Match
   let theme: GameTheme
@@ -54,7 +125,7 @@ struct MatchShare: View {
   }
 
   private var accessibleResults: String {
-    ([match.name] + match.players.map { $0.name + " " + $0.score }).joined(separator: ", ")
+    ([match.name] + match.scoreRows.map { $0.rankedName + " " + $0.score }).joined(separator: ", ")
   }
 }
 
@@ -83,12 +154,12 @@ private struct ResultCard: View {
         Text(match.name).font(.system(size: 32, weight: .heavy, design: .rounded))
       }
       VStack(spacing: 8) {
-        ForEach(match.players.filter(\.winner) + match.players.filter { !$0.winner }) { player in
+        ForEach(match.scoreRows) { player in
           HStack(spacing: 11) {
             if player.winner {
               Image(systemName: "trophy.fill").foregroundStyle(Color.yellow)
             }
-            Text(player.name).font(.title3.bold()).lineLimit(2).minimumScaleFactor(0.7)
+            Text(player.rankedName).font(.title3.bold()).lineLimit(2).minimumScaleFactor(0.7)
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 4) {
               Text(player.score).font(.title.bold().monospacedDigit())

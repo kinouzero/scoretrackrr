@@ -5,7 +5,7 @@ import { tableRows } from './club';
 import { competitionViews } from './competitions';
 import { gameOptions } from './games';
 import { find, tables, teamMembers, type Library } from './library';
-import { type createMatchList, detail, gameName } from './matches';
+import { type createMatchList, detail, gameName, livePatch } from './matches';
 import { deckCatalog } from './party';
 import type { Lang } from './types';
 
@@ -22,26 +22,32 @@ export function renderView(
   op: string,
   checkoutPage?: number,
   original?: MatchRecord,
+  compactMatches = false,
 ) {
+  if (
+    original &&
+    match &&
+    original !== match &&
+    original.id === match.id &&
+    liveCommands.has(op) &&
+    original.status === 'in_progress' &&
+    match.status === 'in_progress'
+  ) {
+    const linked = lib.data.competitions?.some((event) => event.matchIds.includes(match.id));
+    if (compactMatches && !linked) return { patch: livePatch(lib, match, lang) };
+    const { matches } = matchList(lib, lang);
+    const position = compactMatches ? matches.findIndex((row) => row.id === match.id) : -1;
+    return {
+      patch: {
+        match: detail(lib, match, lang),
+        ...(position >= 0 ? { updatedMatch: matches[position], position } : { matches }),
+        competitions: linked ? competitionViews(lib, matches) : undefined,
+      },
+    };
+  }
   const card = match && detail(lib, match, lang, op === 'match' ? checkoutPage : undefined);
-  if (original && match && card && original.id === match.id) {
-    if (op === 'match') return { patch: { match: card } };
-    if (
-      liveCommands.has(op) &&
-      original.status === 'in_progress' &&
-      match.status === 'in_progress'
-    ) {
-      if (original === match) return { patch: { match: card } };
-      const { matches } = matchList(lib, lang);
-      const linked = lib.data.competitions?.some((event) => event.matchIds.includes(match.id));
-      return {
-        patch: {
-          match: card,
-          matches,
-          competitions: linked ? competitionViews(lib, matches) : undefined,
-        },
-      };
-    }
+  if (original && match === original && (op === 'match' || liveCommands.has(op))) {
+    return { patch: { match: card } };
   }
   const t = tables(lib);
   const { quick, ...list } = matchList(lib, lang);

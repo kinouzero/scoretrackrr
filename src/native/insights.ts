@@ -1,19 +1,22 @@
+import { previewMerge } from './merge';
+import { personal } from './personal';
 import type { CricketState } from '#lib/domain/games/cricket';
 import type { DartsMatchState } from '#lib/domain/games/darts-match';
-import { places } from './competitions';
 import { catalogGameId, gameCatalog } from '#lib/domain/games/catalog';
 import { createGame, matchEngineConfig } from '#lib/domain/games/engine';
 import { matchResult } from '#lib/domain/dashboard';
 import { scoreSlots } from '#lib/domain/score-slots';
 import { validateRecord } from '#lib/storage/errors';
 import { find, tables, teamMembers, type Library } from './library';
-import { journal, projection, sides } from './matches';
+import { journal, places, projection, sides } from './matches';
 import { scorecard } from './board';
 import { activeSeconds, eventIndex, observed, suggestions } from './playing-time';
 import { competitionProgress } from '#lib/storage/competitions';
 
 type Request = {
   action: string;
+  matchId?: string;
+  owner?: string;
   id?: string;
   gameId?: string;
   teams?: boolean;
@@ -308,6 +311,10 @@ function recap(lib: Library, id: string) {
 
 export function insights(lib: Library, req: Request) {
   switch (req.action) {
+    case 'previewMerge':
+      return { merge: previewMerge(lib, req.id ?? '', req.owner ?? '') };
+    case 'personal':
+      return { personal: personal(lib, req.id ?? '', req.matchId) };
     case 'season':
       return { season: season(lib, req) };
     case 'chart':

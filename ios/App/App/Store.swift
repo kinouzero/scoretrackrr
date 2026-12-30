@@ -58,6 +58,10 @@ final class ScoreStore: ObservableObject {
   @Published private(set) var loaded = false
   @Published var problem: String?
   @Published var area = Area.games
+  @Published var statsFilters = StatsFilters()
+  @Published private(set) var primaryPlayerID: String?
+  private let preferences: UserDefaults
+  private static let primaryKey = "primaryPlayerID"
   @Published var openMatch: String? {
     didSet {
       if openMatch != nil { upload?.cancel() } else if oldValue != nil { publishScores() }
@@ -68,6 +72,7 @@ final class ScoreStore: ObservableObject {
   @Published private(set) var cloudBusy = false
   @Published private(set) var cloudNeedsAttention = false
   @Published private(set) var cloudMessage = ""
+  @Published private(set) var lastCloudTransfer: CloudDrive.LastTransfer?
   @Published var transfer: Transfer?
   @Published var editing = false {
     didSet {
@@ -97,7 +102,8 @@ final class ScoreStore: ObservableObject {
   private let files: LibraryFiles
   private let script: URL?
   private var generation = UUID()
-  private var editRevision = UUID()
+  private(set) var editRevision = UUID()
+  private var retryCloudStatus = false
   private var upload: Task<String, Error>?
   private var pendingPlan: UUID?
   private var pause: CloudDrive.Pause?
@@ -110,8 +116,10 @@ final class ScoreStore: ObservableObject {
 
   init(
     files: LibraryFiles = .local, cloud: CloudDrive? = nil, drafts: ScoreDrafts = ScoreDrafts(),
+    preferences: UserDefaults = .standard,
     script: URL? = Bundle.main.url(forResource: "scoretrackrr", withExtension: "js")
   ) {
+    self.preferences = preferences
     self.files = files
     self.drafts = drafts
     self.cloud = cloud ?? CloudDrive(root: files.root)
@@ -138,7 +146,9 @@ final class ScoreStore: ObservableObject {
         }
         engine = session.engine
         committed = session.state
+        editRevision = UUID()
         library = session.library
+        setPrimaryPlayer(preferences.string(forKey: Self.primaryKey))
         openMatch = nil
         canRestore = false
         loaded = true
@@ -154,8 +164,22 @@ final class ScoreStore: ObservableObject {
   }
 
   @discardableResult
-  func run(_ op: String, _ input: [String: Any] = [:]) -> EngineReply? {
+  func validateSelection(_ revision: UUID?) -> Bool {
+    guard revision == editRevision else {
+      problem = L("The library changed. Review your selection and try again.")
+      return false
+    }
+    return true
+  }
+
+  @discardableResult
+  func run(_ op: String, _ input: [String: Any] = [:], at revision: UUID? = nil) -> EngineReply? {
     guard loaded else { return nil }
+    // The scorecard supplies a match revision checked by the engine. List actions
+    // must carry the revision of the library that was actually displayed.
+    let needsSelection = ["deleteTeam", "deletePlayers", "deletePlayer"].contains(op)
+      || ((op == "cancel" || op == "deleteMatch") && input["revision"] as? String == nil)
+    if (needsSelection || revision != nil) && !validateSelection(revision) { return nil }
     do {
       let before = library.match
       let reply = try execute(op, input)
@@ -173,6 +197,56 @@ final class ScoreStore: ObservableObject {
     }
     feedback(.error)
     return nil
+  }
+
+  // Only commit the device preference after the profile was accepted and persisted.
+  func savePlayer(_ fields: [String: Any], primary: Bool) -> String? {
+    guard let id = run("player", fields)?.savedId else { return nil }
+    if primary || primaryPlayerID == id { setPrimaryPlayer(primary ? id : nil) }
+    return id
+  }
+
+  private func setPrimaryPlayer(_ id: String?) {
+    // Deleted players can still appear in the historical standings.
+    let available = id.flatMap { candidate in
+      library.players.contains { $0.id == candidate } ? candidate : nil
+    }
+    if preferences.string(forKey: Self.primaryKey) != available {
+      preferences.set(available, forKey: Self.primaryKey)
+    }
+    guard primaryPlayerID != available else { return }
+    primaryPlayerID = available
+    statsFilters = StatsFilters(person: available ?? "")
+  }
+
+  func matchGoal(for player: String) -> Int {
+    let value = preferences.integer(forKey: "matchGoal." + player)
+    return (1...100).contains(value) ? value : 10
+  }
+
+  func setMatchGoal(_ value: Int, for player: String) {
+    preferences.set(min(100, max(1, value)), forKey: "matchGoal." + player)
+  }
+
+  private func mergePreferences(from source: String, into keep: String) {
+    let oldGoal = "matchGoal." + source
+    if preferences.object(forKey: oldGoal) != nil {
+      if preferences.object(forKey: "matchGoal." + keep) == nil {
+        setMatchGoal(matchGoal(for: source), for: keep)
+      }
+      preferences.removeObject(forKey: oldGoal)
+    }
+    for game in library.games {
+      let key = "setupOrder." + game.id
+      guard let order = preferences.stringArray(forKey: key), order.contains(source),
+        preferences.dictionary(forKey: "setup." + game.id)?["teams"] as? String != "true"
+      else { continue }
+      var seen = Set<String>()
+      preferences.set(
+        order.map { $0 == source ? keep : $0 }.filter { seen.insert($0).inserted }, forKey: key)
+    }
+    if primaryPlayerID == source { setPrimaryPlayer(keep) }
+    if !statsFilters.teams && statsFilters.person == source { statsFilters.person = keep }
   }
 
   private enum Feedback { case accepted, victory, error }
@@ -216,6 +290,54 @@ final class ScoreStore: ObservableObject {
     show(active)
   }
 
+  func pause(_ match: Match, board: GranBoard) {
+    guard run("pause", ["id": match.id, "revision": match.revision]) != nil else { return }
+    board.release(match: match.id)
+  }
+
+  func closeTable(_ id: String, board: GranBoard) {
+    guard run("closeTable", ["id": id]) != nil else { return }
+    board.release(match: id)
+  }
+
+  func rematch(_ match: Match, board: GranBoard) {
+    guard openMatch == match.id, library.match?.id == match.id, match.status == "finished",
+      let next = run("rematch", ["id": match.id, "revision": match.revision])?.view?.match
+    else { return }
+    // A hit can arrive before SwiftUI mounts the replacement scorecard.
+    if next.darts, next.status == "in_progress", board.handOff(from: match.id, to: next.id) {
+      attachBoard(board, to: next)
+    }
+  }
+
+  func attachBoard(_ board: GranBoard, to match: Match) {
+    let id = match.id
+    guard openMatch == id, let current = library.match, current.id == id else { return }
+    if board.matchID != nil && board.matchID != id { board.stop() }
+    guard foreground, current.darts, current.status == "in_progress" else { return }
+    // Reattaching after a rematch would discard the first fragment and send READY twice.
+    if board.matchID == id && board.onFrame != nil { return }
+    board.onFrame = { [weak self, weak board] frame in
+      guard let self, let board, self.foreground, board.matchID == id, board.status == .connected,
+        self.openMatch == id, self.library.match?.id == id,
+        self.library.match?.status == "in_progress"
+      else { return }
+      #if os(iOS)
+        guard UIApplication.shared.applicationState == .active else { return }
+      #endif
+      let reply = self.run("board", ["id": id, "frame": frame])
+      board.feedback(reply)
+      if reply?.view?.match?.status == "finished" { board.onFrame = nil }
+    }
+    if board.status == .connected { board.onFrame?("READY") }
+  }
+
+  func detachBoard(_ board: GranBoard, from match: Match) {
+    guard board.matchID == match.id || (board.matchID == nil && openMatch == nil) else { return }
+    board.onFrame = nil
+    if match.status == "finished" && openMatch != match.id { board.release(match: match.id) }
+  }
+
   func saveDraft(_ draft: ScoreDraft, for match: Match) {
     guard openMatch == match.id, let current = library.match, current.id == match.id,
       current.entryRevision == match.entryRevision
@@ -257,7 +379,8 @@ final class ScoreStore: ObservableObject {
     do {
       var params = input
       if [
-        "view", "competition", "finishNight", "changeNight", "deleteCompetition", "friendGroup",
+        "view", "competition", "finishNight", "changeNight", "voteNight", "finishChampionship",
+        "deleteCompetition", "friendGroup",
         "deleteGroup", "closeTable",
       ].contains(op) {
         params["matchId"] = openMatch
@@ -269,14 +392,20 @@ final class ScoreStore: ObservableObject {
           try files.save(state, lastValid: committed)
         } catch { throw EngineFailure.storage }
         committed = state
+        editRevision = UUID()
         if !["replace", "partyDeck", "partyCard"].contains(op) && cloudEnabled {
-          editRevision = UUID()
           upload?.cancel()
           if !cloudNeedsAttention && !cloudMessage.isEmpty { cloudMessage = "" }
           scheduleSync()
         }
       }
       library = view
+      if op == "mergePlayers", let source = input["owner"] as? String, let keep = reply.savedId {
+        mergePreferences(from: source, into: keep)
+      }
+      if op == "replace" || op == "deletePlayers" || op == "deletePlayer" {
+        setPrimaryPlayer(primaryPlayerID)
+      }
       if op == "replace" || op == "deleteMatch" { drafts.prune(view) }
       if let match = view.match { drafts.reconcile(match) }
       switch op {
@@ -356,12 +485,13 @@ final class ScoreStore: ObservableObject {
     transfer = nil
     cloudLinked = false
     cloudEnabled = false
+    lastCloudTransfer = nil
     pause = nil
   }
 
   func accountChanged() {
-    guard cloudEnabled || cloudBusy else { return }
-    cloudFailure(CloudDrive.Failure.accountChanged)
+    if cloudEnabled || cloudBusy { cloudFailure(CloudDrive.Failure.accountChanged) }
+    retryCloudStatus = true
   }
 
   // Every await can yield to another window, a background transition or an account change.
@@ -398,10 +528,18 @@ final class ScoreStore: ObservableObject {
   func refreshCloud() async {
     guard loaded, pendingPlan == nil else { return }
     await withCloud { session in
+      // Retry the binding check on the next foreground tick if the identity is not ready.
+      retryCloudStatus = true
       let status = try await cloud.status()
       guard session == generation, !Task.isCancelled else { return }
+      if !cloudEnabled && status.enabled {
+        cloudNeedsAttention = false
+        cloudMessage = ""
+      }
+      retryCloudStatus = false
       cloudEnabled = status.enabled
       cloudLinked = status.linked
+      lastCloudTransfer = status.lastTransfer
       pause = status.pause
       switch pause {
       case .recovered:
@@ -422,6 +560,7 @@ final class ScoreStore: ObservableObject {
       try await cloud.enable(enabled)
       guard session == generation else { return }
       invalidateLink()
+      retryCloudStatus = false
       cloudEnabled = enabled
       cloudNeedsAttention = false
       cloudMessage = ""
@@ -440,6 +579,7 @@ final class ScoreStore: ObservableObject {
     cloudNeedsAttention = true
     switch error {
     case CloudDrive.Failure.accountChanged:
+      retryCloudStatus = false
       invalidateLink()
       cloudMessage = L(
         "Your Apple Account changed. Turn on iCloud Drive and choose a copy to continue.")
@@ -512,7 +652,7 @@ final class ScoreStore: ObservableObject {
     guard maySync else { return }
     await withCloud { session in
       guard plan.editRevision == editRevision else { throw CloudDrive.Failure.stale }
-      let revision = editRevision
+      var revision = editRevision
       if plan.sending {
         try await send(cloudData(), expected: plan.snapshot.revision)
       } else {
@@ -521,7 +661,7 @@ final class ScoreStore: ObservableObject {
         guard latest.data == plan.snapshot.data, latest.revision == plan.snapshot.revision,
           revision == editRevision
         else { throw CloudDrive.Failure.stale }
-        try await receive(latest)
+        revision = try await receive(latest)
       }
       synced(session, revision: revision)
     }
@@ -548,16 +688,31 @@ final class ScoreStore: ObservableObject {
       task.cancel()
     }
     // The returned revision is the digest of the bytes actually written.
-    try await cloud.acknowledge(local: revision, remote: revision)
+    try await acknowledgeTransfer(local: revision, remote: revision, sending: true)
   }
 
-  private func receive(_ copy: CloudDrive.Copy) async throws {
+  private func receive(_ copy: CloudDrive.Copy) async throws -> UUID {
     guard let data = copy.data else { throw CloudDrive.Failure.missing }
     _ = try execute("replace", ["data": data])
-    try await cloud.acknowledge(local: digest(Data(try cloudData().utf8)), remote: copy.revision)
+    let revision = editRevision
+    try await acknowledgeTransfer(
+      local: digest(Data(try cloudData().utf8)), remote: copy.revision, sending: false)
+    return revision
+  }
+
+  private func acknowledgeTransfer(local: String, remote: String, sending: Bool) async throws {
+    guard cloudEnabled else { throw CancellationError() }
+    let session = generation
+    let transfer = CloudDrive.LastTransfer(date: Date(), sending: sending)
+    try await cloud.acknowledge(local: local, remote: remote, transfer: transfer)
+    if session == generation { lastCloudTransfer = transfer }
   }
 
   func autoSync() async {
+    if retryCloudStatus && foreground {
+      await refreshCloud()
+      return
+    }
     guard maySync, cloudLinked, pause == nil, pendingPlan == nil else { return }
     await withCloud { session in try await synchronize(session) }
   }
@@ -570,11 +725,11 @@ final class ScoreStore: ObservableObject {
     try checkSession(session)
     let local = try cloudData()
     let hash = digest(Data(local.utf8))
-    let revision = editRevision
+    var revision = editRevision
     switch try checkpoint.action(local: hash, remote: remote.revision) {
     case .idle: break
     case .send: try await send(local, expected: checkpoint.remote)
-    case .receive: try await receive(remote)
+    case .receive: revision = try await receive(remote)
     case .acknowledge:
       try await cloud.acknowledge(local: hash, remote: remote.revision)
     }

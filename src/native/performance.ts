@@ -1,5 +1,13 @@
 import type { MatchResult, Scope } from '#lib/domain/dashboard';
 
+import { isScoreSheet, scoreSheetSpec } from '#lib/domain/games/score-sheets';
+
+export function lowerScoresWin(gameId: string) {
+  return (
+    gameId === '6-qui-prend' || (isScoreSheet(gameId) && scoreSheetSpec(gameId).lowest === true)
+  );
+}
+
 type Score = Readonly<Record<string, number>>;
 type Form = {
   recent: string[];
@@ -32,7 +40,7 @@ export function formByParticipant(
       if (row.recent.length < 10) row.recent.push(entry.outcome);
       const points = scores?.get(result)?.[entry.id];
       if (points !== undefined && !['darts', '421'].includes(result.gameId)) {
-        const lower = ['6-qui-prend', 'skyjo'].includes(result.gameId);
+        const lower = lowerScoresWin(result.gameId);
         if (
           row.bestPoints === undefined ||
           (lower ? points < row.bestPoints : points > row.bestPoints)

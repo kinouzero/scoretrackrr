@@ -3,18 +3,94 @@ package app.scoretrackrr.mobile
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+
+private enum class SettingsCategory { General, Appearance, Darts, Live, Sync, About }
+
+@Composable
+private fun CategoryRow(
+    title: String, detail: String, icon: ImageVector, warning: Boolean = false, open: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
+        .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
+        Symbol(icon)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Title(title)
+            Text(detail, style = MaterialTheme.typography.bodySmall,
+                color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (warning) Icon(LineIcons.Warning, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
+        Icon(LineIcons.ArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SettingsIndex(drive: DriveSession, open: (SettingsCategory) -> Unit) {
+    Page {
+        item { PageHeader(LineIcons.Settings, tr(R.string.settings)) }
+        item {
+            CardFrame {
+                Column {
+                    CategoryRow(tr(R.string.language), tr(R.string.haptic_title), LineIcons.Globe) {
+                        open(SettingsCategory.General)
+                    }
+                    HorizontalDivider()
+                    CategoryRow(tr(R.string.appearance), tr(R.string.accent_color), LineIcons.Sun) {
+                        open(SettingsCategory.Appearance)
+                    }
+                }
+            }
+        }
+        item {
+            CardFrame {
+                Column {
+                    CategoryRow(tr(R.string.settings_sound_title), tr(R.string.sound_style) + " · GranBoard",
+                        LineIcons.Darts) { open(SettingsCategory.Darts) }
+                    HorizontalDivider()
+                    CategoryRow(tr(R.string.live_title), tr(R.string.live_announcements) + " · " +
+                        tr(R.string.live_external), LineIcons.Screen) { open(SettingsCategory.Live) }
+                }
+            }
+        }
+        item {
+            CardFrame {
+                Column {
+                    val warning = drive.enabled && (drive.problem != null || drive.recovered)
+                    val sync = when {
+                        warning -> tr(R.string.sync_attention)
+                        !drive.enabled -> tr(R.string.sync_off)
+                        !drive.linked -> tr(R.string.sync_choose_copy)
+                        else -> lastTransferLabel(drive) ?: tr(R.string.sync_automatic)
+                    }
+                    CategoryRow(tr(R.string.drive), sync, LineIcons.Transfer, warning) { open(SettingsCategory.Sync) }
+                    HorizontalDivider()
+                    CategoryRow(tr(R.string.about), tr(R.string.about_guide) + " · " + tr(R.string.privacy),
+                        LineIcons.Info) { open(SettingsCategory.About) }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun SettingsScreen(store: Engine) {
@@ -30,6 +106,8 @@ internal fun SettingsScreen(store: Engine) {
     LaunchedEffect(available) { if (!available) diagnostic = false }
     val versionName = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val wide = wideScreen()
+    var selected by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    BackHandler(enabled = !wide && selected != null) { selected = null }
     val language = @Composable {
         Panel {
             Section(LineIcons.Globe, tr(R.string.language))
@@ -39,6 +117,7 @@ internal fun SettingsScreen(store: Engine) {
             }
             HorizontalDivider()
             Section(LineIcons.Screen, tr(R.string.haptic_title))
+            Toggle(tr(R.string.me_left), store.leftHanded) { store.toggleHand() }
             Toggle(tr(R.string.game_haptics), store.haptics) { store.toggleHaptics() }
         }
     }
@@ -49,72 +128,102 @@ internal fun SettingsScreen(store: Engine) {
                 listOf("" to tr(R.string.system), "dark" to tr(R.string.dark), "light" to tr(R.string.light))) {
                 store.preference("theme", it)
             }
-            Muted(tr(R.string.accent_color))
-            val dark = MaterialTheme.colorScheme.night
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Accent.entries.forEach { accent ->
-                    FilterChip(selected = store.accent == accent.code,
-                        onClick = { store.preference("accent", accent.code) },
-                        label = { Text(tr(accent.label)) },
-                        leadingIcon = {
-                            val tint = if (dark) accent.dark else accent.light
-                            Box(Modifier.size(16.dp).background(tint, CircleShape))
-                        })
-                }
-            }
+            AccentSelector(store)
             Muted(tr(R.string.game_theme))
-            ChoiceButton(tr(R.string.game_theme), store.gameTheme,
-                listOf("standard" to tr(R.string.theme_standard), "felt" to tr(R.string.theme_felt),
-                    "night" to tr(R.string.theme_night))) { store.preference("gameTheme", it) }
+            val selected = GameTheme.from(store.gameTheme)
+            Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(46.dp).background(selected.gradient, MaterialTheme.shapes.medium))
+                ChoiceButton(tr(R.string.game_theme), selected.code,
+                    GameTheme.entries.map { it.code to tr(it.label) }) { store.preference("gameTheme", it) }
+            }
         }
     }
     val sound = @Composable {
         Panel {
             Section(LineIcons.Darts, tr(R.string.settings_sound_title))
             Toggle(tr(R.string.settings_darts_sound), store.sound) { store.toggleSound() }
-            OutlineButton(tr(R.string.preview_triple), LineIcons.Play, enabled = store.sound, onClick = store::previewTriple)
+            if (store.sound) {
+                Choice(tr(R.string.sound_style), store.soundStyle.code,
+                    DartSoundStyle.entries.map { it.code to tr(it.label) }) { store.preference("soundStyle", it) }
+                if (store.soundStyle == DartSoundStyle.Sitcom) {
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        OutlineButton(tr(R.string.preview_sitcom), LineIcons.Play) { expanded = true }
+                        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                            for ((cue, label) in sitcomSounds) {
+                                DropdownMenuItem(text = { Text(tr(label)) }, onClick = {
+                                    expanded = false
+                                    store.playDartSound(cue)
+                                })
+                            }
+                        }
+                    }
+                } else {
+                    OutlineButton(tr(R.string.preview_triple), LineIcons.Play) { store.playDartSound("triple") }
+                }
+            }
+            HorizontalDivider()
             OutlineButton(tr(R.string.diag_title), LineIcons.Bluetooth, enabled = available && !store.busy) {
                 diagnostic = true
             }
             if (!available) Muted(tr(R.string.diag_unavailable))
         }
     }
-    Page {
-        item { PageHeader(LineIcons.Settings, tr(R.string.settings)) }
-        if (wide) {
-            item {
-                Row(horizontalArrangement = spacing) {
-                    Column(Modifier.weight(1f), verticalArrangement = spacing) { language(); sound(); LiveSettings(store) }
-                    Column(Modifier.weight(1f), verticalArrangement = spacing) { theme(); DriveSettings(store) }
-                }
+    val about = @Composable {
+        Panel {
+            Section(LineIcons.Info, tr(R.string.about)) {
+                Tag(tr(R.string.version, versionName), MaterialTheme.colorScheme.primary)
             }
-        } else {
-            item { language() }
-            item { theme() }
-            item { LiveSettings(store) }
-            item { DriveSettings(store) }
-            item { sound() }
-        }
-        item {
-            Panel {
-                Section(LineIcons.Info, tr(R.string.about)) {
-                    Tag(tr(R.string.version, versionName), MaterialTheme.colorScheme.primary)
-                }
-                val repo = "https://github.com/kinouzero/scoretrackrr"
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((title, link, icon) in listOf(
-                        Triple(R.string.about_guide, "$repo/wiki", LineIcons.Book),
-                        Triple(R.string.about_github, repo, LineIcons.Link),
-                        Triple(R.string.privacy, "$repo/wiki/Privacy", LineIcons.Shield))) {
-                        OutlineButton(tr(title), icon) {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { store.message = R.string.read_failed }
-                        }
+            val repo = "https://github.com/kinouzero/scoretrackrr"
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((title, link, icon) in listOf(
+                    Triple(R.string.about_guide, "$repo/wiki", LineIcons.Book),
+                    Triple(R.string.about_github, repo, LineIcons.Link),
+                    Triple(R.string.privacy, "$repo/wiki/Privacy", LineIcons.Shield))) {
+                    OutlineButton(tr(title), icon) {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { store.message = R.string.read_failed }
                     }
                 }
-                HorizontalDivider()
-                Muted(tr(R.string.about_tech))
-                TextButton({ license = true }) { Text(tr(R.string.license)) }
+            }
+            HorizontalDivider()
+            Muted(tr(R.string.about_tech))
+            TextButton({ license = true }) { Text(tr(R.string.license)) }
+        }
+    }
+    if (wide) {
+        Page {
+            item { PageHeader(LineIcons.Settings, tr(R.string.settings)) }
+            item {
+                Row(horizontalArrangement = spacing) {
+                    Column(Modifier.weight(1f), verticalArrangement = spacing) {
+                        theme()
+                        language()
+                        about()
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = spacing) {
+                        sound()
+                        LiveSettings(store)
+                        DriveSettings(store)
+                    }
+                }
+            }
+        }
+    } else if (selected == null) {
+        SettingsIndex(store.drive) { selected = it }
+    } else {
+        Page {
+            item { OutlineButton(tr(R.string.back), LineIcons.ArrowLeft) { selected = null } }
+            item {
+                when (selected) {
+                    SettingsCategory.General -> language()
+                    SettingsCategory.Appearance -> theme()
+                    SettingsCategory.Darts -> sound()
+                    SettingsCategory.Live -> LiveSettings(store)
+                    SettingsCategory.Sync -> DriveSettings(store)
+                    SettingsCategory.About -> about()
+                    null -> Unit
+                }
             }
         }
     }
@@ -123,5 +232,30 @@ internal fun SettingsScreen(store: Engine) {
         AlertDialog(onDismissRequest = { license = false }, title = { Title(tr(R.string.license)) },
             text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton({ license = false }) { Text(tr(R.string.close)) } })
+    }
+}
+
+@Composable
+private fun AccentSelector(store: Engine) {
+    val active = Accent.entries.firstOrNull { it.code == store.accent } ?: Accent.Blue
+    val dark = MaterialTheme.colorScheme.night
+    Column(Modifier.selectableGroup()) {
+        FieldLabel(tr(R.string.accent_color) + " · " + tr(active.label))
+        FlowRow(maxItemsInEachRow = 5, modifier = Modifier.fillMaxWidth()) {
+            for (accent in Accent.entries) {
+                val selected = active == accent
+                val name = tr(accent.label)
+                Box(Modifier.weight(1f).sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics { contentDescription = name }
+                    .selectable(selected, role = Role.RadioButton) { store.preference("accent", accent.code) },
+                    contentAlignment = Alignment.Center) {
+                    val tint = if (dark) accent.dark else accent.light
+                    Box(Modifier.size(32.dp).background(tint, CircleShape), contentAlignment = Alignment.Center) {
+                        if (selected) Icon(LineIcons.Check, null, Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onPrimary)
+                    }
+                }
+            }
+        }
     }
 }

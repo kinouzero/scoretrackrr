@@ -32,17 +32,32 @@ function spot(sector: number, color: number): LightPattern {
   return frame;
 }
 
-function cluster(sector: number, primary: number, guide: number): LightPattern[] {
+function multiplierLights(
+  { sector, multiplier }: BoardHit,
+  primary: number,
+  guide: number,
+): LightPattern[] {
   const index = clockwise.indexOf(sector);
-  const neighbors = [clockwise.at(index - 1)!, sector, clockwise[(index + 1) % 20]!];
-  return [0, 1, 2].map((step) => {
-    const frame = ring(off);
-    const colors = [primary, guide, red];
-    neighbors.forEach((number, i) => {
-      frame[number - 1] = colors[(step + i) % colors.length]!;
-    });
+  const left = clockwise.at(index - 1)!;
+  const right = clockwise[(index + 1) % clockwise.length]!;
+  function spread(before: number, center: number, after: number) {
+    const frame = spot(sector, center);
+    frame[left - 1] = before;
+    frame[right - 1] = after;
     return frame;
-  });
+  }
+  if (multiplier === 3) {
+    // Three symmetric pulses, keeping the hit visible even between beats.
+    return [
+      spread(primary, primary, primary),
+      spot(sector, guide),
+      spread(guide, primary, guide),
+      spot(sector, guide),
+      spread(red, primary, red),
+      spot(sector, primary),
+    ];
+  }
+  return [spread(primary, guide, red), spread(guide, red, primary), spread(red, primary, guide)];
 }
 
 function doubleBull(): LightPattern {
@@ -113,6 +128,24 @@ export function impactCue(hit: BoardHit) {
   return hit.multiplier === 3 ? 'triple' : hit.multiplier === 2 ? 'double' : 'single';
 }
 
+// A visit earns one audience reaction. Keep the original cue for other sound styles.
+export function audienceCue(cue: string, effect?: LightOutcome) {
+  if (cue === 'miss' || cue === 'bust' || cue === 'win') return cue;
+  switch (effect) {
+    case 'ton80':
+    case 'whiteHorse':
+      return 'maximum';
+    case 'lowTon':
+    case 'highTon':
+    case 'threeInABed':
+    case 'hatTrick':
+    case 'threeInTheBlack':
+      return 'high';
+    default:
+      return cue;
+  }
+}
+
 export function impactLights(hit: BoardHit, outcome: LightOutcome): LightPattern[] {
   if (outcome === 'win' || outcome === 'legWin') {
     return [
@@ -132,7 +165,7 @@ export function impactLights(hit: BoardHit, outcome: LightOutcome): LightPattern
   if (hit.sector === 0) return [ring(red)];
   if (outcome === 'inactive') return [hit.sector === 25 ? ring(red) : spot(hit.sector, red)];
   const { primary, guide } = palette();
-  if (outcome === 'close') {
+  if (outcome === 'close' && hit.multiplier !== 3) {
     const mark = (color: number) => (hit.sector === 25 ? ring(color) : spot(hit.sector, color));
     return [mark(primary), mark(guide), mark(primary)];
   }
@@ -151,5 +184,5 @@ export function impactLights(hit: BoardHit, outcome: LightOutcome): LightPattern
       ring(off),
     ];
   }
-  return hit.multiplier > 1 ? cluster(hit.sector, primary, guide) : [spot(hit.sector, primary)];
+  return hit.multiplier > 1 ? multiplierLights(hit, primary, guide) : [spot(hit.sector, primary)];
 }

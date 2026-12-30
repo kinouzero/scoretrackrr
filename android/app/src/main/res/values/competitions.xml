@@ -29,4 +29,20 @@
     <string name="event_save">Save</string>
     <string name="event_belote">Each team needs two players.</string>
     <string name="event_times">Each team needs at least two players. Each match can have up to 12 players.</string>
+    <string name="event_championship">Friends championship</string>
+    <string name="event_championship_hint">Weekly match days repeat until you end the championship. A win earns 3 points and a draw earns 1.</string>
+    <string name="event_match_day">Match day</string>
+    <string name="event_first_day">First match day</string>
+    <string name="event_finish_championship">Finish championship</string>
+    <string name="event_end_championship">End this championship and keep the standings?</string>
+    <string name="event_schedule">Schedule</string>
+    <string name="event_vote_start">Vote for the next game</string>
+    <string name="event_vote">Vote</string>
+    <string name="event_votes">Votes</string>
+    <string name="event_vote_confirm">Confirm vote</string>
+    <string name="event_vote_clear">Clear vote</string>
+    <string name="event_vote_tie">Choose a tied game or start a new vote.</string>
+    <string name="event_pass_to">Pass to</string>
+    <string name="event_series_wins">Series wins</string>
+    <string name="event_choose_game">Choose a game</string>
 </resources>

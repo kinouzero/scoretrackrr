@@ -63,9 +63,36 @@ it('keeps the winning teammate on the final result and lets the loser start a re
   expect(active(match)?.member).toBe('Cara');
   const won = play('score', { action: 'visit', values: { total: '101' } });
   expect(won.players.find((row) => row.winner)?.member).toBe('Cara');
+  expect(ids(won.players)).toEqual(ids(match.players));
+  expect(won.players).toMatchObject([
+    { name: 'Red', rank: 1 },
+    { name: 'Blue', rank: 2 },
+  ]);
   const again = play('rematch');
   expect(active(again)).toMatchObject({ name: 'Blue', member: 'Alice' });
+  expect(again.series?.standings).toMatchObject([
+    { name: 'Red', wins: 1 },
+    { name: 'Blue', wins: 0 },
+  ]);
   expect(again.options).not.toContain('Cork');
+});
+
+it('counts only effective scores across leg changes, undos and corrections', () => {
+  const { play } = teams('darts', { start: '101', legs: '2', entry: 'visit' });
+  const visit = (total: string) => play('score', { action: 'visit', values: { total } });
+  visit('101');
+  play('score', { action: 'nextLeg' });
+  visit('17');
+  play('undo');
+  const incorrect = visit('12');
+  play('correct', {
+    sequence: incorrect.history.entries[0]!.sequence,
+    revision: incorrect.revision,
+    values: { total: '0' },
+  });
+  const done = visit('101');
+  expect(done.status).toBe('finished');
+  expect(done.highlights?.entries).toBe(3);
 });
 
 it('stops naming a new Mölkky thrower once an elimination ends play', () => {
@@ -78,6 +105,7 @@ it('stops naming a new Mölkky thrower once an elimination ends play', () => {
   const done = score('0');
   expect(done.status).toBe('finished');
   expect(done.players.find((row) => row.winner)?.detail).not.toContain('Cara');
+  expect(done.players.map((row) => row.rank)).toEqual([2, 1]);
   expect(active(play('rematch'))?.detail).toContain('Alice');
 });
 
@@ -92,6 +120,7 @@ it('keeps the correct Time’s Up! clue giver across rounds and stops rotating a
   expect(active(start())?.detail).toBe('Bert');
   const done = score();
   expect(done.status).toBe('finished');
+  expect(done.highlights?.entries).toBe(3);
   expect(done.players[1]?.detail).not.toContain('Drew');
   expect(active(play('rematch'))?.detail).toBe('Cara');
 });

@@ -126,6 +126,7 @@ struct CameraTool: View {
   var apply: ([Int]) -> Void = { _ in }
   @EnvironmentObject private var store: ScoreStore
   @State private var active = false
+  @State private var confirmed: [Int]?
 
   var body: some View {
     let title = count == 0 ? L("Measure distances") : L("Scan dice")
@@ -134,8 +135,13 @@ struct CameraTool: View {
     } label: {
       Label(title, systemImage: count == 0 ? "ruler" : "camera.viewfinder")
     }.buttonStyle(ScoreButton())
-      .fullScreenCover(isPresented: $active) {
-        CameraScreen(count: count, title: title, apply: apply).editor(store)
+      .fullScreenCover(isPresented: $active, onDismiss: {
+        // A selected Yams cell can open a sheet. Wait until the camera has dismissed.
+        guard let faces = confirmed else { return }
+        confirmed = nil
+        apply(faces)
+      }) {
+        CameraScreen(count: count, title: title) { confirmed = $0 }.editor(store)
       }
   }
 }

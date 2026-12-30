@@ -27,6 +27,30 @@ export function validateClub(
   players: Map<string, PlayerRecord>,
   matches: Map<string, MatchRecord>,
 ) {
+  if (Object.hasOwn(data, 'rematchSeries')) {
+    const series = data.rematchSeries;
+    validateRecord(
+      data.schemaVersion === 7 && Array.isArray(series) && series.length <= matches.size / 2,
+    );
+    const used = new Set<string>();
+    for (const ids of series) {
+      validateRecord(Array.isArray(ids) && ids.length >= 2 && ids.length <= matches.size);
+      let lineup: string | undefined;
+      for (const id of ids) {
+        const row = matches.get(id);
+        validateRecord(!!row && !used.has(id) && row.status !== 'cancelled');
+        used.add(id);
+        const sides = row.mode === 'teams' ? row.teamsSnapshot : row.playersSnapshot;
+        const current = JSON.stringify([
+          row.gameVersionId,
+          row.mode,
+          sides.map((side) => side.id).sort(),
+        ]);
+        lineup ??= current;
+        validateRecord(current === lineup);
+      }
+    }
+  }
   if (Object.hasOwn(data, 'friendGroups')) {
     const groups = data.friendGroups!;
     validateRecord(data.schemaVersion === 7);

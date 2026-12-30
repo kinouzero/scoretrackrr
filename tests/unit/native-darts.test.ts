@@ -50,9 +50,65 @@ it.each(['darts', 'cricket'])(
   },
 );
 
+it.each(['darts', 'cricket'])(
+  'keeps a %s handoff through another game and a cloud update only for the same visit',
+  (kind) => {
+    const { call, id, members, board, reload } = game(kind);
+    board('OUT@OUT@OUT@');
+    call('pause');
+    const other = call('create', { gameId: 'yams', members }).view.match;
+    call('pause', { id: other.id });
+    const remote = nativeClient();
+    remote('init', { state: call('snapshot').export });
+    expect(remote('resume', { id }).view.match.pendingOwner).toBeUndefined();
+    remote('pause', { id });
+    remote('favorite', { id: 'azul' });
+    call('replace', { data: remote('snapshot').export });
+    reload();
+    const waiting = call('resume').view.match;
+    expect(waiting.pendingOwner).toBe(members[0]);
+    expect(board('3.4@').state).toBeUndefined();
+    const next = board('BTN@BTN@').view.match;
+    expect(next.history).toEqual(waiting.history);
+    expect(next.players[1].active).toBe(true);
+    expect(reload().pendingOwner).toBeUndefined();
+
+    const frame = 'OUT@OUT@OUT@BTN@OUT@OUT@OUT@';
+    const localTurn = board(frame).view.match;
+    call('pause');
+    remote('resume', { id });
+    const remoteTurn = remote('board', { id, frame }).view.match;
+    expect(localTurn.pendingOwner).toBe(members[0]);
+    expect(remoteTurn.pendingOwner).toBe(localTurn.pendingOwner);
+    expect(remoteTurn.draftRevision).not.toBe(localTurn.draftRevision);
+    remote('pause', { id });
+    call('replace', { data: remote('snapshot').export });
+    reload();
+    expect(call('resume').view.match.pendingOwner).toBeUndefined();
+    expect(board('3.4@').sound).toBe('triple');
+  },
+);
+
+it.each(['darts', 'cricket'])('keeps the %s table lock after receiving a favorite', (gameId) => {
+  const { call, members } = game('yams');
+  const { id } = call('create', { gameId, members, tableName: 'Board' }).view.match;
+  call('board', { id, frame: 'OUT@OUT@OUT@' });
+  call('pause', { id });
+  const remote = nativeClient();
+  remote('init', { state: call('snapshot').export });
+  remote('favorite', { id: 'azul' });
+  const { state } = call('replace', { data: remote('snapshot').export });
+  call('init', { state });
+  const waiting = call('resume', { id }).view.match;
+  expect(waiting.pendingOwner).toBe(members[0]);
+  expect(call('board', { id, frame: '3.4@' }).state).toBeUndefined();
+  expect(call('board', { id, frame: 'BTN@' }).view.match.history).toEqual(waiting.history);
+});
+
 it('allows exactly one offline handoff without writing a score or touching the cloud revision', () => {
   const { board, call, reload } = game('darts', { start: '101' });
   const bust = board('3.4@3.4@').view.match;
+  expect(bust.reaction).toBe('bust');
   expect(bust.dartsThrown).toEqual(['T20', 'T20']);
   const before = call('snapshot').export;
   const release = { action: 'handoff', entryRevision: bust.entryRevision };
@@ -61,11 +117,69 @@ it('allows exactly one offline handoff without writing a score or touching the c
   expect(next.history).toEqual(bust.history);
   expect(next.players[1].active).toBe(true);
   expect(next.entryRevision).not.toEqual(bust.entryRevision);
+  expect(next.draftRevision).toBe(bust.draftRevision);
   call('score', release, false);
   call('score', { action: 'handoff' }, false);
   expect(reload().history).toEqual(next.history);
   expect(call('snapshot').export).toEqual(before);
   expect(board('3.3@').view.match.players[1].score).toBe('81');
+});
+
+it('recognizes a maximum from one effective X01 visit across input methods', () => {
+  const { call, board } = game('darts', { entry: 'visit' });
+  const triple = () =>
+    call('score', { action: 'dart', values: { sector: '20', multiplier: '3' } }).view.match;
+  expect(triple().reaction).toBeUndefined();
+  expect(triple().reaction).toBeUndefined();
+  expect(triple().reaction).toBe('maximum');
+  expect(triple().reaction).toBeUndefined();
+  expect(call('undo').view.match.reaction).toBeUndefined();
+  expect(board('3.4@').view.match.reaction).toBeUndefined();
+  expect(call('score', { action: 'visit', values: { total: '120' } }).view.match.reaction).toBe(
+    'maximum',
+  );
+  const bust = board('3.4@3.4@3.4@').view.match;
+  expect(bust.reaction).toBe('bust');
+  expect(board('BTN@').view.match.draftRevision).toBe(bust.draftRevision);
+  expect(board('3.4@OUT@OUT@').view.match.reaction).toBeUndefined();
+});
+
+it('uses the scored amount, not the remaining score, and prioritizes a match victory', () => {
+  const { call } = game('darts', { start: '301', entry: 'visit' });
+  const visit = (total: string) => call('score', { action: 'visit', values: { total } }).view.match;
+  expect(visit('121').reaction).toBeUndefined();
+  expect(visit('180').reaction).toBe('maximum');
+  expect(visit('180')).toMatchObject({ status: 'finished', reaction: 'victory' });
+});
+
+it('treats a visit of 180 that exceeds the remaining score as a bust', () => {
+  const { call } = game('darts', { start: '201', entry: 'visit' });
+  const visit = (total: string) => call('score', { action: 'visit', values: { total } }).view.match;
+  visit('80');
+  visit('80');
+  expect(visit('180').reaction).toBe('bust');
+  const dart = () =>
+    call('score', { action: 'dart', values: { sector: '20', multiplier: '3' } }).view.match;
+  expect(dart().reaction).toBeUndefined();
+  expect(dart().reaction).toBeUndefined();
+  expect(dart().reaction).toBe('bust');
+});
+
+it('distinguishes a maximum at the end of a leg from a match victory', () => {
+  const { call, board } = game('darts', { start: '301', legs: '2', entry: 'visit' });
+  call('score', { action: 'visit', values: { total: '121' } });
+  call('score', { action: 'visit', values: { total: '0' } });
+  const leg = board('3.4@3.4@3.4@').view.match;
+  expect(leg).toMatchObject({ reaction: 'maximum', status: 'in_progress' });
+  expect(board('BTN@').view.match.reaction).toBeUndefined();
+});
+
+it('only announces a victory for a single winning side in a non-darts game', () => {
+  const play = (blue: string) =>
+    game('qwixx').call('score', { action: 'score', values: { p0_blue: '2', p1_blue: blue } }).view
+      .match;
+  expect(play('2').reaction).toBeUndefined();
+  expect(play('3')).toMatchObject({ status: 'finished', reaction: 'victory' });
 });
 
 it.each(['darts', 'cricket'])(
@@ -147,9 +261,29 @@ it.each([
   expect(mixed.board(last).boardWrites).toEqual(expected.boardWrites);
 });
 
+it.each([
+  ['darts', '3.4@3.6@2.3@'],
+  ['cricket', '3.4@6.0@1.4@BTN@OUT@OUT@OUT@BTN@10.0@11.3@3.1@BTN@OUT@OUT@OUT@BTN@4.0@8.0@'],
+])('credits the first board hit to the loser starting the %s rematch', (kind, finish) => {
+  const { call, board, members } = game(kind, kind === 'darts' ? { start: '101' } : {});
+  const result = board(finish).view.match;
+  expect(result.status).toBe('finished');
+  const { id } = call('rematch').view.match;
+  expect(id).not.toBe(result.id);
+  call('board', { frame: '3.4@' }, false);
+  call('board', { id, frame: 'READY' });
+  const first = call('board', { id, frame: '3.4@' }).view.match;
+  expect(first.dartsThrown).toEqual(['T20']);
+  expect(first.players[0]).toMatchObject({ id: members[1], active: true });
+  if (kind === 'darts') expect(first.players[0].score).toBe('41');
+  else expect(first.players[0].marks).toContain(3);
+  expect(call('match').view.match.history).toEqual(result.history);
+});
+
 it('restores the winning visit and next starter after undoing the start of a new leg', () => {
   const { board, call, reload } = game('darts', { start: '101', legs: 'bestOf2' });
   const won = board('3.4@3.6@2.3@').view.match;
+  expect(won.reaction).toBeUndefined();
   expect(won.audience.headline).toContain('board button');
   expect(won.audience.context).toContain(won.players[1].name);
   expect(won.audience.players[0]).toMatchObject({ role: 'waiting', score: '0' });
@@ -177,6 +311,7 @@ it('ignores unknown BLE messages, discarded fragments and trailing darts after a
   for (const frame of ['NOPE@', 'fragment'])
     expect(board(frame)).toMatchObject({ boardWrites: [] });
   const done = board('3.4@3.6@2.3@3.4@BTN@').view.match;
+  expect(done.reaction).toBe('victory');
   expect(done.status).toBe('finished');
   expect(done.players[0].score).toBe('0');
   expect(call('match', { id }).view.match.history).toEqual(done.history);
@@ -184,7 +319,9 @@ it('ignores unknown BLE messages, discarded fragments and trailing darts after a
 
 it('rejects stray hits after winning a leg with manual entry until the next leg', () => {
   const { board, call } = game('darts', { start: '101', legs: 'bestOf2', entry: 'visit' });
-  const ended = call('score', { action: 'visit', values: { total: '101' } }).view.match;
+  const result = call('score', { action: 'visit', values: { total: '101' } });
+  expect(result.audienceSound).toBe('legWin');
+  const ended = result.view.match;
   expect(ended.audience.headline).toContain(ended.players[1].name);
   expect(ended.audience.players[0].role).toBe('waiting');
   expect(board('3.4@').view.match.history).toEqual(ended.history);
@@ -194,11 +331,13 @@ it('rejects stray hits after winning a leg with manual entry until the next leg'
 it('treats a spoken fifty as the inner bull and hands off a finished visit without touching cloud state', () => {
   const { board, call } = game('darts');
   const initial = call('match').view.match;
-  const remote = call('remote', {
+  const reply = call('remote', {
     entryRevision: initial.entryRevision,
     action: 'score',
     points: 50,
-  }).view.match;
+  });
+  expect(reply.audienceSound).toBe('doubleBull');
+  const remote = reply.view.match;
   expect(remote.players[0].score).toBe('251');
   const locked = board('3.4@3.6@').view.match;
   const backup = call('snapshot').export;
@@ -223,7 +362,7 @@ it('ends a match by correcting the final dart without lighting the next turn', (
   expect(result.boardWrites ?? []).toEqual([]);
 });
 
-it('forgets pending darts when a table is closed or its match is deleted', () => {
+it('keeps the handoff when a table closes and forgets it on deletion', () => {
   const { board, call, id, members } = game('darts');
   board('3.4@3.6@3.3@');
   call('pause');
@@ -232,5 +371,63 @@ it('forgets pending darts when a table is closed or its match is deleted', () =>
   expect(second.id).not.toBe(id);
   call('board', { id: second.id, frame: '3.4@3.6@3.3@' });
   const closed = call('closeTable', { id: second.id });
-  expect(JSON.parse(closed.state).pendingChange).toBeUndefined();
+  call('init', { state: closed.state });
+  expect(call('resume', { id: second.id }).view.match.pendingOwner).toBe(members[0]);
+});
+
+it('celebrates live maximums, bull triples and big finishes separately from voice reactions', () => {
+  const { call, board } = game('darts', { start: '501', entry: 'visit' });
+  const visit = (total: string) => call('score', { action: 'visit', values: { total } }).view.match;
+  expect(visit('180').celebration).toBe('ton80');
+  expect(call('undo').view.match.celebration).toBeUndefined();
+  expect(board('4.0@8.0@4.0@').view.match.celebration).toBe('hatTrick');
+  const other = game('darts', { start: '101', entry: 'visit' });
+  expect(
+    other.call('score', { action: 'visit', values: { total: '101' } }).view.match,
+  ).toMatchObject({
+    celebration: '101',
+    reaction: 'victory',
+  });
+});
+
+it('celebrates nine fresh Cricket marks, not three triples on the same number', () => {
+  const { board } = game('cricket');
+  const whiteHorse = board('3.4@6.0@1.4@');
+  expect(whiteHorse.view.match.celebration).toBe('whiteHorse');
+  expect(whiteHorse.audienceSound).toBe('maximum');
+  expect(game('cricket').board('3.4@3.4@3.4@').view.match.celebration).toBeUndefined();
+});
+
+it('reacts once per physical throw and never laughs at a board handoff or a discarded hit', () => {
+  const { board, call } = game('darts', { start: '501' });
+  expect(board('READY').audienceSound).toBeUndefined();
+  expect(board('3.3@').audienceSound).toBe('single');
+  expect(board('3.6@').audienceSound).toBe('double');
+  expect(board('3.4@')).toMatchObject({ sound: 'triple', audienceSound: 'high' });
+  expect(board('OUT@').audienceSound).toBeUndefined();
+  expect(board('BTN@').audienceSound).toBeUndefined();
+  expect(board('8.0@').audienceSound).toBe('bull');
+  expect(board('4.0@').audienceSound).toBe('doubleBull');
+  expect(board('OUT@').audienceSound).toBe('miss');
+  expect(call('undo').audienceSound).toBeUndefined();
+  expect(call('match').audienceSound).toBeUndefined();
+  expect(game('darts').board('BTN@').audienceSound).toBeUndefined();
+});
+
+it('uses the completed visit for the crowd, with busts and wins taking priority', () => {
+  const { call, board } = game('darts', { start: '501', entry: 'visit' });
+  const visit = (total: string) => call('score', { action: 'visit', values: { total } });
+  expect(visit('0').audienceSound).toBe('miss');
+  expect(visit('50').audienceSound).toBe('single');
+  expect(visit('99').audienceSound).toBe('single');
+  expect(visit('100').audienceSound).toBe('high');
+  expect(visit('180').audienceSound).toBe('maximum');
+  expect(board('3.4@').audienceSound).toBe('triple');
+  expect(visit('40').audienceSound).toBe('high');
+  expect(game('darts', { start: '101' }).board('3.4@4.0@').audienceSound).toBe('bust');
+  expect(game('darts', { start: '101' }).board('3.4@3.6@2.3@').audienceSound).toBe('win');
+  expect(game('darts').board('3.4@3.4@3.4@')).toMatchObject({
+    sound: 'triple',
+    audienceSound: 'maximum',
+  });
 });

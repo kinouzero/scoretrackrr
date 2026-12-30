@@ -90,11 +90,12 @@ extension EngineTests {
 
     @MainActor static func launchStore(
         in directory: URL, script: URL, cloud: CloudDrive? = nil, drafts: ScoreDrafts = ScoreDrafts(),
-        liveScoreURL: URL? = nil
+        liveScoreURL: URL? = nil, preferences: UserDefaults = .standard
     ) async throws -> ScoreStore {
         let files = LibraryFiles(root: directory, legacy: directory)
         let drive = cloud ?? CloudDrive(root: directory, identity: { nil }, container: { nil })
-        let store = ScoreStore(files: files, cloud: drive, drafts: drafts, script: script)
+        let store = ScoreStore(
+            files: files, cloud: drive, drafts: drafts, preferences: preferences, script: script)
         if let liveScoreURL { store.openLiveScore(liveScoreURL) }
         store.launch()
         let fixture = directory.lastPathComponent

@@ -1,8 +1,13 @@
+import AVFoundation
 import SwiftUI
 
 struct SettingsScreen: View {
   @EnvironmentObject private var store: ScoreStore
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.locale) private var locale
+  @AppStorage("dartSoundStyle") private var soundStyle = DartSoundStyle.classic
   @AppStorage("sounds") private var sounds = true
+  @AppStorage("leftHanded") private var leftHanded = false
   @AppStorage("haptics") private var haptics = true
   @AppStorage("spokenScores") private var spokenScores = false
   @AppStorage("liveScores") private var liveScores = false
@@ -11,89 +16,38 @@ struct SettingsScreen: View {
   @State private var diagnostic = false
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 18) {
-        PageHeading(icon: Area.settings.symbol, title: L("Settings"))
-        LazyVGrid(
-          columns: [GridItem(.adaptive(minimum: 316), spacing: 16, alignment: .top)], spacing: 16
-        ) {
-          panel(L("General"), "gearshape") {
-            ChoiceMenu(
-              title: L("App language"),
-              choices: [
-                Choice(id: "system", name: L("System")), Choice(id: "fr", name: "Français"),
-                Choice(id: "en", name: "English"),
-              ], selected: $store.language)
-            Toggle(L("Haptic feedback"), isOn: $haptics)
-          }
-          panel(L("Appearance"), "circle.lefthalf.filled") {
-            ChoiceMenu(
-              title: L("Theme"),
-              choices: [
-                Choice(id: "system", name: L("System")), Choice(id: "light", name: L("Light")),
-                Choice(id: "dark", name: L("Dark")),
-              ], selected: $store.theme)
-            accents
-            ChoiceMenu(
-              title: L("Game theme"),
-              choices: GameTheme.allCases.map {
-                Choice(id: $0.rawValue, name: $0.title)
-              },
-              selected: Binding(
-                get: { gameTheme.rawValue },
-                set: {
-                  gameTheme = GameTheme(rawValue: $0) ?? .standard
-                }))
-          }
-          panel(L("Darts"), "target") {
-            Toggle(L("Sound effects"), isOn: $sounds)
-            Button {
-              diagnostic = true
-            } label: {
-              Label(L("GranBoard diagnostics"), systemImage: "waveform.path.ecg")
-            }
-            .buttonStyle(ActionStyle(outline: true)).disabled(store.library.active != nil)
-            if store.library.active != nil {
-              Text(L("Pause or finish your match to test the board.")).helpText()
-            }
-          }
-          panel(L("Live scores"), "waveform") {
-            Toggle(L("Spoken scores"), isOn: $spokenScores)
-            if #available(iOS 16.2, *) {
-              Toggle(L("Live Activities"), isOn: $liveScores)
-              if liveScores {
-                Text(L("The Lock Screen shows scores without player names.")).helpText()
+    GeometryReader { area in
+      if PageLayout.wide(area.size.width, typeSize) {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 16) {
+            heading
+            HStack(alignment: .top, spacing: 16) {
+              VStack(spacing: 16) {
+                general
+                appearance
+                if area.size.width < 900 { cloud }
+              }
+              VStack(spacing: 16) {
+                darts
+                announcements
+                if area.size.width < 900 { live }
+              }
+              if area.size.width >= 900 {
+                VStack(spacing: 16) {
+                  live
+                  cloud
+                  about
+                }
               }
             }
-            Toggle(L("External display"), isOn: $externalScores)
-            if externalScores || spokenScores {
-              Text(L("Player names and scores are shared with the selected outputs.")).helpText()
-            }
-          }
-          panel("iCloud", "icloud") { cloudSection }
+            if area.size.width < 900 { about }
+          }.page()
         }
-        panel(L("About"), "info.circle") {
-          let info = Bundle.main.infoDictionary
-          let version = info?["CFBundleShortVersionString"] as? String ?? ""
-          let build = info?["CFBundleVersion"] as? String ?? ""
-          HStack {
-            Text("Scoretrackrr").bold()
-            Spacer()
-            TagList(tags: ["v" + version + " (" + build + ")"])
-          }
-          TagFlow(gap: 8) {
-            Link(destination: URL(string: "https://github.com/kinouzero/scoretrackrr/wiki")!) {
-              Label(L("User guide"), systemImage: "book")
-            }
-            Link(
-              destination: URL(string: "https://github.com/kinouzero/scoretrackrr/wiki/Privacy")!
-            ) { Label(L("Privacy"), systemImage: "hand.raised") }
-            Link(destination: URL(string: "https://github.com/kinouzero/scoretrackrr")!) {
-              Label("GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
-            }
-          }.buttonStyle(ActionStyle(expand: false, outline: true))
+      } else {
+        NavigationStack {
+          categories.navigationTitle(L("Settings")).toolbar(.hidden, for: .navigationBar)
         }
-      }.page()
+      }
     }
     .sheet(
       item: Binding(
@@ -105,6 +59,7 @@ struct SettingsScreen: View {
       TransferSheet(plan: plan)
     }
     .onDisappear {
+      store.scoreOutput.silence()
       if let plan = store.transfer { store.cancelTransfer(plan) }
     }
     .sheet(isPresented: $diagnostic) { BoardDiagnostics() }
@@ -113,29 +68,244 @@ struct SettingsScreen: View {
     }
   }
 
+  private var heading: some View {
+    PageHeading(icon: Area.settings.symbol, title: L("Settings")).id(store.accent)
+  }
+
+  private var categories: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 16) {
+        heading
+        VStack(spacing: 0) {
+          category(L("General"), "gearshape", L("App language")) { general }
+          Divider()
+          category(L("Appearance"), "circle.lefthalf.filled", L("Accent color")) { appearance }
+        }.card(12)
+        VStack(spacing: 0) {
+          category(L("Darts"), "target", L("Sound effects") + " · GranBoard") { darts }
+          Divider()
+          category(L("Live scores"), "waveform", L("Announcements") + " · " + L("External display")) {
+            announcements
+            live
+          }
+        }.card(12)
+        VStack(spacing: 0) {
+          category("iCloud", "icloud", cloudSummary, warning: store.cloudNeedsAttention) { cloud }
+          Divider()
+          category(L("About"), "info.circle", L("User guide") + " · " + L("Privacy")) { about }
+        }.card(12)
+      }.page()
+    }.background(Color.canvas)
+  }
+
+  private func category<Content: View>(
+    _ title: String, _ symbol: String, _ detail: String, warning: Bool = false,
+    @ViewBuilder destination: @escaping () -> Content
+  ) -> some View {
+    NavigationLink {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) { destination() }.page()
+      }
+      .background(Color.canvas)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar(.visible, for: .navigationBar)
+      .onDisappear { store.scoreOutput.silence() }
+    } label: {
+      HStack(spacing: 12) {
+        SectionSymbol(icon: symbol)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(title).font(.headline)
+          Text(detail).font(.footnote).foregroundStyle(warning ? Color.negative : Color.muted)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+        if warning { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.negative) }
+        Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.muted)
+      }
+      .frame(minHeight: 44).padding(.vertical, 8).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(title)
+    .accessibilityValue(detail)
+  }
+
+  private var lastTransfer: String? {
+    guard let transfer = store.lastCloudTransfer else { return nil }
+    let label = transfer.sending ? L("Last sent") : L("Last received")
+    let date = transfer.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale))
+    return label + " · " + date
+  }
+
+  private var cloudSummary: String {
+    if store.cloudNeedsAttention { return L("Sync needs attention") }
+    if let lastTransfer { return lastTransfer }
+    if !store.cloudEnabled { return L("Sync off") }
+    return store.cloudLinked ? L("Automatic sync") : L("Choose a copy")
+  }
+
+  private var general: some View {
+    panel(L("General"), "gearshape") {
+      ChoiceMenu(
+        title: L("App language"),
+        choices: [
+          Choice(id: "system", name: L("System")), Choice(id: "fr", name: "Français"),
+          Choice(id: "en", name: "English"),
+        ], selected: $store.language)
+      Toggle(L("Left-handed score controls"), isOn: $leftHanded)
+      Toggle(L("Haptic feedback"), isOn: $haptics)
+    }
+  }
+
+  private var appearance: some View {
+    panel(L("Appearance"), "circle.lefthalf.filled") {
+      ChoiceMenu(
+        title: L("Theme"),
+        choices: [
+          Choice(id: "system", name: L("System")), Choice(id: "light", name: L("Light")),
+          Choice(id: "dark", name: L("Dark")),
+        ], selected: $store.theme)
+      accents
+      VStack(alignment: .leading, spacing: 7) {
+        Text(L("Game theme")).font(.footnote.bold())
+        HStack(spacing: 10) {
+          RoundedRectangle(cornerRadius: 13).fill(gameTheme.gradient)
+            .frame(width: 46, height: 46).accessibilityHidden(true)
+          ChoiceMenu(
+            title: L("Game theme"),
+            choices: GameTheme.allCases.map { Choice(id: $0.rawValue, name: $0.title) },
+            selected: Binding(
+              get: { gameTheme.rawValue },
+              set: { gameTheme = GameTheme(rawValue: $0) ?? .standard }),
+            showsTitle: false)
+        }
+      }
+    }
+  }
+
   private var accents: some View {
     VStack(alignment: .leading, spacing: 5) {
-      Text(L("Accent color")).font(.footnote.bold())
-      let choices = [
-        Choice(id: "blue", name: L("Blue")), Choice(id: "emerald", name: L("Emerald")),
-        Choice(id: "violet", name: L("Purple")), Choice(id: "coral", name: L("Coral")),
-      ]
-      HStack(spacing: 8) {
-        ForEach(choices) { choice in
+      HStack {
+        Text(L("Accent color")).font(.footnote.bold())
+        Spacer()
+        Text(L(AccentPalette.current.name)).font(.footnote).foregroundStyle(Color.muted)
+      }
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 0)
+      {
+        ForEach(AccentPalette.choices) { choice in
           let selected = store.accent == choice.id
           Button {
             store.accent = choice.id
           } label: {
-            Capsule().fill(Color.accent(choice.id)).frame(height: 34)
+            Capsule().fill(choice.tint).frame(height: 34)
               .overlay {
                 if selected { Image(systemName: "checkmark").bold().foregroundStyle(Color.onOcean) }
               }
               .frame(minHeight: 44).contentShape(Rectangle())
           }.buttonStyle(.plain)
-            .accessibilityLabel(choice.name)
+            .accessibilityLabel(L(choice.name))
             .accessibilityAddTraits(selected ? .isSelected : [])
         }
       }
+    }
+  }
+
+  private var darts: some View {
+    panel(L("Darts"), "target") {
+      Toggle(L("Sound effects"), isOn: $sounds)
+      ChoiceMenu(
+        title: L("Sound style"),
+        choices: DartSoundStyle.allCases.map { Choice(id: $0.rawValue, name: $0.title) },
+        selected: Binding(
+          get: { soundStyle.rawValue },
+          set: { soundStyle = DartSoundStyle(rawValue: $0) ?? .classic }))
+      Group {
+        if soundStyle == .sitcom {
+          Menu {
+            ForEach(SitcomCue.allCases, id: \.rawValue) { cue in
+              Button { DartsSound.shared.play(cue.rawValue) } label: {
+                Label(cue.title, systemImage: "play.fill")
+              }
+            }
+          } label: {
+            Label(L("Preview a sound"), systemImage: "speaker.wave.2")
+          }.buttonStyle(ActionStyle())
+        } else {
+          HStack(spacing: 8) {
+            Button {
+              DartsSound.shared.play("triple")
+            } label: {
+              Label(L("Triple"), systemImage: "play.fill")
+            }.accessibilityLabel(L("Preview a triple"))
+            Button {
+              DartsSound.shared.play("win")
+            } label: {
+              Label(L("Victory"), systemImage: "play.fill")
+            }.accessibilityLabel(L("Preview a win"))
+          }.buttonStyle(ActionStyle())
+        }
+      }
+      .disabled(!sounds)
+      .onChange(of: sounds) { enabled in
+        if !enabled { Task { await DartsSound.shared.stop() } }
+      }
+      .onChange(of: soundStyle) { _ in Task { await DartsSound.shared.stop() } }
+      Button {
+        diagnostic = true
+      } label: {
+        Label(L("GranBoard diagnostics"), systemImage: "waveform.path.ecg")
+      }
+      .buttonStyle(ActionStyle(outline: true)).disabled(store.library.active != nil)
+      if store.library.active != nil {
+        Text(L("Pause or finish your match to test the board.")).helpText()
+      }
+    }
+  }
+
+  private var announcements: some View {
+    panel(L("Announcements"), "speaker.wave.2") {
+      Toggle(L("Spoken scores"), isOn: $spokenScores)
+      AnnouncementControls(language: appLanguage, enabled: spokenScores).id(appLanguage)
+    }
+  }
+
+  private var live: some View {
+    panel(L("Live scores"), "waveform") {
+      if #available(iOS 16.2, *) {
+        Toggle(L("Live Activities"), isOn: $liveScores)
+        if liveScores {
+          Text(L("The Lock Screen shows scores without player names.")).helpText()
+        }
+      }
+      Toggle(L("External display"), isOn: $externalScores)
+      if externalScores || spokenScores {
+        Text(L("Player names and scores are shared with the selected outputs.")).helpText()
+      }
+    }
+  }
+
+  private var cloud: some View {
+    panel("iCloud", "icloud") { cloudSection }
+  }
+
+  private var about: some View {
+    panel(L("About"), "info.circle") {
+      let info = Bundle.main.infoDictionary
+      let version = info?["CFBundleShortVersionString"] as? String ?? ""
+      let build = info?["CFBundleVersion"] as? String ?? ""
+      HStack {
+        Text("Scoretrackrr").bold()
+        Spacer()
+        TagList(tags: ["v" + version + " (" + build + ")"])
+      }
+      TagFlow(gap: 8) {
+        Link(destination: URL(string: "https://github.com/kinouzero/scoretrackrr/wiki")!) {
+          Label(L("User guide"), systemImage: "book")
+        }
+        Link(
+          destination: URL(string: "https://github.com/kinouzero/scoretrackrr/wiki/Privacy")!
+        ) { Label(L("Privacy"), systemImage: "hand.raised") }
+        Link(destination: URL(string: "https://github.com/kinouzero/scoretrackrr")!) {
+          Label("GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+        }
+      }.buttonStyle(ActionStyle(expand: false, outline: true))
     }
   }
 
@@ -143,11 +313,7 @@ struct SettingsScreen: View {
     _ title: String, _ icon: String, @ViewBuilder content: () -> Content
   ) -> some View {
     VStack(alignment: .leading, spacing: 16) {
-      HStack(spacing: 10) {
-        Image(systemName: icon).foregroundStyle(Color.ocean).frame(width: 34, height: 34)
-          .background(Color.selected, in: RoundedRectangle(cornerRadius: 10))
-        Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-      }
+      SectionHeading(title: title, icon: icon).id(store.accent)
       content()
     }.card()
   }
@@ -167,9 +333,16 @@ struct SettingsScreen: View {
           }
         }
       }
+      if let transfer = store.lastCloudTransfer, let lastTransfer {
+        Label(lastTransfer, systemImage: transfer.sending ? "arrow.up.circle" : "arrow.down.circle")
+          .font(.footnote).foregroundStyle(Color.muted)
+      }
       if store.cloudNeedsAttention {
-        Label(store.cloudMessage, systemImage: "exclamationmark.triangle")
-          .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+        Label(store.cloudMessage, systemImage: "exclamationmark.triangle.fill")
+          .font(.subheadline).foregroundStyle(Color.negative)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+          .background(Color.negative.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
       } else if !store.cloudEnabled || store.library.active == nil {
         Text(cloudHelp).helpText()
       }
@@ -194,11 +367,6 @@ struct SettingsScreen: View {
           }
         }
       }
-      if store.cloudLinked && !store.cloudNeedsAttention
-        && store.library.active == nil && !store.cloudMessage.isEmpty
-      {
-        Label(store.cloudMessage, systemImage: "checkmark.icloud").font(.footnote)
-      }
     }.buttonStyle(ActionStyle()).disabled(store.cloudBusy)
   }
 
@@ -215,6 +383,83 @@ struct SettingsScreen: View {
     }
     return L(
       "Sync runs automatically while the app is open. Pause your match before switching devices.")
+  }
+}
+
+private struct AnnouncementControls: View {
+  @EnvironmentObject private var store: ScoreStore
+  let language: String
+  let enabled: Bool
+  @Environment(\.scenePhase) private var phase
+  @AppStorage("announcementStyle") private var announcementStyle = AnnouncementStyle.natural
+  @AppStorage("announcementReplies") private var announcementReplies = true
+  @AppStorage private var preferred: AnnouncementVoice
+  @State private var voices: AnnouncementVoices?
+
+  init(language: String, enabled: Bool) {
+    self.language = language
+    self.enabled = enabled
+    _preferred = AppStorage(wrappedValue: .female, Announcer.preference(language))
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      VStack(alignment: .leading, spacing: 7) {
+        Text(L("Voice")).font(.footnote.bold())
+        Picker(L("Voice"), selection: $preferred) {
+          ForEach(AnnouncementVoice.allCases, id: \.self) { voice in
+            Text(voice.title).tag(voice)
+          }
+        }
+        .pickerStyle(.segmented).controlSize(.large)
+        .onChange(of: preferred) { _ in store.scoreOutput.silence() }
+        if enabled, let voices, voices.preferred(preferred) == nil {
+          if voices.isEmpty {
+            Text(L("Install a voice for this language in your device’s speech settings."))
+              .helpText()
+          } else {
+            Text(L("This voice is unavailable. Another voice on this device will be used."))
+              .helpText()
+          }
+        }
+      }
+      ChoiceMenu(
+        title: L("Personality"),
+        choices: AnnouncementStyle.allCases.map { Choice(id: $0.rawValue, name: $0.title) },
+        selected: Binding(
+          get: { announcementStyle.rawValue },
+          set: { announcementStyle = AnnouncementStyle(rawValue: $0) ?? .natural }))
+      if announcementStyle.hasReactions {
+        Toggle(L("Reactions"), isOn: $announcementReplies)
+          .onChange(of: announcementReplies) { _ in store.scoreOutput.silence() }
+      }
+      Button {
+        store.scoreOutput.previewAnnouncement()
+      } label: {
+        Label(L("Preview announcement"), systemImage: "play.fill")
+      }.buttonStyle(ActionStyle()).disabled(!enabled || voices?.isEmpty == true)
+    }
+    .onChange(of: announcementStyle) { _ in store.scoreOutput.silence() }
+    .task(id: phase) {
+      guard phase == .active else { return }
+      if #available(iOS 17, *) {
+        // The device can finish loading voices after Settings has already opened.
+        let changes = NotificationCenter.default.notifications(
+          named: AVSpeechSynthesizer.availableVoicesDidChangeNotification)
+        await refresh()
+        for await _ in changes {
+          guard !Task.isCancelled else { break }
+          await refresh()
+        }
+      } else {
+        await refresh()
+      }
+    }
+  }
+
+  private func refresh() async {
+    let available = await store.scoreOutput.loadVoices(for: language, refresh: true).value
+    if !Task.isCancelled { voices = available }
   }
 }
 
@@ -240,10 +485,29 @@ private struct TransferSheet: View {
       : L("Replace this device’s library with the iCloud copy?")
   }
 
+  private var direction: some View {
+    HStack(spacing: 10) {
+      endpoint(device: plan.sending)
+      Image(systemName: "arrow.right").font(.headline).accessibilityHidden(true)
+      endpoint(device: !plan.sending)
+    }
+    .foregroundStyle(Color.ocean).padding(12)
+    .background(Color.ocean.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+    .accessibilityHidden(true)
+  }
+
+  private func endpoint(device: Bool) -> some View {
+    VStack(spacing: 6) {
+      Image(systemName: device ? "rectangle.portrait" : "icloud").font(.title2)
+      Text(device ? L("This device") : "iCloud").font(.subheadline.bold()).multilineTextAlignment(.center)
+    }.frame(maxWidth: .infinity)
+  }
+
   var body: some View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
+          direction
           Text(question).font(.title3.bold())
           if !plan.newCopy && plan.remote == nil {
             Label(

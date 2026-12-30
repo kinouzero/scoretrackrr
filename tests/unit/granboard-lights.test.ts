@@ -28,20 +28,44 @@ test('lights only the suggested sector or the whole ring for either bull', () =>
   expect([...checkoutLight(25)]).toEqual(Array(20).fill(3));
 });
 
-test.each([2, 3])(
-  'rotates green, yellow and red through the physical neighbors of a x%s',
-  (multiplier) => {
-    const frames = impactLights({ sector: 20, multiplier }, 'hit');
-    expect(frames.map((frame) => [frame[4], frame[19], frame[0]])).toEqual([
-      [4, 3, 1],
-      [3, 1, 4],
-      [1, 4, 3],
-    ]);
-    for (const frame of frames) {
-      expect(frame.filter(Boolean)).toHaveLength(3);
-    }
-  },
-);
+test('rotates green, yellow and red through the physical neighbors of a double', () => {
+  const frames = impactLights({ sector: 20, multiplier: 2 }, 'hit');
+  expect(frames.map((frame) => [frame[4], frame[19], frame[0]])).toEqual([
+    [4, 3, 1],
+    [3, 1, 4],
+    [1, 4, 3],
+  ]);
+  for (const frame of frames) expect(frame.filter(Boolean)).toHaveLength(3);
+});
+
+test.each([
+  [5, 20, 1],
+  [12, 5, 20],
+  [17, 3, 19],
+])('pulses both neighbors of a triple in the arc %i–%i–%i', (left, sector, right) => {
+  const hit = { sector, multiplier: 3 };
+  const frames = impactLights(hit, 'hit');
+  expect(frames.map((frame) => frame[left - 1])).toEqual([4, 0, 3, 0, 1, 0]);
+  for (const frame of frames) {
+    expect(frame).toHaveLength(20);
+    expect(frame[right - 1]).toBe(frame[left - 1]);
+    expect(frame[sector - 1]).toBeTruthy();
+    expect(frame.filter(Boolean)).toHaveLength(frame[left - 1] ? 3 : 1);
+  }
+  expect(frames.at(-1)![sector - 1]).toBe(4);
+});
+
+test('preserves the single-sector Cricket closure for a double that finishes an open number', () => {
+  const frames = impactLights({ sector: 20, multiplier: 2 }, 'close');
+  expect(frames.map((frame) => frame[19])).toEqual([4, 3, 4]);
+  for (const frame of frames) expect(frame.filter(Boolean)).toHaveLength(1);
+});
+
+test('keeps the triple pulses on a Cricket closure but signals an inactive number in red', () => {
+  const triple = { sector: 20, multiplier: 3 };
+  expect(impactLights(triple, 'close')).toEqual(impactLights(triple, 'hit'));
+  expect(impactLights(triple, 'inactive')).toEqual([Uint8Array.of(...Array(19).fill(0), 1)]);
+});
 
 test('uses distinct full-ring colors for bulls, a missed dart and a bust', () => {
   expect([...impactLights({ sector: 25, multiplier: 1 }, 'hit')[0]!]).toEqual(Array(20).fill(4));

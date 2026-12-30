@@ -57,12 +57,23 @@ struct ScoreDrafts {
   func contains(_ id: String) -> Bool { records[id] != nil }
   func discard(_ id: String) { write(nil, for: id) }
 
+  private func hasInput(_ values: [String: String], action: String) -> Bool {
+    guard action == "visit" else { return !values.isEmpty }
+    return values.contains { key, value in
+      switch key {
+      case "total": return !value.isEmpty
+      case "checkout": return value != "false"
+      default: return true
+      }
+    }
+  }
+
   func save(_ draft: ScoreDraft, for match: Match) {
     guard match.status == "in_progress", match.actions.contains(where: { $0.id == draft.action })
     else { return }
     let allowed = Set(match.actions.flatMap { $0.fields.map(\.id) })
     let values = draft.values.filter { allowed.contains($0.key) && $0.value.utf8.count <= 1024 }
-    guard !values.isEmpty else { return discard(match.id) }
+    guard hasInput(values, action: draft.action) else { return discard(match.id) }
     write(
       Record(
         matchID: match.id, gameID: match.gameId, revision: match.draftRevision,
@@ -72,6 +83,7 @@ struct ScoreDrafts {
   func load(_ match: Match) -> ScoreDraft? {
     guard match.status == "in_progress" else { return nil }
     guard let saved = record(match.id), saved.belongs(to: match),
+      hasInput(saved.values, action: saved.action),
       match.actions.contains(where: { $0.id == saved.action })
     else {
       discard(match.id)

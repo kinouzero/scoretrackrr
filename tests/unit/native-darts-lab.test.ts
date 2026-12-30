@@ -69,6 +69,76 @@ it.each([
   },
 );
 
+it('scores every matching double in Bob’s 27 and charges a missed target only once', () => {
+  const { lab, hit, save, send } = harness();
+  const start = { mode: 'bobs27', start: '501' };
+  expect(lab('start', start)).toMatchObject({
+    score: 27,
+    start: 27,
+    target: 'D1',
+    visits: 0,
+    visitCount: 21,
+  });
+  const tampered = JSON.stringify({ ...JSON.parse(save()), start: 501 });
+  send('dartsLab', { action: 'resume', data: tampered }, false);
+  expect(hit(1, 2)).toMatchObject({ score: 29, target: 'D1', hits: 1 });
+  hit(1, 3);
+  expect(hit(1, 2)).toMatchObject({ score: 31, target: 'D2', hits: 2, visits: 1 });
+  hit(2);
+  expect(hit(1, 2).score).toBe(31);
+  expect(hit(0)).toMatchObject({ score: 27, target: 'D3', visits: 2, recent: ['2', 'D1', '–'] });
+  expect(lab('undo')).toMatchObject({ score: 31, target: 'D2', used: 2 });
+  expect(hit(2, 2)).toMatchObject({ score: 35, target: 'D3', hits: 3 });
+  expect(lab('start', start)).toMatchObject({ score: 27, target: 'D1', hits: 0, darts: 0 });
+});
+
+it('guides Bob’s 27 on the board, holds each visit and reverses a losing button press', () => {
+  const { lab, send, save, hit } = harness();
+  lab('start', { mode: 'bobs27' });
+  const board = (data: string, frame: string) =>
+    send('dartsLab', { action: 'board', data, values: { frame } }).lab;
+  const miss = board(save(), '2.3@');
+  expect(miss.sound).toBe('miss');
+  expect(miss.boardWrites.at(-1)).toEqual([3, ...Array(19).fill(0)]);
+  const held = board(miss.data, '2.6@OUT@8.2@');
+  expect(held.session).toMatchObject({ score: 29, hits: 1, waiting: true, darts: 3, target: '' });
+  const next = board(held.data, 'BTN@');
+  expect(next.session).toMatchObject({ target: 'D2', waiting: false, visits: 1 });
+  expect(next.boardWrites).toEqual([[0, 3, ...Array(18).fill(0)]]);
+
+  lab('start', { mode: 'bobs27' });
+  for (let i = 0; i < 12; i++) hit(0);
+  const lost = board(save(), 'BTN@2.6@');
+  expect(lost.session).toMatchObject({ status: 'lost', score: -3, darts: 15, visits: 5 });
+  expect(lost.sound).toBe('bust');
+  expect(send('dartsLab', { action: 'undo', data: lost.data }).lab.session).toMatchObject({
+    status: 'active',
+    score: 7,
+    target: 'D5',
+    darts: 12,
+  });
+});
+
+it('finishes Bob’s 27 only after all three darts at double bull', () => {
+  const { lab, hit, send, save } = harness();
+  lab('start', { mode: 'bobs27' });
+  for (let sector = 1; sector <= 20; sector++) {
+    for (let dart = 0; dart < 3; dart++) hit(sector, 2);
+  }
+  const ready = send('dartsLab', { action: 'board', data: save(), values: { frame: 'READY' } }).lab;
+  expect(ready.boardWrites).toEqual([Array(20).fill(3)]);
+  expect(hit(25, 2)).toMatchObject({ score: 1337, target: 'DBull', status: 'active' });
+  hit(25, 2);
+  expect(hit(25, 2)).toMatchObject({ score: 1437, hits: 63, visits: 21, status: 'won' });
+  hit(25, 2, false);
+  lab('undo');
+  expect(hit(25)).toMatchObject({ status: 'won', score: 1387, hits: 62 });
+  for (let i = 0; i < 3; i++) lab('undo');
+  const end = send('dartsLab', { action: 'board', data: save(), values: { frame: 'BTN@' } }).lab;
+  expect(end.session).toMatchObject({ score: 1237, hits: 60, status: 'won' });
+  expect(end.sound).toBe('win');
+});
+
 it('requires a legal checkout in one visit and resets misses and busts', () => {
   const { lab, hit } = harness();
   lab('start', { mode: 'checkout', start: '169' }, false);
@@ -203,10 +273,15 @@ it('uses the same physical Cricket lights for closing, inactive and scoring sect
 });
 
 it('replaces a canceled X01 celebration with ready lights on undo and reconnection', () => {
-  const { lab, board, send, save } = harness();
+  const { lab, send, save } = harness();
   lab('start', { mode: 'x01', start: '501' });
-  board('3.4@3.4@3.4@');
-  const corrected = send('dartsLab', { action: 'undo', data: save() }).lab;
+  const result180 = send('dartsLab', {
+    action: 'board',
+    data: save(),
+    values: { frame: '3.4@3.4@3.4@' },
+  }).lab;
+  expect(result180).toMatchObject({ sound: 'triple', audienceSound: 'maximum' });
+  const corrected = send('dartsLab', { action: 'undo', data: result180.data }).lab;
   expect(corrected.session).toMatchObject({ darts: 2, used: 2, score: 381, waiting: false });
   const ready = send('dartsLab', {
     action: 'board',
@@ -216,6 +291,7 @@ it('replaces a canceled X01 celebration with ready lights on undo and reconnecti
   for (const result of [corrected, ready]) {
     expect(result.boardWrites).toEqual([Array(20).fill(4)]);
     expect(result.sound).toBeUndefined();
+    expect(result.audienceSound).toBeUndefined();
   }
 });
 it('plays Cricket using marks and points against a real opponent', () => {
@@ -572,7 +648,7 @@ it('raises the required ring and LED color after three and six successful hits, 
   expect(hit(Number(round.target.slice(1)), 3).hits).toBe(7);
 });
 
-it.each(['x01', 'cricket', 'lights', 'checkout'])(
+it.each(['x01', 'cricket', 'lights', 'checkout', 'bobs27'])(
   'produces identical %s scores, LEDs and sounds with uninterrupted play and a fresh engine',
   (mode) => {
     vi.useFakeTimers();
@@ -805,4 +881,273 @@ it('limits Cricket trends to eight matches while preserving overall MPR', () => 
   }
   const { reports } = trainingProfiles(lib);
   expect(reports[0]).toMatchObject({ name: 'Ada', mpr: 7, darts: 81, mprTrend: Array(8).fill(7) });
+});
+
+it('rotates a multiplayer clock after a physical button, with independent targets and undo', () => {
+  const { send, lab, hit, board, save } = harness();
+  const ids = addPlayers(send, ['Ada', 'Ben']);
+  const start = { mode: 'clock', players: JSON.stringify(ids) };
+  lab('start', { ...start, seconds: '30' }, false);
+  lab('start', { ...start, players: JSON.stringify([ids[0], ids[0]]) }, false);
+  lab('start', { ...start, players: JSON.stringify([ids[0], 'removed']) }, false);
+  lab('start', start);
+  expect(board('2.3@9.1@7.1@0.1@')).toMatchObject({
+    darts: 3,
+    waiting: true,
+    table: {
+      index: 0,
+      players: [
+        { name: 'Ada', score: 3 },
+        { name: 'Ben', score: 0 },
+      ],
+    },
+  });
+  expect(board('BTN@')).toMatchObject({ waiting: false, target: '1', table: { index: 1 } });
+  hit(1);
+  hit(0);
+  expect(hit(0)).toMatchObject({ target: '4', table: { round: 2, index: 0 } });
+  expect(harness().send('dartsLab', { data: save(), action: 'resume' }).lab.session).toMatchObject({
+    target: '4',
+  });
+  expect(lab('undo')).toMatchObject({ target: '2', table: { index: 1 } });
+});
+
+it('ends a multiplayer clock at bull and charts accuracy across both players', () => {
+  const { lab, hit, send, save } = harness();
+  const players = JSON.stringify(addPlayers(send, ['Ada', 'Ben']));
+  lab('start', { mode: 'clock', players });
+  for (let sector = 1; sector <= 20; sector++) {
+    hit(sector);
+    if (sector % 3 === 0) for (let i = 0; i < 3; i++) hit(0);
+  }
+  expect(lab('resume')).toMatchObject({ target: 'Bull', table: { index: 0, goal: 25 } });
+  expect(hit(25)).toMatchObject({ status: 'won', darts: 39, hits: 21 });
+  const values = { mode: 'clock' };
+  expect(send('dartsLab', { action: 'history', data: save(), values }).lab.history).toMatchObject({
+    metric: 'accuracy',
+    points: [{ value: 54 }],
+  });
+});
+
+it('wins Shanghai immediately with three distinct rings in any order, never for a repeated ring', () => {
+  const { lab, hit, send, save } = harness();
+  const players = JSON.stringify(addPlayers(send, ['One', 'Two']));
+  lab('start', { mode: 'shanghai', players });
+  hit(1, 3);
+  hit(1, 3);
+  expect(hit(1, 1)).toMatchObject({ status: 'active', table: { index: 1, round: 1 } });
+  hit(1, 2);
+  hit(1, 3);
+  expect(hit(1)).toMatchObject({
+    status: 'won',
+    table: {
+      players: [
+        { score: 7, winner: false },
+        { score: 6, winner: true },
+      ],
+    },
+  });
+  const values = { mode: 'shanghai' };
+  expect(send('dartsLab', { action: 'history', data: save(), values }).lab.history).toMatchObject({
+    metric: 'score',
+    points: [{ value: 7 }],
+  });
+  expect(lab('undo').status).toBe('active');
+  expect(hit(0)).toMatchObject({ table: { round: 2, index: 0 } });
+});
+
+it('scores baseball by runs rather than points and honors a tie after the ninth inning', () => {
+  const { lab, hit, send } = harness();
+  const players = JSON.stringify(addPlayers(send, ['One', 'Two']));
+  lab('start', { mode: 'baseball', players });
+  let state;
+  for (let i = 1; i <= 9; i++) {
+    for (let p = 0; p < 2; p++) {
+      hit(i, 3);
+      hit(20, 3);
+      state = hit(i, 2);
+    }
+  }
+  expect(state).toMatchObject({
+    status: 'won',
+    table: {
+      round: 9,
+      players: [
+        { score: 45, winner: true },
+        { score: 45, winner: true },
+      ],
+    },
+  });
+});
+
+it('celebrates a final Baseball inning completed with the board button and preserves the winner on resume', () => {
+  const { lab, hit, save, send } = harness();
+  const players = JSON.stringify(addPlayers(send, ['One', 'Two']));
+  lab('start', { mode: 'baseball', players });
+  hit(1);
+  for (let i = 1; i < 53; i++) hit(0);
+  const result = send('dartsLab', { action: 'board', data: save(), values: { frame: 'BTN@' } }).lab;
+  expect(result.session).toMatchObject({
+    status: 'won',
+    table: {
+      players: [
+        { score: 1, winner: true },
+        { score: 0, winner: false },
+      ],
+    },
+  });
+  expect(result.sound).toBe('win');
+  expect(result.boardWrites.length).toBeGreaterThan(0);
+  const resumed = openSession()('dartsLab', { action: 'resume', data: result.data }).lab;
+  expect(resumed.session).toEqual(result.session);
+  expect(resumed.sound).toBeUndefined();
+});
+
+it('plays the Halve-It sequence and rounds down after a missed contract only once per visit', () => {
+  const { lab, hit } = harness();
+  lab('start', { mode: 'halveIt' });
+  hit(15);
+  hit(20);
+  expect(hit(0).score).toBe(35);
+  hit(19);
+  hit(19);
+  expect(hit(19).score).toBe(17);
+  hit(19, 3);
+  hit(0);
+  expect(hit(0).table.goal).toBe(-2);
+  hit(1, 2);
+  hit(20, 3);
+  expect(hit(25, 2).score).toBe(126);
+  for (const [sector, ring] of [
+    [18, 1],
+    [17, 2],
+    [5, 3],
+    [16, 1],
+    [15, 1],
+    [25, 2],
+  ] as const) {
+    hit(sector, ring);
+    hit(0);
+    hit(0);
+  }
+  expect(lab('resume')).toMatchObject({ score: 274, status: 'won' });
+});
+
+it('assigns unique doubles, arms killers, removes lives, skips eliminated players and restores a final throw', () => {
+  const { lab, hit, send, board } = harness();
+  lab('start', { mode: 'killer' }, false);
+  const players = JSON.stringify(addPlayers(send, ['One', 'Two', 'Three']));
+  const state = lab('start', { mode: 'killer', players });
+  const [a, b, c] = state.table.players.map((p: { number: number }) => p.number);
+  expect(new Set([a, b, c]).size).toBe(3);
+  hit(b, 2);
+  hit(a, 2);
+  expect(hit(25, 2).table.players).toMatchObject([{ score: 3 }, { score: 3 }, { score: 3 }]);
+  lab('undo');
+  expect(hit(b, 2).table.players[1].score).toBe(2);
+  hit(b, 2);
+  hit(b, 2);
+  expect(hit(b, 2).table.index).toBe(2);
+  hit(c, 2);
+  hit(a, 2);
+  hit(a, 2);
+  hit(c, 2);
+  hit(c, 2);
+  expect(hit(0).table.index).toBe(2);
+  expect(hit(a, 2)).toMatchObject({
+    status: 'won',
+    table: { players: [{ score: 0 }, { score: 0 }, { score: 1, winner: true }] },
+  });
+  expect(lab('undo').table.players[0].score).toBe(1);
+  expect(board('BTN@').table.index).toBe(0);
+});
+
+it('retains a bounded local history, deduplicates restores and retracts the point on undo', () => {
+  vi.useFakeTimers();
+  const { lab, send, hit, save } = harness();
+  const snapshot = send('snapshot').export;
+  let history = '';
+  function chart(mode = 'checkout', ok = true) {
+    const response = send(
+      'dartsLab',
+      { action: 'history', values: { mode, history }, data: save() },
+      ok,
+    );
+    if (!ok) return;
+    history = response.lab.history.records;
+    return response.lab.history;
+  }
+  for (let i = 0; i < 32; i++) {
+    vi.advanceTimersByTime(100);
+    lab('start', { mode: 'checkout', start: '40' });
+    if (i % 2) hit(0);
+    hit(20, 2);
+    chart();
+  }
+  const last = chart();
+  expect(last.points).toHaveLength(30);
+  expect(last.points.at(-1)).toMatchObject({ darts: 2, value: 2 });
+  chart('clock', false);
+  lab('undo');
+  expect(chart().points).toHaveLength(29);
+  expect(hit(20, 2).status).toBe('won');
+  expect(chart()).toEqual(last);
+  expect(send('snapshot').export).toEqual(snapshot);
+  history = '[{"status":"garbage"}]';
+  chart('checkout', false);
+});
+
+it('archives a drill saved before start dates and progressive levels were introduced', () => {
+  vi.useFakeTimers();
+  const { lab, send, hit, save } = harness();
+  lab('start', { mode: 'checkout', start: '40' });
+  hit(20, 2);
+  const prior = JSON.parse(save());
+  delete prior.started;
+  delete prior.progressive;
+  const values = { mode: 'checkout' };
+  const data = JSON.stringify(prior);
+  const history = send('dartsLab', { action: 'history', data, values }).lab.history;
+  expect(history.points).toMatchObject([
+    { date: Date.now(), progressive: false, value: 1, status: 'won' },
+  ]);
+  vi.advanceTimersByTime(86400000);
+  const restored = openSession()('dartsLab', {
+    action: 'history',
+    data,
+    values: { ...values, history: history.records },
+  }).lab.history;
+  expect(restored).toEqual(history);
+});
+
+it('advances and demotes the progressive bot only between completed games in the same discipline', () => {
+  vi.useFakeTimers();
+  const { lab, send, hit, save } = harness();
+  const challenge = { mode: 'x01', start: '101', level: 'progressive' };
+  expect(lab('start', challenge)).toMatchObject({ level: 1, progressive: true });
+  hit(20, 3);
+  hit(1);
+  hit(20, 2);
+  const results = (history: string) =>
+    send('dartsLab', { action: 'history', values: { history, mode: 'x01' }, data: save() }).lab
+      .history;
+  const first = results('');
+  expect(first).toMatchObject({ nextLevel: 2, points: [{ status: 'won', value: 100 }] });
+  lab('start', { ...challenge, history: first.records, seconds: '30' });
+  hit(20);
+  vi.advanceTimersByTime(30000);
+  const timed = results(first.records);
+  expect(timed.points.at(-1)).toMatchObject({ status: 'expired', level: 2 });
+  expect(timed.nextLevel).toBe(2);
+  expect(lab('start', { ...challenge, history: first.records }).level).toBe(2);
+  let state;
+  for (let i = 0; i < 299; i++) {
+    state = hit(0);
+    if (state.status !== 'active') break;
+  }
+  expect(state.status).toBe('lost');
+  const second = results(first.records);
+  expect(second.nextLevel).toBe(1);
+  expect(second.points.at(-1).value).toBe(50);
+  expect(lab('start', { mode: 'cricket', level: 'progressive' }).level).toBe(1);
 });

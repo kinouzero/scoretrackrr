@@ -15,11 +15,27 @@ class GameClock extends Date {
 }
 const context = { Intl: undefined, Date: GameClock };
 runInNewContext(await readFile('dist/native/scoretrackrr.js', 'utf8'), context, { timeout: 10000 });
+const compact = !process.argv.includes('--full');
 let base = 0;
+let saved = '';
 function send(op, values = {}) {
-  const json = context.scoretrackrr(JSON.stringify({ op, lang: 'fr', base, ...values }));
+  const json = context.scoretrackrr(
+    JSON.stringify({
+      op,
+      lang: 'fr',
+      base,
+      compactMatches: compact,
+      compactState: compact,
+      ...values,
+    }),
+  );
   const reply = JSON.parse(json);
   assert.ok(reply.ok, op);
+  if (reply.statePatch) {
+    const { spans, tail, length } = reply.statePatch;
+    saved = spans.map(({ text, start, end }) => text + saved.slice(start, end)).join('') + tail;
+    assert.equal(saved.length, length);
+  } else if (reply.state) saved = reply.state;
   base = reply.base;
   return { reply, json };
 }
@@ -64,7 +80,7 @@ function measure(label, frame, darts = 0) {
     const elapsed = performance.now() - start;
     total += darts;
     assert.equal((reply.patch ?? reply.view).match.history.total, total);
-    assert.equal(reply.state !== undefined, darts > 0);
+    assert.equal(reply.state !== undefined || reply.statePatch !== undefined, darts > 0);
     if (sample >= 0) {
       times.push(elapsed);
       bytes += Buffer.byteLength(json);
@@ -86,3 +102,8 @@ function measure(label, frame, darts = 0) {
 measure('Read scorecard');
 measure('Connect board', 'READY');
 measure('Record three misses and change player', 'OUT@OUT@OUT@BTN@', 3);
+
+// A smaller reply must still restore the exact portable library.
+const before = send('snapshot').reply.export;
+send('init', { state: saved });
+assert.equal(send('snapshot').reply.export, before);

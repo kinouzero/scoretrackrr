@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -18,20 +19,27 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
+// The counter rounds up. Wake when that displayed value actually changes.
+internal fun nextTickMillis(deadline: Long, now: Long, seconds: Int): Long =
+    (deadline - now - (seconds - 1L) * 1000L).coerceIn(1L, 1000L)
+
 @Composable
 internal fun TurnClock(match: JSONObject, active: JSONObject?) {
     val timer = match.optInt("timer")
     val deadline = match.optLong("deadline")
     val duration = match.optInt("duration").coerceAtLeast(1)
-    var remaining by remember(match) { mutableIntStateOf(match.optInt("seconds")) }
-    LaunchedEffect(match, deadline, timer) {
+    val initial = match.optInt("seconds")
+    var remaining by remember(deadline, timer, initial) { mutableIntStateOf(initial) }
+    LaunchedEffect(deadline, timer, initial) {
         while (timer > 0) {
-            remaining = secondsLeft(deadline, System.currentTimeMillis(), timer)
+            val now = System.currentTimeMillis()
+            remaining = secondsLeft(deadline, now, timer)
             if (remaining <= 0) break
-            delay(200)
+            delay(nextTickMillis(deadline, now, remaining))
         }
     }
-    val accent = if (remaining > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+    val running = timer > 0
+    val accent = if (remaining > 5) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
     val summary: @Composable () -> Unit = {
         Muted(match.optString("round"))
         if (active != null) {
@@ -42,13 +50,16 @@ internal fun TurnClock(match: JSONObject, active: JSONObject?) {
         Text(match.optString("hint"), color = accent, fontWeight = FontWeight.SemiBold)
     }
     val clock: @Composable () -> Unit = {
-        Text(tr(R.string.match_clock, remaining / 60, remaining % 60), fontSize = 48.sp,
-            fontWeight = FontWeight.Black, letterSpacing = (-2).sp, color = accent)
+        val size = if (running) (screenWidth().value / (3.8f * LocalDensity.current.fontScale))
+            .coerceIn(40f, 104f) else 48f
+        Text(tr(R.string.match_clock, remaining / 60, remaining % 60), fontSize = size.sp,
+            lineHeight = (size + 4).sp, maxLines = 1, fontWeight = FontWeight.Black,
+            letterSpacing = (-2).sp, color = accent)
     }
     Column(Modifier.fillMaxWidth().clip(cardShape).background(MaterialTheme.colorScheme.primaryContainer)
         .padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (screenWidth() >= 350.dp * LocalDensity.current.fontScale) {
+        if (screenWidth() >= (if (running) 540.dp else 350.dp) * LocalDensity.current.fontScale) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
                 Column(Modifier.weight(1f)) { summary() }
                 clock()
@@ -100,6 +111,7 @@ internal fun ScoreEntry(store: Engine, match: JSONObject, actions: List<JSONObje
         if (choices.isEmpty()) return@Column
         val initial = choices.firstOrNull { game == "yams" && it.id == "score" } ?: choices.first()
         val revision = match.getString("draftRevision")
+        val yamsPanel = rememberSaveable(match.id, revision) { mutableStateOf(false) }
         var draft by remember(match.id, revision) { mutableStateOf(store.drafts.read(match)) }
         var selected by remember(match.id, revision) { mutableStateOf(draft?.action ?: initial.id) }
         var restored by remember(match.id, revision) { mutableStateOf(draft != null) }
@@ -157,20 +169,22 @@ internal fun ScoreEntry(store: Engine, match: JSONObject, actions: List<JSONObje
                             draft = ScoreDraft.edit(draft, match.id, revision, roll.id, initial.id, next)
                             store.drafts.write(match.id, draft)
                             selected = roll.id
+                            if (game == "yams") yamsPanel.value = "category" in next
                             restored = false
                             reset++
                         }
                     }
                 }
             }
-            ScoreForm(store, match, action, actions.firstOrNull { it.id == "bank" || it.id == "bust" }, values, ::submit)
+            ScoreForm(store, match, action, actions.firstOrNull { it.id == "bank" || it.id == "bust" }, values, yamsPanel, ::submit)
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ScoreForm(store: Engine, match: JSONObject, action: JSONObject, extra: JSONObject?,
-                      values: MutableMap<String, String>,
+                      values: MutableMap<String, String>, yamsPanel: MutableState<Boolean>,
                       submit: (String, Map<String, String>) -> Unit) {
     val game = match.getString("gameId")
     val fields = action.list("fields")
@@ -214,15 +228,38 @@ private fun ScoreForm(store: Engine, match: JSONObject, action: JSONObject, extr
             }
             game == "yams" -> {
                 val category = fields.first()
-                Muted(tr(R.string.match_claim))
-                YamsGrid(match, category.value(values), category.list("choices")) {
-                    if (enabled) values.chooseYamsCategory(category, it)
+                val cell = category.chosenYamsCell(values)
+                if (action.id == "dice" && cell == null) {
+                    val faces = (1..5).mapNotNull { values["d$it"] }
+                    if (faces.size == 5) Title(tr(R.string.cam_check) + " · " + faces.joinToString(" · "))
                 }
-                if (manual != null) key(manual.category) { YamsPoints(manual, values, enabled) }
-                else DiceRoll(fields.drop(1), values)
+                Muted(tr(R.string.match_claim))
+                YamsGrid(match, values[category.id], category.list("choices")) {
+                    if (enabled) {
+                        values.chooseYamsCategory(category, it)
+                        yamsPanel.value = true
+                    }
+                }
+                if (yamsPanel.value && cell != null) {
+                    ModalBottomSheet(onDismissRequest = { yamsPanel.value = false },
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding()) {
+                            YamsTotals(match)
+                            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                                verticalArrangement = spacing) {
+                                if (manual != null) key(manual.category) { YamsPoints(manual, values, enabled) }
+                                else {
+                                    Title(cell.name)
+                                    DiceRoll(fields.drop(1), values)
+                                }
+                                ConfirmScore(store, match, action, extra, values, manual?.valid != false, submit)
+                            }
+                        }
+                    }
+                }
             }
             action.id == "roll" -> DiceRoll(fields, values)
-            game in listOf("seven-wonders", "clever", "qwixx") -> MultiSheet(match, fields, values)
+            game in listOf("seven-wonders", "clever", "qwixx", "carcassonne", "ticket-to-ride", "azul", "splendor") -> MultiSheet(match, fields, values)
             else -> {
                 val participantScores = fields.filter { it.id.matches(Regex("p[0-9]+")) }
                 Form(fields.filter { it !in participantScores && it.id != "end" }, values)
@@ -230,19 +267,28 @@ private fun ScoreForm(store: Engine, match: JSONObject, action: JSONObject, extr
                 Form(fields.filter { it.id == "end" }, values)
             }
         }
-        val draft = values.toMap()
-        val ready = manual?.valid != false && valid(fields, draft) && (action.id != "dart" || "sector" in draft)
-        val preview = rememberPreview(store, match, action.id, draft, ready && fields.isNotEmpty())
-        if (fields.isNotEmpty()) MatchPreview(action.id, preview, ready)
-        val canSave = enabled && ready && preview != ""
-        if (extra != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) {
-                Primary(action.label, LineIcons.Check, canSave) { submit(action.id, draft) }
-            }
-            SoftButton(extra.label, if (extra.id == "bust") LineIcons.Warning else LineIcons.Save,
-                Modifier.weight(1f), enabled) { submit(extra.id, emptyMap()) }
-        } else Primary(action.label, LineIcons.Check, canSave) { submit(action.id, draft) }
+        if (game != "yams") ConfirmScore(store, match, action, extra, values, true, submit)
     }
+}
+
+@Composable
+private fun ConfirmScore(store: Engine, match: JSONObject, action: JSONObject, extra: JSONObject?,
+                         values: Map<String, String>, legal: Boolean,
+                         submit: (String, Map<String, String>) -> Unit) {
+    val fields = action.list("fields")
+    val enabled = !store.busy
+    val draft = values.toMap()
+    val ready = legal && valid(fields, draft) && (action.id != "dart" || "sector" in draft)
+    val preview = rememberPreview(store, match, action.id, draft, ready && fields.isNotEmpty())
+    if (fields.isNotEmpty()) MatchPreview(action.id, preview, ready)
+    val canSave = enabled && ready && preview != ""
+    if (extra != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) {
+            Primary(action.label, LineIcons.Check, canSave) { submit(action.id, draft) }
+        }
+        SoftButton(extra.label, if (extra.id == "bust") LineIcons.Warning else LineIcons.Save,
+            Modifier.weight(1f), enabled) { submit(extra.id, emptyMap()) }
+    } else Primary(action.label, LineIcons.Check, canSave) { submit(action.id, draft) }
 }
 
 @Composable
@@ -287,7 +333,10 @@ private fun MultiSheet(match: JSONObject, fields: List<JSONObject>, values: Muta
                 Title(p.name)
             }
             for (field in byOwner["p" + i].orEmpty()) {
-                NumericField(field, values, field.label.removePrefix(p.name + " · "))
+                val label = field.label.removePrefix(p.name + " · ")
+                if (field.getString("type") == "toggle") {
+                    MatchToggle(label, field.value(values) == "true") { values[field.id] = it.toString() }
+                } else NumericField(field, values, label)
             }
         }
     }

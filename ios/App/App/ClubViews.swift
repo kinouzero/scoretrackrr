@@ -12,38 +12,32 @@ struct FriendPicker: View {
       $0.members.count <= maximum && $0.members.allSatisfy(ids.contains)
     }
     if !groups.isEmpty {
-      Menu {
-        ForEach(groups) { group in
-          Button(group.name + " · \(group.members.count)") { ordered = group.members }
-        }
-      } label: {
-        Label(L("Choose a group"), systemImage: "person.3").frame(minHeight: 44)
-      }.buttonStyle(.borderless)
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 8) {
+          ForEach(groups) { group in
+            let selected = ordered == group.members
+            Button { ordered = group.members } label: {
+              Label(group.name + " · \(group.members.count)",
+                systemImage: selected ? "checkmark.circle.fill" : "person.3")
+            }
+            .buttonStyle(ActionStyle(primary: selected, expand: false))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+          }
+        }.padding(.vertical, 2)
+      }.accessibilityLabel(L("Choose a group"))
     }
   }
 }
 
-struct FriendGroupsButton: View {
+struct GroupsPage: View {
   @EnvironmentObject private var store: ScoreStore
-  @State private var visible = false
-
-  var body: some View {
-    Button {
-      visible = true
-    } label: {
-      Label(L("Friend groups"), systemImage: "person.3")
-    }.buttonStyle(ActionStyle(outline: true))
-      .sheet(isPresented: $visible) { GroupsPage().editor(store) }
-  }
-}
-
-private struct GroupsPage: View {
-  @EnvironmentObject private var store: ScoreStore
-  @Environment(\.dismiss) private var dismiss
+  @Binding var section: PeopleSection
+  let wide: Bool
   @State private var editing: String?
   @State private var name = ""
   @State private var members = [String]()
   @State private var deleting: FriendGroup?
+  @State private var deletionRevision: UUID?
 
   private var groups: [FriendGroup] { store.library.friendGroups ?? [] }
   private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -57,43 +51,65 @@ private struct GroupsPage: View {
     editing = group?.id ?? ""
   }
 
+  private func requestDeletion(_ group: FriendGroup) {
+    deletionRevision = store.editRevision
+    deleting = group
+  }
+
   private var list: some View {
     let names = Dictionary(uniqueKeysWithValues: store.library.players.map { ($0.id, $0.name) })
     return List {
-      Text(L("Save a playing order to pick everyone at once. Deleting a group keeps its players."))
+      VStack(alignment: .leading, spacing: 16) {
+        PageActionHeading(
+          icon: "person.3", title: L("Friend groups"), actionTitle: L("New group"), wide: wide,
+          enabled: groups.count < 128
+        ) { edit(nil) }
+        DirectoryTabs(section: $section)
+        Text(
+          L("Save a playing order to pick everyone at once. Deleting a group keeps its players.")
+        )
         .font(.subheadline).foregroundStyle(.secondary)
-      Button {
-        edit(nil)
-      } label: {
-        Label(L("New group"), systemImage: "plus")
-      }.buttonStyle(ActionStyle(primary: true)).disabled(groups.count >= 128)
+      }.directoryRow()
       ForEach(groups) { group in
         HStack {
           Button {
             edit(group)
           } label: {
             VStack(alignment: .leading, spacing: 5) {
-              Label(group.name, systemImage: "pencil").font(.headline)
+              Label(group.name, systemImage: "person.3").font(.headline)
               Text(group.members.compactMap { names[$0] }.joined(separator: " · "))
                 .font(.subheadline).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-          }.buttonStyle(.plain)
-          Button(role: .destructive) {
-            deleting = group
+            }
+            .multilineTextAlignment(.leading).frame(
+              maxWidth: .infinity, minHeight: 44, alignment: .leading
+            )
+            .contentShape(Rectangle())
+          }.accessibilityLabel(L("Edit group") + " · " + group.name)
+          Button {
+            requestDeletion(group)
           } label: {
-            Label(L("Delete group"), systemImage: "trash").labelStyle(.iconOnly)
-              .frame(width: 44, height: 44)
-          }.buttonStyle(.borderless)
-        }
+            Image(systemName: "trash").frame(width: 44, height: 44).contentShape(Rectangle())
+          }.foregroundStyle(Color.negative).accessibilityLabel(
+            L("Delete group") + " · " + group.name)
+        }.buttonStyle(.plain).card(12).directoryRow()
+          .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+              requestDeletion(group)
+            } label: {
+              Label(L("Delete group"), systemImage: "trash")
+            }
+          }
       }
-    }.listStyle(.plain)
+    }.directoryList()
       .alert(
         L("Delete group"),
         isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
         presenting: deleting
       ) { group in
         Button(L("Cancel"), role: .cancel) {}
-        Button(L("Delete"), role: .destructive) { store.run("deleteGroup", ["id": group.id]) }
+        Button(L("Delete"), role: .destructive) {
+          store.run("deleteGroup", ["id": group.id], at: deletionRevision)
+        }
       } message: {
         Text($0.name)
       }
@@ -122,20 +138,24 @@ private struct GroupsPage: View {
   }
 
   var body: some View {
-    NavigationStack {
-      Group {
-        if let editing { form(editing) } else { list }
-      }.navigationTitle(
-        editing == nil ? L("Friend groups") : editing == "" ? L("New group") : L("Edit group")
-      )
-      .navigationBarTitleDisplayMode(.inline).toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button {
-            if editing != nil { editing = nil } else { dismiss() }
-          } label: {
-            Label(L("Close"), systemImage: "xmark")
-          }
-        }
+    list.sheet(
+      isPresented: Binding(
+        get: { editing != nil }, set: { if !$0 { editing = nil } })
+    ) {
+      if let editing {
+        NavigationStack {
+          form(editing)
+            .navigationTitle(editing.isEmpty ? L("New group") : L("Edit group"))
+            .navigationBarTitleDisplayMode(.inline).toolbar {
+              ToolbarItem(placement: .cancellationAction) {
+                Button {
+                  self.editing = nil
+                } label: {
+                  Label(L("Close"), systemImage: "xmark")
+                }
+              }
+            }
+        }.editor(store)
       }
     }
   }
@@ -145,22 +165,31 @@ struct TablesButton: View {
   @EnvironmentObject private var store: ScoreStore
   @State private var visible = false
   var table: String?
+  var compact = false
 
   var body: some View {
     let count = store.library.playTables?.count ?? 0
-    Button {
-      visible = true
-    } label: {
-      Label(
-        L("Game tables") + (table.map { " · " + $0 } ?? (count > 0 ? " · \(count)" : "")),
-        systemImage: "square.grid.2x2")
-    }.buttonStyle(ActionStyle(outline: true))
-      .sheet(isPresented: $visible) { TablesDashboard().editor(store) }
+    Group {
+      if let table {
+        Button {
+          visible = true
+        } label: {
+          Label(L("Game tables") + " · " + table, systemImage: "square.grid.2x2")
+        }.buttonStyle(ActionStyle(outline: true))
+      } else {
+        Shortcut(
+          title: L("Game tables") + (count > 0 ? " · \(count)" : ""),
+          icon: "square.grid.2x2", caption: compact ? L("Tables") + (count > 0 ? " · \(count)" : "") : nil
+        ) { visible = true }
+      }
+    }
+    .sheet(isPresented: $visible) { TablesDashboard().editor(store) }
   }
 }
 
 private struct TablesDashboard: View {
   @EnvironmentObject private var store: ScoreStore
+  @EnvironmentObject private var board: GranBoard
   @Environment(\.dismiss) private var dismiss
   @State private var name = ""
   @State private var creating = false
@@ -241,7 +270,7 @@ private struct TablesDashboard: View {
       presenting: closing
     ) { row in
       Button(L("Cancel"), role: .cancel) {}
-      Button(L("Free up table")) { store.run("closeTable", ["id": row.id]) }
+      Button(L("Free up table")) { store.closeTable(row.id, board: board) }
     } message: { row in
       Text(row.name + " · " + L("Matches will stay in your history."))
     }

@@ -33,7 +33,9 @@ internal suspend fun compareLibraries(
     val device = inspect(null) ?: throw DriveFailure(DriveProblem.INVALID)
     val remote = plan.preview?.let { inspect(it) }
     if (!plan.sending && remote == null) throw DriveFailure(DriveProblem.INVALID)
-    return DriveComparison(plan, device, remote)
+    // A file can pass the checksum check but fail inspection by the rules engine.
+    val checked = if (plan.preview != null && remote == null) plan.unreadable() else plan
+    return DriveComparison(checked, device, remote)
 }
 
 private const val DRIVE_ENABLED = "drive.enabled"
@@ -51,7 +53,8 @@ internal suspend fun applyDriveDownload(
     expected: String,
     snapshot: suspend () -> String,
     call: suspend (JSONObject) -> JSONObject,
-    save: (String) -> Unit
+    save: (String) -> Unit,
+    pruneDrafts: (JSONObject) -> Unit = {}
 ): Pair<JSONObject, String> {
     val data = result.download ?: throw DriveFailure(DriveProblem.MISSING)
     if (snapshot() != expected) throw DriveFailure(DriveProblem.CHANGED)
@@ -63,7 +66,20 @@ internal suspend fun applyDriveDownload(
     val saved = try { snapshot() } catch (e: DriveFailure) {
         throw IllegalStateException("Cannot verify the restored library", e)
     }
-    return response.getJSONObject("view") to result.checkpointFor(saved)
+    val view = response.getJSONObject("view")
+    pruneDrafts(view)
+    return view to result.checkpointFor(saved)
+}
+
+// A downloaded copy must be installed before its revision and time can be published.
+internal suspend fun DriveResult.acknowledge(
+    previous: String?,
+    install: suspend () -> String?,
+    persist: suspend (String) -> Boolean
+): String? {
+    val next = if (download == null) checkpoint else install() ?: return null
+    if (previous != next && !persist(next)) throw DriveFailure(DriveProblem.STORAGE)
+    return next
 }
 
 internal class DriveSession(
@@ -83,6 +99,9 @@ internal class DriveSession(
         private set
     var problem by mutableStateOf(paused)
         private set
+    val lastTransfer by derivedStateOf {
+        if (linked && problem != DriveProblem.ACCOUNT) lastDriveTransfer(checkpoint) else null
+    }
     var confirmation by mutableStateOf<DriveComparison?>(null)
         private set
     var foreground by mutableStateOf(false)
@@ -101,16 +120,17 @@ internal class DriveSession(
         confirmation = null
     }
 
-    @SuppressLint("UseKtx") // A failed commit must be reported before leaving the paused state.
+    @SuppressLint("UseKtx") // A failed commit must be reported before acknowledging a transfer.
+    private suspend fun persist(value: String) = withContext(NonCancellable + Dispatchers.IO) {
+        preferences.edit().putString(DRIVE_CHECKPOINT, value).commit()
+    }
+
     private suspend fun pause(reason: DriveProblem) {
         val saved = checkpoint ?: return
         val next = pausedCheckpoint(saved, reason)
         if (saved == next) return
         checkpoint = next
-        val persisted = withContext(NonCancellable + Dispatchers.IO) {
-            preferences.edit().putString(DRIVE_CHECKPOINT, next).commit()
-        }
-        if (!persisted) engine.message = R.string.storage_failed
+        if (!persist(next)) engine.message = R.string.storage_failed
     }
 
     fun configure(value: Boolean) {
@@ -138,25 +158,31 @@ internal class DriveSession(
     fun confirm(comparison: DriveComparison) {
         if (confirmation !== comparison) return
         confirmation = null
-        transfer(comparison.plan)
+        transfer(comparison)
     }
 
     fun autoSync() {
         if (linked && paused == null) transfer(null)
     }
 
-    private fun transfer(plan: DrivePlan?) = authorized(interactive = plan != null) { token ->
+    private fun transfer(comparison: DriveComparison?) = authorized(interactive = comparison != null) { token ->
+        val plan = comparison?.plan
         // A local edit can start and finish during the upload handshake. Every committed
         // edit replaces the view, even when the editor has already closed.
         val original = engine.view
-        val sync = DriveSync(GoogleDrive(canWrite = {
-            available && !engine.busy && engine.view === original
-        }))
-        val next = engine.driveTransfer { local -> sync.transfer(token, local, checkpoint, plan) }
+        val sync = DriveSync(GoogleDrive(
+            canWrite = { available && !engine.busy && engine.view === original },
+            // Automatic uploads already require the last acknowledged revision.
+            // A manual overwrite can also target a damaged, unreadable head.
+            allowEarlyCleanup = comparison == null || comparison.remote != null
+        ))
+        // Network requests never hold the scoring lock. Installation rechecks the local
+        // snapshot while holding it, in case another edit completed during the transfer.
+        val snapshot = engine.driveSnapshot()
+        if (!available || engine.busy || engine.view !== original) return@authorized
+        val result = runInterruptible(Dispatchers.IO) { sync.transfer(token, snapshot, checkpoint, plan) }
+        checkpoint = result.acknowledge(checkpoint, { engine.installDriveDownload(result, snapshot) }, ::persist)
             ?: return@authorized
-        // Only acknowledge the remote revision after the local save has succeeded.
-        if (checkpoint != next) preferences.edit { putString(DRIVE_CHECKPOINT, next) }
-        checkpoint = next
         problem = null
         if (plan != null) engine.message = R.string.drive_synced
     }

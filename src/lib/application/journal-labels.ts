@@ -19,6 +19,28 @@ function recordLabel(
   const config = match.settingsSnapshot.engineConfig as { ownerIds: string[] };
   if (isScoreSheet(game)) {
     const { ownerIds } = config;
+    if (game === 'snooker') {
+      return translate('scoreSheet.frameHistory', {
+        round: values.round!,
+        scores: ownerIds.map((id, i) => owner(id) + ' ' + values['s' + i]).join(' · '),
+        winner: owner(ownerIds[values.p0 ? 0 : 1]!),
+      });
+    }
+    if (game === 'poker') {
+      const kind = values.end ? 'cashOuts' : values.round === 1 ? 'buyIns' : 'rebuys';
+      return [
+        translate('scoreSheet.' + kind),
+        ...ownerIds.flatMap((id, i) => {
+          const score = Math.abs(values['p' + i]!);
+          return score || values.end ? [owner(id) + ' ' + formatScore(score)] : [];
+        }),
+      ].join(' · ');
+    }
+    if (game === 'trio' && values.seven) {
+      return (
+        owner(ownerIds.find((_, i) => values['p' + i])!) + ' · ' + translate('scoreSheet.seven')
+      );
+    }
     const scorer =
       game === 'scrabble' && values.end === 0 ? scrabbleScorer(ownerIds, values) : undefined;
     return translate('scoreSheet.history', {

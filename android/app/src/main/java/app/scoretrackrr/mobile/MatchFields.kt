@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.*
@@ -98,12 +100,25 @@ internal fun MatchChoice(text: String, checked: Boolean, enabled: Boolean = true
     }
 }
 
+internal val LocalLeftHanded = staticCompositionLocalOf { false }
+
+@Composable
+internal fun ScoreRow(modifier: Modifier = Modifier, verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+                      horizontalArrangement: Arrangement.Horizontal = spacing, content: @Composable RowScope.() -> Unit) {
+    val direction = LocalLayoutDirection.current
+    CompositionLocalProvider(LocalLayoutDirection provides if (LocalLeftHanded.current) LayoutDirection.Rtl else direction) {
+        Row(modifier, horizontalArrangement, verticalAlignment) {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) { content() }
+        }
+    }
+}
+
 @Composable
 internal fun Counter(field: JSONObject, values: MutableMap<String,String>) {
     val min = field.getInt("min")
     val max = field.getInt("max")
     val number = field.value(values).toIntOrNull() ?: min
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+    ScoreRow(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
         .background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(field.label, Modifier.weight(1f), fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -147,7 +162,7 @@ internal fun NumericField(field: JSONObject, values: MutableMap<String,String>, 
     val max = field.getLong("max")
     val invalid = !(allowBlank && value.isEmpty()) && !field.accepts(value)
     Column {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        ScoreRow(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp)
             NumberEditor(field, values, Modifier.width(110.dp), invalid)
@@ -186,7 +201,7 @@ internal fun CardCount(field: JSONObject, values: MutableMap<String, String>, en
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         FieldLabel(field.label)
-        Row(Modifier.widthIn(max = 480.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        ScoreRow(Modifier.widthIn(max = 480.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!stacked) zero()
             OutlinedIconButton({ stepCards(field, values, -1) },

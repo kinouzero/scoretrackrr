@@ -6,14 +6,13 @@ import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.bluetooth.le.*
 import android.content.Context
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -50,9 +49,25 @@ internal fun String.manualBoardAction() = this == "dart" || this == "visit" || t
 
 // Keep received throws during an automatic reconnect, but never replay them
 // after the user disconnected, even if they then selected the same match.
-internal class BoardSession(val matchId: String) {
+internal class BoardSession(val matchId: String, val awaitingRematch: Boolean = false) {
     val frames = BoardFrames()
-    fun accepts(active: BoardSession?, match: JSONObject?) = active === this && match.isBoardMatch(matchId)
+    fun accepts(active: BoardSession?, match: JSONObject?) =
+        active === this && !awaitingRematch && match.isBoardMatch(matchId)
+
+    // Only an explicit rematch of the displayed result can take over this link.
+    // A new session discards partial darts and queued callbacks from the old game.
+    fun after(op: String, requested: String, previous: JSONObject?, current: JSONObject?): BoardSession? {
+        if (previous?.id != matchId || current == null ||
+            previous.optString("gameId") != current.optString("gameId")) return null
+        if (current.id != matchId) {
+            if (op != "rematch" || requested != matchId || !awaitingRematch ||
+                previous.optString("status") != "finished" || !current.isBoardMatch(current.id)) return null
+            return BoardSession(current.id)
+        }
+        val finished = current.optString("status") == "finished"
+        if (!finished && !current.isBoardMatch(matchId)) return null
+        return if (finished == awaitingRematch) this else BoardSession(matchId, finished)
+    }
 }
 
 // A BLE notification can contain multiple messages or a partial message.
@@ -103,6 +118,30 @@ internal class BoardFrames {
     }
 }
 
+// BLE callbacks can wait both on the main thread and in the scoring queue. A new
+// foreground interval must not accept notifications buffered before a pause.
+internal class BoardInput {
+    @Volatile var interval: Any? = null
+        private set
+
+    fun resume() { interval = Any() }
+    fun changeSession() { if (interval != null) resume() }
+    fun pause(session: BoardSession?) {
+        interval = null
+        session?.frames?.reconnect()
+    }
+
+    fun accepts(captured: Any?) = captured != null && captured === interval
+}
+
+@Composable
+internal fun BoardLifecycle(board: GranBoard) {
+    LifecycleResumeEffect(board) {
+        board.resumeInput()
+        onPauseOrDispose { board.pauseInput() }
+    }
+}
+
 private const val LIGHT_INTERVAL = 145L
 
 // All GATT calls and state transitions run on main. Ignore callbacks from closed sessions.
@@ -124,7 +163,17 @@ internal class GranBoard(private val context: Context, private val receive: (Str
     private var finishing = false
     var session by mutableStateOf<BoardSession?>(null)
         private set
-    val accepting get() = connected && !finishing
+    val notifications = BoardInput()
+    val accepting get() = connected && !finishing && session?.awaitingRematch == false &&
+        notifications.interval != null
+
+    fun resumeInput() {
+        notifications.resume()
+        if (accepting) session?.let { receive(it.matchId, "READY") }
+    }
+
+    fun pauseInput() = notifications.pause(session)
+
     private val scanner get() = context.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner
 
     fun connect(matchId: String) {
@@ -215,7 +264,7 @@ internal class GranBoard(private val context: Context, private val receive: (Str
                 retry = 0
                 connected = true
                 connecting = false
-                session?.let { receive(it.matchId, "READY") }
+                if (accepting) session?.let { receive(it.matchId, "READY") }
             }
 
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic,
@@ -227,11 +276,12 @@ internal class GranBoard(private val context: Context, private val receive: (Str
     }
 
     private fun read(gatt: BluetoothGatt, source: BluetoothGattCharacteristic, bytes: ByteArray) {
+        val captured = notifications.interval ?: return
         // Drop the buffered fragment too when the transport loses a packet.
         val chunk = if (bytes.size <= FRAME_LIMIT) bytes.toString(Charsets.US_ASCII) else ""
         val now = SystemClock.elapsedRealtime()
         update(gatt) {
-            if (accepting && source.uuid == input?.uuid) {
+            if (notifications.accepts(captured) && accepting && source.uuid == input?.uuid) {
                 val active = session ?: return@update
                 active.frames.dispatch(chunk, now) { receive(active.matchId, it) }
             }
@@ -239,6 +289,21 @@ internal class GranBoard(private val context: Context, private val receive: (Str
     }
 
     fun advancedOnScreen() { session?.frames?.advanced(SystemClock.elapsedRealtime()) }
+
+    fun updateMatch(op: String, requested: String, previous: JSONObject?, current: JSONObject?, frames: JSONArray?) {
+        val before = session ?: return
+        val next = before.after(op, requested, previous, current) ?: return disconnect()
+        if (next !== before) {
+            lights++ // Cancel delayed victory frames without closing the GATT connection.
+            session = next
+            // Debounce a trailing board button, but accept the opening dart immediately.
+            if (next.matchId != before.matchId) advancedOnScreen()
+            notifications.changeSession()
+        }
+        if (next.awaitingRematch && current?.has("rematchIssue") == true) return finish(frames)
+        if (next !== before && accepting && frames == null) receive(next.matchId, "READY")
+        else if (frames != null) write(frames)
+    }
 
     fun finish(frames: JSONArray?) {
         if (!connected || frames == null || frames.length() == 0) return disconnect()
@@ -295,36 +360,5 @@ internal class GranBoard(private val context: Context, private val receive: (Str
             runCatching { it.close() }.onFailure { error = true }
         }
         link = null
-    }
-}
-
-internal class DartsTones {
-    private val handler = Handler(Looper.getMainLooper())
-    private var generator: ToneGenerator? = null
-
-    fun play(sound: String) {
-        val speaker = generator ?: runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 75) }
-            .getOrNull()?.also { generator = it } ?: return
-        handler.removeCallbacksAndMessages(null)
-        val tones = when (sound) {
-            "alarm" -> List(3) { ToneGenerator.TONE_PROP_PROMPT }
-            "miss" -> listOf(ToneGenerator.TONE_PROP_NACK)
-            "bust" -> listOf(ToneGenerator.TONE_SUP_ERROR)
-            "bull" -> listOf(ToneGenerator.TONE_PROP_ACK)
-            "doubleBull" -> listOf(ToneGenerator.TONE_PROP_ACK, ToneGenerator.TONE_PROP_ACK)
-            "legWin" -> listOf(ToneGenerator.TONE_PROP_PROMPT, ToneGenerator.TONE_PROP_ACK)
-            "win" -> listOf(ToneGenerator.TONE_PROP_PROMPT, ToneGenerator.TONE_PROP_ACK, ToneGenerator.TONE_PROP_ACK)
-            "double" -> List(2) { ToneGenerator.TONE_PROP_BEEP }
-            "triple" -> List(3) { ToneGenerator.TONE_PROP_BEEP }
-            else -> listOf(ToneGenerator.TONE_PROP_BEEP)
-        }
-        tones.forEachIndexed { index, tone ->
-            handler.postDelayed({ speaker.startTone(tone, if (sound == "bust") 490 else 95) }, index * 140L)
-        }
-    }
-
-    fun close() {
-        handler.removeCallbacksAndMessages(null)
-        generator?.release()
     }
 }

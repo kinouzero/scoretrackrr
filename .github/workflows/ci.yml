@@ -79,6 +79,13 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
       - run: pnpm mobile:android
+      - name: Test scoring, undo and resume on a disposable emulator
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 15
+        run: |
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-36;google_apis;x86_64"
+          bash scripts/test-mobile-ui.sh android
       - name: Verify release packages with a disposable signing key
         if: github.ref_type != 'tag' || vars.ANDROID_SIGNING_CERT_SHA256 == ''
         env:
@@ -144,6 +151,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm mobile:ios
+      - name: Test scoring, undo and resume on a disposable simulator
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 15
+        run: |
+          bash scripts/test-mobile-ui.sh ios
 
   publish:
     name: Create GitHub release
@@ -192,9 +204,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
-      bundle-sha256: ${{ steps.packages.outputs.sha256 }}
+      artifact: ${{ steps.packages.outputs.artifact }}
+      apk-sha256: ${{ steps.packages.outputs.apk }}
+      bundle-sha256: ${{ steps.packages.outputs.bundle }}
     permissions:
-      contents: write
+      contents: read
     env:
       ANDROID_BUILD_NUMBER: ${{ github.run_number }}
     steps:
@@ -223,46 +237,66 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
         run: python3 -B scripts/android_release.py sign
-      - name: Record the verified bundle digest for Google Play
+      - name: Record the verified package digests
         id: packages
         run: |
           directory="dist/android/${GITHUB_REF_NAME#v}-$ANDROID_BUILD_NUMBER"
           echo "directory=$directory" >> "$GITHUB_OUTPUT"
+          echo "artifact=android-bundles-$GITHUB_REF_NAME-$ANDROID_BUILD_NUMBER-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           cd "$directory"
-          awk '/-mobile\.aab$/ { print "sha256=" $1 }' SHA256SUMS >> "$GITHUB_OUTPUT"
-      - name: Keep the signed bundle for Google Play
+          sha256sum --check SHA256SUMS
+          awk '/-mobile\.apk$/ { print "apk=" $1 } /-mobile\.aab$/ { print "bundle=" $1 }' SHA256SUMS >> "$GITHUB_OUTPUT"
+      - name: Keep the exact signed files for delivery and retries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-bundles-${{ github.ref_name }}-${{ github.run_number }}
+          name: ${{ steps.packages.outputs.artifact }}
           path: |
+            ${{ steps.packages.outputs.directory }}/*-mobile.apk
             ${{ steps.packages.outputs.directory }}/*-mobile.aab
             ${{ steps.packages.outputs.directory }}/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
+
+  android-apk:
+    name: Publish the signed APK and checksum
+    needs: [verify, android-distribution]
+    if: github.event_name == 'push' && needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.android-distribution.outputs.artifact }}
+          path: ${{ runner.temp }}/signed
+          digest-mismatch: error
       - name: Attach the verified APK to this release without replacing existing assets
         env:
           GH_TOKEN: ${{ github.token }}
+          ANDROID_APK_SHA256: ${{ needs.android-distribution.outputs.apk-sha256 }}
         run: |
           git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
           node scripts/release-eligibility.mjs
-          cd "dist/android/${GITHUB_REF_NAME#v}-$ANDROID_BUILD_NUMBER"
-          sha256sum --check SHA256SUMS
-          apk="scoretrackrr-${GITHUB_REF_NAME#v}-$ANDROID_BUILD_NUMBER-mobile.apk"
-          checksum=APK-SHA256SUMS
-          existing=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
-          if grep -Fxq "$checksum" <<< "$existing"; then
-            checksum="$apk.sha256"
-          fi
-          sha256sum "$apk" > "$checksum"
-          gh release upload "$GITHUB_REF_NAME" "$apk" "$checksum"
+          python3 -B -m scripts.publish_apk
 
   google-play-internal:
     name: Verify and update Google Play internal testing
-    needs: [verify, android-distribution]
+    needs: [verify, android-distribution, android-apk]
     if: github.event_name == 'push' && needs.verify.outputs.publish == 'true'
     environment: google-play-internal
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      delivery: ${{ steps.delivery.outcome }}
     permissions:
       contents: read
       id-token: write
@@ -280,7 +314,7 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: android-bundles-${{ github.ref_name }}-${{ github.run_number }}
+          name: ${{ needs.android-distribution.outputs.artifact }}
           path: ${{ runner.temp }}/play
           digest-mismatch: error
       - name: Verify the tag and signed bundle before Google authentication
@@ -310,6 +344,7 @@ jobs:
           create_credentials_file: false
           export_environment_variables: false
       - name: Deliver the signed app bundle to internal testers
+        id: delivery
         if: vars.GOOGLE_PLAY_INTERNAL_ENABLED == 'true'
         env:
           GOOGLE_PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
@@ -413,6 +448,8 @@ jobs:
     runs-on: ubuntu-24.04
     environment: testflight
     timeout-minutes: 50
+    outputs:
+      deferred: ${{ steps.review.outputs.deferred }}
     permissions:
       contents: read
     concurrency:
@@ -431,6 +468,7 @@ jobs:
           git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
           node scripts/release-eligibility.mjs
       - name: Wait for Apple processing and submit the exact uploaded build
+        id: review
         env:
           MOBILE_BUILD_NUMBER: ${{ needs.testflight.outputs.build }}
           IPA_USES_NON_EXEMPT_ENCRYPTION: ${{ needs.testflight.outputs.encryption }}
@@ -439,3 +477,36 @@ jobs:
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: node scripts/submit-ios.mts
+
+  release-status:
+    name: Report release channel status
+    needs:
+      - verify
+      - publish
+      - android-distribution
+      - android-apk
+      - google-play-internal
+      - testflight
+      - app-review
+    if: always() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Summarize delivery even if a channel failed
+        env:
+          PLAY: ${{ needs.google-play-internal.result == 'success' && needs.google-play-internal.outputs.delivery == 'skipped' && 'Disabled (bundle verified)' || needs.google-play-internal.result }}
+          REVIEW: ${{ needs.app-review.outputs.deferred == 'true' && 'Deferred (previous build under review)' || needs.app-review.result }}
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Release channels
+
+          | Channel | Result |
+          | --- | --- |
+          | GitHub release | ${{ needs.publish.result }} |
+          | Android signing | ${{ needs.android-distribution.result }} |
+          | GitHub APK and checksum | ${{ needs.android-apk.result }} |
+          | Google Play internal testing | $PLAY |
+          | TestFlight upload | ${{ needs.testflight.result }} |
+          | App Review submission | $REVIEW |
+          EOF

@@ -88,7 +88,7 @@ export function audienceScore(card: MatchCard, match: MatchRecord, state: Engine
   }
 
   if (darts) {
-    const checkout = card.checkouts[0];
+    const checkout = card.bestCheckout;
     if (checkout) {
       context = line(t('dartsBoard.suggested'), checkout.join(' → '));
     } else if (!lastThrower) {

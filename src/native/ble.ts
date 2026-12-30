@@ -15,7 +15,8 @@ import type { DartsMatchState } from '#lib/domain/games/darts-match';
 import type { MatchRecord } from '#lib/domain/records';
 import { scoreSlots } from '#lib/domain/score-slots';
 import { validateRecord } from '#lib/storage/errors';
-import { append, journal, sides } from './matches';
+import { append, journal, revisions, sides } from './matches';
+import { eventIndex } from './playing-time';
 import { commands } from './games';
 import { scorecard } from './board';
 import { record } from './fields';
@@ -38,38 +39,51 @@ function current(lib: Library, m: MatchRecord) {
   if (state.starterId && state.starterId !== order[0]) order.reverse();
   return { leg, owner: order[leg.turn]!, view };
 }
-// Table changes are local to the physical board. Keep the other tables' handoffs
-// intact across screen changes, but never carry one into a new match.
-export function rememberVisit(lib: Library, visit: Visit, match?: MatchRecord) {
-  const ids = new Set(lib.data.playTables?.map((row) => row.matchId));
-  const pending = visit.locked && visit.owner ? { id: visit.id, owner: visit.owner } : undefined;
-  const locks =
-    lib.tableChanges?.filter(
-      (lock) =>
-        ids.has(lock.id) &&
-        lock.id !== visit.id &&
-        !(lock.id === match?.id && (match.status === 'finished' || match.status === 'cancelled')),
-    ) ?? [];
-  if (pending && ids.has(pending.id)) {
-    locks.push(pending);
-    lib.pendingChange = undefined;
-  } else lib.pendingChange = pending;
-  lib.tableChanges = locks.length ? locks : undefined;
+// A screen change or a released table does not acknowledge the physical button.
+export function rememberVisit(lib: Library, visit: Visit, match: MatchRecord) {
+  if (match.status === 'finished' || match.status === 'cancelled') {
+    lib.handoffs.delete(match.id);
+  } else if (visit.id === match.id) {
+    if (visit.locked && visit.owner)
+      lib.handoffs.set(match.id, { id: match.id, owner: visit.owner });
+    else lib.handoffs.delete(match.id);
+  }
 }
 
-export function restoreVisit(lib: Library) {
-  const pending = lib.pendingChange;
-  if (!pending) return resetVisit();
-  const match = tables(lib).matches.find((row) => row.id === pending.id);
-  if (!match) return resetVisit();
+export function completedVisit(lib: Library, match: MatchRecord, owner: string) {
   const { leg, view } = current(lib, match);
-  // The local handoff marker must refer to the last accepted physical throw.
   const last = scoreSlots(view.audit)
     .reverse()
     .find((slot) => slot.command)?.command;
-  if (leg.dartsUsed || last?.ownerId !== pending.owner || last.values.sector === undefined)
-    return resetVisit();
-  return { id: pending.id, owner: pending.owner, locked: true };
+  return !leg.dartsUsed && last?.ownerId === owner && last.values.sector !== undefined;
+}
+
+// Only this device knows whether its board is waiting. A remote turn may end
+// with the same thrower, so compare scoring revisions as well as the owner.
+export function restoreVisits(lib: Library, previous?: Library) {
+  if (!lib.handoffs.size) return;
+  const markers = lib.handoffs;
+  lib.handoffs = new Map();
+  const events = eventIndex(lib);
+  const before = new Map<string, string>();
+  if (previous) {
+    for (const match of tables(previous).matches) {
+      if (markers.has(match.id))
+        before.set(match.id, revisions(match, journal(previous, match)).draftRevision);
+    }
+  }
+  for (const m of tables(lib).matches) {
+    const marker = markers.get(m.id);
+    if (
+      !marker ||
+      m.rulesSnapshot.gameId !== 'darts' ||
+      !['in_progress', 'paused'].includes(m.status)
+    )
+      continue;
+    const view = journal(lib, m, events.get(m.id));
+    if (previous && before.get(m.id) !== revisions(m, view).draftRevision) continue;
+    if (completedVisit(lib, m, marker.owner)) lib.handoffs.set(m.id, marker);
+  }
 }
 export function releaseVisit(lib: Library, match: MatchRecord) {
   validateRecord(!!pendingFor(lib, match.id) && current(lib, match).leg.status === 'in_progress');

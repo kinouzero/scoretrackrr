@@ -7,6 +7,18 @@ import java.time.YearMonth
 import java.time.ZoneId
 
 class LibraryTest {
+    @Test fun historyKeepsExplicitRematchesOnTheLastVisibleLocalDay() {
+        val zone = ZoneId.of("Europe/Paris")
+        fun match(id: String, stamp: String, series: String = "") =
+            payload("id" to id, "updatedAt" to stamp, "seriesId" to series, "playerNames" to "Ada, Ben")
+        val newest = match("c", "2026-12-30T01:00:00.000Z", "a")
+        val sameDay = match("b", "2026-12-29T23:30:00Z")
+        val previous = match("a", "2026-12-29T21:00:00.000Z", "a")
+        val days = historyDays(listOf(newest, sameDay, previous), zone)
+        assertEquals(listOf(listOf("c", "a"), listOf("b")), days.values.single().map { group -> group.map { it.id } })
+        assertEquals(listOf(30, 29), historyDays(listOf(sameDay, previous), zone).keys.map { it?.dayOfMonth })
+    }
+
     @Test fun teamEditorPreservesPlayOrderAcrossRemovalAndReinsertion() {
         val players = indexedProfiles("ana", "bo", "cam")
         val lineup = teamLineup(listOf("cam", "missing", "ana", "cam", "bo"), players).map { it.id }
@@ -32,6 +44,14 @@ class LibraryTest {
         assertEquals(NavigationLayout.Rail, navigationLayout(1119.dp, 800.dp))
         assertEquals(NavigationLayout.Top, navigationLayout(1120.dp, 800.dp))
         assertEquals(NavigationLayout.Icons, navigationLayout(1120.dp, 448.dp))
+    }
+
+    @Test fun shortcutsUseAvailableContentWidthAndReflowForLargerText() {
+        assertEquals(2, shortcutColumns(292.dp, 1f))
+        assertEquals(1, shortcutColumns(372.dp, 1.5f))
+        assertEquals(4, shortcutColumns(668.dp, 1f))
+        assertEquals(2, shortcutColumns(668.dp, 1.5f))
+        assertEquals(4, shortcutColumns(1024.dp, 1.5f))
     }
 
     @Test fun theGameListReservesResumeForTheActiveMatchAndKeepsThreeOtherMatchesInOrder() {
@@ -98,6 +118,55 @@ class LibraryTest {
         assertFalse(validDraw(12, 0))
     }
 
+    @Test fun seedTheOwnerOnlyForAnAvailableSeatAndPreserveExplicitLineups() {
+        val people = listOf(payload("id" to "a"), payload("id" to "b"))
+        assertEquals(listOf("a"), startingPlayers(emptyList(), false, "a", people, false))
+        assertEquals(listOf("b"), startingPlayers(listOf("b"), false, "a", people, false))
+        assertTrue(startingPlayers(emptyList(), false, "c", people, false).isEmpty())
+        assertTrue(startingPlayers(emptyList(), false, "a", people, true).isEmpty())
+        assertTrue(startingPlayers(listOf("team"), true, null, people, false).isEmpty())
+    }
+
+    @Test fun primaryProfileIsExplicitAndMustStillExistInTheLocalRoster() {
+        val view = payload("players" to testProfiles("ana", "bo"))
+        assertNull(view.resolvePrimaryPlayer(null))
+        assertNull(view.resolvePrimaryPlayer(null, "ana", false))
+        assertEquals("ana", view.resolvePrimaryPlayer(null, "ana", true))
+        assertEquals("ana", view.resolvePrimaryPlayer("ana", "bo", false))
+        assertEquals("bo", view.resolvePrimaryPlayer("ana", "bo", true))
+        assertNull(view.resolvePrimaryPlayer("bo", "bo", false))
+        val restored = payload("players" to testProfiles("ana"), "stats" to testProfiles("bo"))
+        assertNull(restored.resolvePrimaryPlayer("bo"))
+        assertEquals("ana", restored.resolvePrimaryPlayer("ana"))
+    }
+
+    @Test fun theUnrankedOwnerIsSelectableWithoutChangingStandingsOrGameAndTeamFilters() {
+        val ranked = testProfiles("bo")
+        val view = payload(
+            "players" to testProfiles("ana", "bo"), "games" to listOf(payload("id" to "darts", "name" to "X01")),
+            "stats" to ranked, "byGame" to payload("darts" to payload("stats" to ranked))
+        )
+        val empty = statsData(view, false, "", "ana", "ana")
+        assertEquals("ana", empty.current?.id)
+        assertSame(empty.current, empty.unrankedPrimary)
+        assertEquals(ranked, empty.rows)
+        assertNull(statsData(view, false, "", "", "ana").current)
+        assertEquals("bo", statsData(view, false, "", "bo", "ana").current?.id)
+        assertNull(statsData(view, true, "", "ana", "ana").current)
+        assertNull(statsData(view, false, "darts", "ana", "ana").current)
+        assertNull(statsData(view, false, "", "bo", "bo").unrankedPrimary)
+        assertEquals("bo", statsData(view, false, "darts", "bo", "bo").current?.id)
+    }
+
+    @Test fun dartsReportsKeepTheSelectedPlayerFirstEvenWithoutRecordedThrows() {
+        val alice = payload("id" to "alice", "name" to "Alice")
+        val sam = payload("id" to "sam", "name" to "Sam")
+        for (reports in listOf(listOf(sam), listOf(sam, alice))) {
+            assertEquals(listOf("alice" to "Alice", "sam" to "Sam"), dartsReportChoices(reports, alice))
+            assertEquals(reports.map { it.id to it.name }, dartsReportChoices(reports, null))
+        }
+    }
+
     @Test fun standingsKeepValidSelectionsAndClearIncompatibleFiltersAfterARefresh() {
         val alice = payload("id" to "alice")
         val sam = payload("id" to "sam")
@@ -140,5 +209,38 @@ class LibraryTest {
         assertEquals(listOf(GameCount("darts", "X01", 2, 2)), alice.games)
         assertEquals(1, activityCounts(matches, true, "", "", zone, now).played)
         assertEquals(1, activityCounts(matches, false, "yams", "leo", zone, now).played)
+        fun progress(period: Int, focus: YearMonth? = null) =
+            activityCounts(matches, false, "", "leo", zone, now, period, focus)
+        val year = progress(12)
+        assertEquals(12, year.months.size)
+        assertEquals(2, year.played)
+        assertEquals(1, progress(3).played)
+        val month = progress(12, now.minusMonths(3))
+        assertEquals(year.months, month.months)
+        assertEquals(listOf(GameCount("yams", "Yams", 1, 0)), month.games)
+        assertTrue(progress(3, now.minusMonths(1)).games.isEmpty())
+        assertEquals(1, progress(3, now.minusMonths(3)).played)
+        assertEquals(1, activityCounts(matches, true, "", "blue", zone, now, 3, now).games.single().wins)
+    }
+
+    @Test fun gameDrilldownKeepsTheLocalMonthAcrossAMidnightClockChange() {
+        fun result(game: String, date: String, outcome: String = "wins") =
+            payload("gameId" to game, "gameName" to game, "date" to date,
+                "players" to listOf(payload("id" to "alice", "outcome" to outcome)))
+        val results = listOf(
+            result("darts", "2023-09-01T04:30:00.000Z"),
+            result("dice", "2023-10-01T04:15:00.000Z"),
+            result("darts", "2023-10-02T04:00:00.000Z", "losses"),
+            result("darts", "2023-11-01T03:30:00.000Z")
+        )
+        val zone = ZoneId.of("America/Asuncion")
+        val now = YearMonth.of(2023, 10)
+        val overview = activityCounts(results, false, "", "", zone, now, 3)
+        val drilldown = activityCounts(results, false, "darts", "alice", zone, now, 3, overview.months.keys.last())
+        assertEquals(listOf(0, 1, 2), overview.months.values.toList())
+        assertEquals(3, overview.played)
+        assertEquals(listOf(0, 1, 1), drilldown.months.values.toList())
+        assertEquals(1, drilldown.played)
+        assertEquals(0, drilldown.games.single().wins)
     }
 }

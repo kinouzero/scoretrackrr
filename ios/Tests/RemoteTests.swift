@@ -51,9 +51,10 @@ extension EngineTests {
             SpokenCommand.parse(String(repeating: "1", count: 520), match: initial, language: "en")
                 == nil,
             "Accepted oversized voice score")
+        let spoken = try scenario.send("remote", command.parameters)
+        try require(spoken.audienceSound == "single", "Voice scoring lost its audience effect")
         guard
-            let next = try scenario.send("remote", command.parameters).view?.match?.remoteMatch(
-                controls: true),
+            let next = spoken.view?.match?.remoteMatch(controls: true),
             let undo = SpokenCommand.parse("Undo last score", match: next, language: "en"),
             let skip = SpokenCommand.parse("Joueur suivant", match: next, language: "fr")
         else { throw Check("Missing actions after entering score") }

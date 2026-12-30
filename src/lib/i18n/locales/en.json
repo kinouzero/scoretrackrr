@@ -4021,6 +4021,282 @@
   "scoreSheet.beloteRoster": {
     "defaultMessage": "Select two teams of two players."
   },
+  "games.kinds.punto": {
+    "defaultMessage": "Cards"
+  },
+  "games.descriptions.punto": {
+    "defaultMessage": "Record the winner of each round."
+  },
+  "scoreSheet.punto.hint": {
+    "defaultMessage": "Choose the player who formed a line of five at two players or four at three or four players."
+  },
+  "scoreSheet.punto.scoring": {
+    "defaultMessage": "Each round won earns one point. Two rounds win the match."
+  },
+  "ruleGuide.sources.sheet-punto": {
+    "defaultMessage": "Gamewright"
+  },
+  "games.kinds.cabo": {
+    "defaultMessage": "Cards"
+  },
+  "games.descriptions.cabo": {
+    "defaultMessage": "Track calls, penalties and the one-time reset to 50."
+  },
+  "scoreSheet.cabo.hint": {
+    "defaultMessage": "Enter hand totals before penalties. If the deck ran out, leave the caller empty. Select a special hand only for exactly two 12s and two 13s."
+  },
+  "scoreSheet.cabo.scoring": {
+    "defaultMessage": "The caller scores zero if tied for lowest or better, otherwise their hand plus 10. A special hand scores zero and gives everyone else 50. Exactly 100 resets to 50 once per player. Above 100 the game ends. Break a tie with the lowest last hand score."
+  },
+  "ruleGuide.sources.sheet-cabo": {
+    "defaultMessage": "Bézier Games"
+  },
+  "games.kinds.trio": {
+    "defaultMessage": "Cards"
+  },
+  "games.descriptions.trio": {
+    "defaultMessage": "Count trios and the instant win with three sevens."
+  },
+  "scoreSheet.trio.hint": {
+    "defaultMessage": "In the standard individual game, select the player who just revealed a trio."
+  },
+  "scoreSheet.trio.scoring": {
+    "defaultMessage": "Three trios win. Revealing all three sevens wins immediately, even when behind."
+  },
+  "ruleGuide.sources.sheet-trio": {
+    "defaultMessage": "Cocktail Games"
+  },
+  "games.kinds.carcassonne": {
+    "defaultMessage": "Tiles"
+  },
+  "games.descriptions.carcassonne": {
+    "defaultMessage": "Add unfinished features and farmers to the score track."
+  },
+  "scoreSheet.carcassonne.hint": {
+    "defaultMessage": "Enter the track score with full laps. Count unfinished road tiles, city tiles plus shields, and monastery tiles including their neighbors."
+  },
+  "scoreSheet.carcassonne.scoring": {
+    "defaultMessage": "For fields, count completed cities touching each field you control. Each counts for three points. Include shared majorities."
+  },
+  "ruleGuide.sources.sheet-carcassonne": {
+    "defaultMessage": "Z-Man Games"
+  },
+  "games.kinds.ticket-to-ride": {
+    "defaultMessage": "Board"
+  },
+  "games.descriptions.ticket-to-ride": {
+    "defaultMessage": "Add tickets and the longest path to route points."
+  },
+  "scoreSheet.ticket-to-ride.hint": {
+    "defaultMessage": "On the USA map, enter route points, completed and failed ticket values, then the number of completed tickets. Mark everyone tied for longest path."
+  },
+  "scoreSheet.ticket-to-ride.scoring": {
+    "defaultMessage": "Subtract failed tickets. Longest path adds 10. Break ties by most completed tickets, then the longest path bonus."
+  },
+  "ruleGuide.sources.sheet-ticket-to-ride": {
+    "defaultMessage": "Days of Wonder"
+  },
+  "games.kinds.azul": {
+    "defaultMessage": "Tiles"
+  },
+  "games.descriptions.azul": {
+    "defaultMessage": "Count completed rows, columns and colors."
+  },
+  "scoreSheet.azul.hint": {
+    "defaultMessage": "Use the track after floor penalties and before bonuses. Enter the number of completed lines and colors."
+  },
+  "scoreSheet.azul.scoring": {
+    "defaultMessage": "Add 2 per row, 7 per column and 10 per complete color. More completed rows break a tie."
+  },
+  "ruleGuide.sources.sheet-azul": {
+    "defaultMessage": "Next Move Games"
+  },
+  "games.kinds.splendor": {
+    "defaultMessage": "Board"
+  },
+  "games.descriptions.splendor": {
+    "defaultMessage": "Count prestige and noble visits."
+  },
+  "scoreSheet.splendor.hint": {
+    "defaultMessage": "Finish the round when someone reaches 15 prestige. Enter card points, the number of nobles and the number of purchased cards."
+  },
+  "scoreSheet.splendor.scoring": {
+    "defaultMessage": "Add 3 prestige per noble. Fewer purchased cards break a tie."
+  },
+  "ruleGuide.sources.sheet-splendor": {
+    "defaultMessage": "Space Cowboys"
+  },
+  "games.kinds.poker": {
+    "defaultMessage": "Cards"
+  },
+  "games.descriptions.poker": {
+    "defaultMessage": "Balance buy-ins, rebuys and final chip stacks."
+  },
+  "scoreSheet.poker.hint": {
+    "defaultMessage": "Record each rebuy as it happens. To finish, enter all chip stacks. Their sum must equal all chips issued."
+  },
+  "scoreSheet.poker.scoring": {
+    "defaultMessage": "Buy-ins and rebuys are deducted. Cash-out adds the chips returned, leaving each player’s net result. Use whole chips and no fees."
+  },
+  "ruleGuide.sources.sheet-poker": {
+    "defaultMessage": "Bicycle"
+  },
+  "games.kinds.american-pool": {
+    "defaultMessage": "Billiards"
+  },
+  "games.descriptions.american-pool": {
+    "defaultMessage": "Track racks of American eight-ball."
+  },
+  "scoreSheet.american-pool.hint": {
+    "defaultMessage": "Choose the winner of each rack. Mark the final rack before saving."
+  },
+  "scoreSheet.american-pool.scoring": {
+    "defaultMessage": "After clearing their group, a player wins by legally pocketing the 8 in the called pocket. A loss of rack awards the opponent a point."
+  },
+  "ruleGuide.sources.sheet-american-pool": {
+    "defaultMessage": "WPA"
+  },
+  "games.kinds.english-pool": {
+    "defaultMessage": "Billiards"
+  },
+  "games.descriptions.english-pool": {
+    "defaultMessage": "Count frames of reds and yellows."
+  },
+  "scoreSheet.english-pool.hint": {
+    "defaultMessage": "Choose the winner of each frame. Mark the last one before saving."
+  },
+  "scoreSheet.english-pool.scoring": {
+    "defaultMessage": "After clearing the reds or yellows, legally pot the black to win the frame. Count one point for each frame won."
+  },
+  "ruleGuide.sources.sheet-english-pool": {
+    "defaultMessage": "WEPF"
+  },
+  "games.kinds.snooker": {
+    "defaultMessage": "Billiards"
+  },
+  "games.descriptions.snooker": {
+    "defaultMessage": "Track frame scores and concessions."
+  },
+  "scoreSheet.snooker.hint": {
+    "defaultMessage": "Enter both frame scores, including foul points. For a concession, choose the player who conceded."
+  },
+  "scoreSheet.snooker.scoring": {
+    "defaultMessage": "The higher score wins one frame unless that player conceded. Resolve a tie on the black before saving. Mark the final frame to finish."
+  },
+  "ruleGuide.sources.sheet-snooker": {
+    "defaultMessage": "WPBSA"
+  },
+  "scoreSheet.track": {
+    "defaultMessage": "Score track"
+  },
+  "scoreSheet.roads": {
+    "defaultMessage": "Unfinished roads"
+  },
+  "scoreSheet.cities": {
+    "defaultMessage": "City tiles and shields"
+  },
+  "scoreSheet.monasteries": {
+    "defaultMessage": "Monasteries and neighbors"
+  },
+  "scoreSheet.farms": {
+    "defaultMessage": "Completed cities by fields"
+  },
+  "scoreSheet.rows": {
+    "defaultMessage": "Complete rows"
+  },
+  "scoreSheet.columns": {
+    "defaultMessage": "Complete columns"
+  },
+  "scoreSheet.colors": {
+    "defaultMessage": "Complete colors"
+  },
+  "scoreSheet.routes": {
+    "defaultMessage": "Route points"
+  },
+  "scoreSheet.ticketsWon": {
+    "defaultMessage": "Completed ticket points"
+  },
+  "scoreSheet.ticketsLost": {
+    "defaultMessage": "Failed ticket points"
+  },
+  "scoreSheet.completed": {
+    "defaultMessage": "Completed ticket count"
+  },
+  "scoreSheet.pathFlag": {
+    "defaultMessage": "Longest path (0 or 1)"
+  },
+  "scoreSheet.netChips": {
+    "defaultMessage": "Net chips"
+  },
+  "scoreSheet.trio.goal": {
+    "defaultMessage": "Collect three trios or the trio of sevens."
+  },
+  "scoreSheet.longest": {
+    "defaultMessage": "Longest path"
+  },
+  "scoreSheet.prestige": {
+    "defaultMessage": "Card prestige"
+  },
+  "scoreSheet.nobles": {
+    "defaultMessage": "Nobles"
+  },
+  "scoreSheet.developments": {
+    "defaultMessage": "Cards purchased"
+  },
+  "scoreSheet.resetUsed": {
+    "defaultMessage": "Reset to 50 used"
+  },
+  "scoreSheet.caller": {
+    "defaultMessage": "Called CABO"
+  },
+  "scoreSheet.special": {
+    "defaultMessage": "Special hand"
+  },
+  "scoreSheet.tableChips": {
+    "defaultMessage": "Issued chips · {total}"
+  },
+  "scoreSheet.buyInHint": {
+    "defaultMessage": "Enter each player’s starting stack in chips."
+  },
+  "scoreSheet.buyIn": {
+    "defaultMessage": "Record buy-ins"
+  },
+  "scoreSheet.rebuy": {
+    "defaultMessage": "Add rebuy"
+  },
+  "scoreSheet.buyer": {
+    "defaultMessage": "Player buying chips"
+  },
+  "scoreSheet.chips": {
+    "defaultMessage": "Chips added"
+  },
+  "scoreSheet.cashOut": {
+    "defaultMessage": "Cash out and finish"
+  },
+  "scoreSheet.conceded": {
+    "defaultMessage": "Conceded the frame"
+  },
+  "scoreSheet.saveFrame": {
+    "defaultMessage": "Save frame"
+  },
+  "scoreSheet.trioWinner": {
+    "defaultMessage": "Trio found by"
+  },
+  "scoreSheet.seven": {
+    "defaultMessage": "Three sevens"
+  },
+  "scoreSheet.frameHistory": {
+    "defaultMessage": "Frame {round} · {scores} · {winner} wins"
+  },
+  "scoreSheet.buyIns": {
+    "defaultMessage": "Buy-ins"
+  },
+  "scoreSheet.rebuys": {
+    "defaultMessage": "Rebuys"
+  },
+  "scoreSheet.cashOuts": {
+    "defaultMessage": "Chips returned"
+  },
   "games.kinds.skyjo": {
     "defaultMessage": "Cards"
   },
@@ -4228,6 +4504,9 @@
   "native.rematchRosterChanged": {
     "defaultMessage": "The lineup has changed. Start a new match to choose players or teams."
   },
+  "native.mergeConflict": {
+    "defaultMessage": "These players share a match or event, or the duplicate is still playing. Check their matches and game tables."
+  },
   "native.bracketConflict": {
     "defaultMessage": "This would change the lineup of a round already started. Check the tournament bracket."
   },
@@ -4236,6 +4515,9 @@
   },
   "native.eventRoster": {
     "defaultMessage": "This change would prevent a match from starting. Check the lineup or finish the competition first."
+  },
+  "native.lastChampionshipResult": {
+    "defaultMessage": "This is the only result of a finished championship. Delete the championship before deleting this match."
   },
   "native.lastNightResult": {
     "defaultMessage": "This is the only result of a finished game night. Delete the game night before deleting the match."

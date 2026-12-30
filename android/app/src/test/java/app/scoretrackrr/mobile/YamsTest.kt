@@ -22,6 +22,17 @@ class YamsTest {
         }
     }
 
+    @Test fun scannedDiceDoNotChooseTheFirstOpenRow() {
+        val faces = List(5) { 6 }
+        val scan = requireNotNull(scannedRoll(faces, 5, emptyMap())).toMutableMap()
+        assertNull(category.chosenYamsCell(scan))
+        scan.chooseYamsCategory(category, "1")
+        assertEquals("Twos", category.chosenYamsCell(scan)?.name)
+        val again = requireNotNull(scannedRoll(faces, 5, scan))
+        assertEquals("Twos", category.chosenYamsCell(again)?.name)
+        assertNull(category.chosenYamsCell(scan + ("category" to "already-filled")))
+    }
+
     @Test fun sixButtonsRequireAnExplicitScoreAndRejectImpossibleValuesBeforePreview() {
         assertEquals("Twos", scores().label)
         assertTrue(scores().buttons)

@@ -1,13 +1,17 @@
 package app.scoretrackrr.mobile
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
@@ -17,6 +21,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 private val white = Color.White
@@ -42,7 +47,6 @@ internal fun DartKeypad(fields: List<JSONObject>, values: MutableMap<String, Str
     val selected = values[sector.id]
     val largeText = LocalDensity.current.fontScale > 1.3f
     val columns = when {
-        wideScreen() && !largeText -> 10
         screenWidth() < 360.dp && largeText -> 4
         else -> 5
     }
@@ -50,10 +54,13 @@ internal fun DartKeypad(fields: List<JSONObject>, values: MutableMap<String, Str
         MatchChoice(choice.name, selected == choice.id, filled = true) { values.chooseSector(choice.id) }
     }
     FieldLabel(sector.label)
-    MatchGrid(numbers, columns, cell = key)
-    MatchGrid(special, 2, cell = key)
+    val left = LocalLeftHanded.current
+    MatchGrid(if (left) numbers.chunked(columns).flatMap { it.reversed() } else numbers, columns, cell = key)
+    MatchGrid(if (left) special.reversed() else special, 2, cell = key)
     FieldLabel(multiplier.label)
-    MatchGrid(multiplier.list("choices"), if (largeText && !wideScreen()) 1 else 3) { choice ->
+    val across = if (largeText && !wideScreen()) 1 else 3
+    val choices = multiplier.list("choices")
+    MatchGrid(if (left && across > 1) choices.reversed() else choices, across) { choice ->
         MatchChoice(choice.name, multiplier.value(values) == choice.id,
             enabled = choice.id.toInt() <= maxMultiplier(selected), filled = true) {
             values[multiplier.id] = choice.id
@@ -89,44 +96,73 @@ internal fun dartsTurn(match: JSONObject, players: List<JSONObject>, connected: 
 }
 
 @Composable
-internal fun DartBoard(match: JSONObject, players: List<JSONObject>, turn: DartsTurn, theme: String) {
-    val backdrop = remember(theme) {
-        Brush.linearGradient(when (theme) {
-            "felt" -> listOf(Color(0xFF0F4336), Color(0xFF135842), Color(0xFF092C25))
-            "night" -> listOf(Color(0xFF23234D), Color(0xFF2B2253), Color(0xFF10102A))
-            else -> listOf(Color(0xFF172956), Color(0xFF213E83), Color(0xFF101D3C))
-        })
-    }
-    val wide = wideScreen()
+internal fun DartBoard(match: JSONObject, players: List<JSONObject>, turn: DartsTurn, theme: String,
+                       manual: Boolean, connected: Boolean) {
+    val backdrop = GameTheme.from(theme).gradient
+    val wide = wideScreen() && !manual
     val cricket = match.optString("gameId") == "cricket"
     val live = match.optString("status") == "in_progress"
     val focus = turn.focus
-    val routes = match.routes()
-    CompositionLocalProvider(LocalContentColor provides white) {
-        Column(Modifier.fillMaxWidth().clip(cardShape).background(backdrop).padding(if (wide) 18.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                if (match.has("visit")) Text(tr(R.string.match_visits, match.getInt("visit")),
-                    fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
-                if (match.optString("round").isNotBlank()) BoardChip(match.getString("round"))
-                match.strings("tags").forEach { BoardChip(it) }
-            }
-            if (live && match.optString("hint").isNotBlank()) {
-                Text(match.getString("hint"), color = mint, fontWeight = FontWeight.Bold)
-            }
-            if (wide && players.size == 2 && focus != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
-                    Box(Modifier.weight(1f)) { DartSide(players.first(), turn, live) }
-                    Box(Modifier.weight(1.3f)) { DartFocus(match, turn, routes.firstOrNull()) }
-                    Box(Modifier.weight(1f)) { DartSide(players.last(), turn, live) }
+    val compact = live && players.size >= 3
+    Box(contentAlignment = Alignment.Center) {
+        CompositionLocalProvider(LocalContentColor provides white) {
+            Column(Modifier.fillMaxWidth().clip(cardShape).background(backdrop).padding(if (wide) 18.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (match.has("visit")) Text(tr(R.string.match_visits, match.getInt("visit")),
+                        fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                    if (match.optString("round").isNotBlank()) BoardChip(match.getString("round"))
+                    match.strings("tags").forEach { BoardChip(it) }
                 }
-            } else {
-                DartFocus(match, turn, routes.firstOrNull())
-                MatchGrid(players, if (wide) 4 else 2, sameHeight = true) { p -> DartSide(p, turn, live) }
+                if (live && match.optString("hint").isNotBlank()) {
+                    Text(match.getString("hint"), color = mint, fontWeight = FontWeight.Bold)
+                }
+                if (wide && players.size == 2 && focus != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
+                        Box(Modifier.weight(1f)) { DartSide(players.first(), turn, live) }
+                        Box(Modifier.weight(1.3f)) { DartFocus(match, turn, connected) }
+                        Box(Modifier.weight(1f)) { DartSide(players.last(), turn, live) }
+                    }
+                } else {
+                    if (!manual) DartFocus(match, turn, connected)
+                    MatchGrid(players, if (wide) 4 else 2, sameHeight = !compact) { p ->
+                        DartSide(p, turn, live, compact && p.id != focus?.id)
+                    }
+                }
+                if (cricket) CricketTable(players, focus)
             }
-            if (cricket) CricketTable(players, focus)
         }
+        Celebration(match)
+    }
+}
+
+@Composable
+private fun Celebration(match: JSONObject) {
+    val revision = match.optString("draftRevision")
+    var last by remember(match.id) { mutableStateOf(revision) }
+    var award by remember(match.id) { mutableStateOf("") }
+    var show by remember(match.id) { mutableStateOf(false) }
+    LaunchedEffect(revision) {
+        if (revision == last) return@LaunchedEffect
+        last = revision
+        val feat = match.optString("celebration")
+        show = feat.isNotEmpty()
+        if (show) {
+            award = feat
+            delay(1850)
+            show = false
+        }
+    }
+    AnimatedVisibility(show, enter = fadeIn() + scaleIn(initialScale = .6f), exit = fadeOut()) {
+        val label = when (award) {
+            "ton80" -> "180 !"
+            "hatTrick" -> tr(R.string.lab_hat_trick)
+            "whiteHorse" -> tr(R.string.lab_white_horse)
+            else -> tr(R.string.lab_big_checkout) + " · " + award
+        }
+        Text("✦  $label  ✦", Modifier.padding(8.dp).background(mint, cardShape).padding(18.dp),
+            color = Color(0xFF10203B), fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
     }
 }
 
@@ -137,7 +173,7 @@ private fun BoardChip(text: String) {
 }
 
 @Composable
-private fun DartFocus(match: JSONObject, turn: DartsTurn, suggested: List<String>?) {
+private fun DartFocus(match: JSONObject, turn: DartsTurn, connected: Boolean) {
     val focus = turn.focus ?: return
     val thrown = match.strings("dartsThrown")
     val live = match.optString("status") == "in_progress"
@@ -149,38 +185,82 @@ private fun DartFocus(match: JSONObject, turn: DartsTurn, suggested: List<String
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(focus.getString("score"), fontSize = 54.sp, lineHeight = 56.sp,
-                fontWeight = FontWeight.Black, letterSpacing = (-2).sp)
-            Column {
-                Text(activeLabel, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold)
-                if (focus.optString("member").isNotBlank()) Text(focus.getString("member"), color = mint,
-                    fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            }
-        }
-        if (live || thrown.isNotEmpty()) {
-            val showSuggestion = !turn.completed && !suggested.isNullOrEmpty()
-            Text(tr(if (showSuggestion) R.string.match_suggest else R.string.match_darts),
-                color = muted, fontSize = 12.sp, lineHeight = 15.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(3) { i ->
-                    val hit = thrown.getOrNull(i)
-                    val target = if (showSuggestion) suggested.getOrNull(i - thrown.size) else null
-                    Text(hit ?: target ?: tr(R.string.match_empty), Modifier.weight(1f)
-                        .clip(controlShape).background(if (target != null) Color(0xFF3B5EAF) else Color(0xFF132345))
-                        .border(1.dp, if (!turn.completed && i == thrown.size) mint else white.copy(alpha = .22f), controlShape)
-                        .padding(vertical = 7.dp), textAlign = TextAlign.Center,
-                        fontWeight = FontWeight.Bold, color = if (hit != null) mint else white,
-                        fontSize = 14.sp, lineHeight = 17.sp)
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val scale = LocalDensity.current.fontScale
+            val stack = maxWidth < 300.dp * scale || (wideScreen() && maxWidth < 440.dp)
+            val label = focus.getString("score")
+            val available = maxWidth.value * if (stack) 1f else .52f
+            val size = minOf(if (connected) 108f else 54f, available / (scale * .68f * label.length.coerceAtLeast(1)))
+            val headline: @Composable () -> Unit = {
+                Text(label, fontSize = size.sp, lineHeight = (size + 2).sp,
+                    maxLines = 1, fontWeight = FontWeight.Black, letterSpacing = (-2).sp)
+                Column(horizontalAlignment = if (stack) Alignment.CenterHorizontally else Alignment.Start) {
+                    Text(activeLabel, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold)
+                    if (focus.optString("member").isNotBlank()) Text(focus.getString("member"), color = mint,
+                        fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
+            if (stack) Column(horizontalAlignment = Alignment.CenterHorizontally) { headline() }
+            else Row(horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) { headline() }
+        }
+        if (live || thrown.isNotEmpty()) {
+            DartSlots(match, turn)
         }
     }
 }
 
 @Composable
-private fun DartSide(p: JSONObject, turn: DartsTurn, live: Boolean) {
+internal fun DartEntryHeader(match: JSONObject, turn: DartsTurn, theme: String) {
+    val player = turn.focus ?: return
+    val largeText = LocalDensity.current.fontScale > 1.3f
+    CompositionLocalProvider(LocalContentColor provides white) {
+        val content: @Composable (Modifier) -> Unit = { modifier ->
+            Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(player.getString("score"), fontSize = 36.sp, lineHeight = 40.sp,
+                    fontWeight = FontWeight.Black, maxLines = 1)
+                Column {
+                    Text(player.name, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (player.has("member")) Text(player.getString("member"), color = mint, fontSize = 12.sp)
+                }
+            }
+            Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+                DartSlots(match, turn)
+            }
+        }
+        val backdrop = Modifier.fillMaxWidth().clip(cardShape)
+            .background(GameTheme.from(theme).gradient).padding(horizontal = 10.dp, vertical = 7.dp)
+        if (largeText) Column(backdrop) { content(Modifier.fillMaxWidth()) }
+        else Row(backdrop, verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) { content(Modifier.weight(1f)) }
+    }
+}
+
+@Composable
+private fun DartSlots(match: JSONObject, turn: DartsTurn) {
+    val suggested = match.strings("bestCheckout")
+    val thrown = match.strings("dartsThrown")
+    val showSuggestion = !turn.completed && suggested.isNotEmpty()
+    Text(tr(if (showSuggestion) R.string.match_suggest else R.string.match_darts),
+        color = muted, fontSize = 12.sp, lineHeight = 15.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repeat(3) { i ->
+            val hit = thrown.getOrNull(i)
+            val target = if (showSuggestion) suggested.getOrNull(i - thrown.size) else null
+            Text(hit ?: target ?: tr(R.string.match_empty), Modifier.weight(1f)
+                .clip(controlShape).background(if (target != null) Color(0xFF3B5EAF) else Color(0xFF132345))
+                .border(1.dp, if (!turn.completed && i == thrown.size) mint else white.copy(alpha = .22f), controlShape)
+                .padding(vertical = 7.dp), textAlign = TextAlign.Center,
+                fontWeight = FontWeight.Bold, color = if (hit != null) mint else white,
+                fontSize = 14.sp, lineHeight = 17.sp)
+        }
+    }
+}
+
+@Composable
+private fun DartSide(p: JSONObject, turn: DartsTurn, live: Boolean, compact: Boolean = false) {
     val selected = p.id == turn.focus?.id
     val highlighted = selected || p.optBoolean("winner")
     val visits = p.strings("visits")
@@ -189,8 +269,8 @@ private fun DartSide(p: JSONObject, turn: DartsTurn, live: Boolean) {
         .border(1.dp, if (highlighted) mint.copy(alpha = .66f) else white.copy(alpha = .20f), cardShape)
         .padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MatchAvatar(p, 26)
-            Text(p.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 16.sp, maxLines = 2,
+            if (!compact) MatchAvatar(p, 26)
+            Text(p.rankedName, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 16.sp, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -210,6 +290,7 @@ private fun DartSide(p: JSONObject, turn: DartsTurn, live: Boolean) {
             if (p.has("legs")) BoardChip(tr(R.string.match_legs, p.getInt("legs")))
         }
         VisitLine(tr(R.string.match_avg), p.optString("average").ifBlank { tr(R.string.match_empty) })
+        if (compact) return@Column
         if (visits.isNotEmpty()) HorizontalDivider(color = white.copy(alpha = .18f))
         val firstVisit = (p.optInt("visitCount", visits.size) - visits.size + 1).coerceAtLeast(1)
         visits.forEachIndexed { index, score -> VisitLine(tr(R.string.match_recent, firstVisit + index), score) }
@@ -256,15 +337,21 @@ private fun CricketTable(players: List<JSONObject>, active: JSONObject?) {
 internal fun CheckoutRoutes(match: JSONObject, enabled: Boolean, change: (Int) -> Unit) {
     val page = match.optInt("checkoutPage")
     val count = match.optInt("checkoutTotal")
+    if (count < 2) return
+    var expanded by rememberSaveable(match.id, match.getString("entryRevision")) { mutableStateOf(false) }
     val pages = (count + 5) / 6
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().clip(cardShape).background(colors.surfaceContainer).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Icon(LineIcons.Darts, null, Modifier.size(19.dp))
-            Title(tr(R.string.match_routes))
+        TextButton({ expanded = !expanded }, Modifier.fillMaxWidth(), enabled = enabled) {
+            Icon(LineIcons.Darts, null)
+            Spacer(Modifier.width(8.dp))
+            Text(tr(R.string.match_other_routes) + " · " + (count - 1), Modifier.weight(1f),
+                fontWeight = FontWeight.SemiBold)
+            Icon(if (expanded) LineIcons.ChevronUp else LineIcons.ChevronDown, null)
         }
-        MatchGrid(match.routes(), if (wideScreen()) 3 else 2) { route ->
+        if (!expanded) return@Column
+        MatchGrid(match.routes().drop(if (page == 0) 1 else 0), if (wideScreen()) 3 else 2) { route ->
             Row(Modifier.fillMaxWidth().clip(controlShape).background(colors.surface).padding(vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {

@@ -45,8 +45,7 @@ export type Library = {
   preferences: Record<string, unknown>;
   language?: string;
   migration?: Migration;
-  pendingChange?: { id: string; owner: string };
-  tableChanges?: { id: string; owner: string }[];
+  handoffs: Map<string, { id: string; owner: string }>;
 };
 export const tables = (library: Library) => library.data.tables as unknown as Tables;
 
@@ -93,6 +92,7 @@ function loadLibrary({ data, envelope, projections }: ReturnType<typeof unpack>)
   const library: Library = {
     data,
     replay: new JournalReplay(),
+    handoffs: new Map(),
     restored: new WeakMap(),
     deviceId:
       typeof envelope?.deviceId === 'string' && /^[a-zA-Z0-9._:-]{1,128}$/.test(envelope.deviceId)
@@ -131,22 +131,12 @@ function loadLibrary({ data, envelope, projections }: ReturnType<typeof unpack>)
   function marker(item: unknown) {
     if (!item || typeof item !== 'object' || !('id' in item) || !('owner' in item)) return;
     const { id, owner } = item;
-    if (typeof id !== 'string' || typeof owner !== 'string') return;
-    const match = records.matches.find((m) => m.id === id);
-    if (
-      match?.rulesSnapshot.gameId === 'darts' &&
-      ['in_progress', 'paused'].includes(match.status) &&
-      [...match.playersSnapshot, ...match.teamsSnapshot].some((p) => p.id === owner)
-    )
-      return { id, owner };
+    if (typeof id === 'string' && typeof owner === 'string')
+      library.handoffs.set(id, { id, owner });
   }
   const markers: unknown = envelope?.tableChanges;
-  if (data.playTables && Array.isArray(markers) && markers.length <= data.playTables.length) {
-    library.tableChanges = data.playTables.flatMap(
-      ({ matchId }) => marker(markers.find((item) => item?.id === matchId)) ?? [],
-    );
-  }
-  library.pendingChange = marker(envelope?.pendingChange);
+  if (Array.isArray(markers) && markers.length <= records.matches.length) markers.forEach(marker);
+  marker(envelope?.pendingChange);
   for (const game of gameCatalog) {
     if (!records.games.some((item) => item.id === game.id))
       records.games.push({
@@ -164,7 +154,11 @@ export function fork(library: Library): Library {
   const data = library.data;
   const copy = { ...data.tables };
   for (const name of backupTables) copy[name] = data.tables[name].slice();
-  return { ...library, data: { ...data, tables: copy, exportedAt: new Date().toISOString() } };
+  return {
+    ...library,
+    handoffs: new Map(library.handoffs),
+    data: { ...data, tables: copy, exportedAt: new Date().toISOString() },
+  };
 }
 
 export function portable(library: Library, includeSettings = false) {
@@ -187,19 +181,23 @@ export function portable(library: Library, includeSettings = false) {
   );
 }
 export function pendingFor(lib: Library, id: string) {
-  return lib.pendingChange?.id === id
-    ? lib.pendingChange
-    : lib.tableChanges?.find((change) => change.id === id);
+  return lib.handoffs.get(id);
 }
 
 export function localFile(library: Library) {
+  // Keep the v3 envelope. Extra paused matches share the list originally used for tables.
+  const markers = [...library.handoffs.values()];
+  const pendingChange = markers.find(
+    ({ id }) => !library.data.playTables?.some((t) => t.matchId === id),
+  );
+  const tableChanges = markers.filter((marker) => marker !== pendingChange);
   const state = JSON.stringify({
     version: 3,
     deviceId: library.deviceId,
     language: library.language,
     preferences: library.preferences,
-    pendingChange: library.pendingChange,
-    tableChanges: library.tableChanges?.length ? library.tableChanges : undefined,
+    pendingChange,
+    tableChanges: tableChanges.length ? tableChanges : undefined,
     backup: portable(library, true),
   });
   if (!withinUtf8Limit(state, MAX_LOCAL_SIZE)) throw new BackupLimitError();
@@ -244,8 +242,6 @@ export function replaceFromCloud(lib: Library, text: string): Library {
     data: other.data,
     restored: other.restored,
     replay: other.replay,
-    pendingChange: undefined,
-    tableChanges: undefined,
   };
 }
 

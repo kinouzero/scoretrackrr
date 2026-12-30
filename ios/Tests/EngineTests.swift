@@ -22,12 +22,17 @@ struct EngineTests {
         try verifyRemoteCommands(script: script)
         try verifyCamera(script: script)
         try verifyNotifications()
+        try verifyAudio()
+        try verifyReactions(script: script)
         try verifyBoardHandoff(script: script)
+        try await verifyBoardRematch(script: script, root: root)
         try verifyYams(script: script)
         try verifyGameCatalog(script: script)
         try verifyCompetition(script: script)
+        try verifyFinalStandings(script: script)
         try verifyClub(script: script)
         try await verifyProfile(root: root)
+        try await verifyPrimaryProfile(root: root, script: script)
         try await verifyHistory(root: root, script: script)
         try await verifyMatchTools(root: root, script: script)
         try await verifyLibraryRoundTrip(script: script, root: root)
@@ -36,7 +41,7 @@ struct EngineTests {
     @MainActor static func verifyLibraryRoundTrip(script: URL, root: URL) async throws {
         let scenario = try Scenario(script: script)
         let first = scenario.initial
-        try require(first.games.count == 21, "Unexpected game catalog")
+        try require(first.games.count == 32, "Unexpected game catalog")
         try verifySetup(first.games)
         try require(!first.maySendToCloud(linked: false), "Empty first upload")
         try require(first.maySendToCloud(linked: true), "Explicit deletions must sync")
@@ -98,7 +103,12 @@ struct EngineTests {
         }
 
         try require(try hit("READY").boardWrites?.first?.count == 20, "Missing initial LED frame")
-        try require(try hit("10.0@").sound == "triple", "T17 was not recorded")
+        let triple = try hit("10.0@")
+        try require(triple.sound == "triple", "T17 was not recorded")
+        try require(
+            triple.view?.matches.first?.id == match.id
+                && triple.view?.matches.first?.summary != game.matches.first?.summary,
+            "A throw must update the match list without changing the prior snapshot")
         do {
             try scenario.send("undo", ["id": match.id, "revision": match.revision])
             throw Check("A confirmation from before the hit removed the new dart")
@@ -206,6 +216,24 @@ struct EngineTests {
         let league = try duel(teams.map(\.id), teams: true)
         try require(league.teamStats.first?.opponents?.first?.wins == 1, "Missing team duel")
         try require(league.stats.first?.opponents?.first?.played == 1, "A teammate was counted as an opponent")
+    }
+
+    static func verifyFinalStandings(script: URL) throws {
+        let scenario = try Scenario(script: script)
+        let members = try scenario.addPlayers(["Ana", "Ben", "Cat", "Dan"])
+        let game = try scenario.start("azul", members: members)
+        try require(game.scoreRows.map(\.id) == members && game.players.allSatisfy { $0.rank == nil },
+            "A live scorecard must keep its seats without previewing a final rank")
+        guard let final = try scenario.view("score", [
+            "id": game.id, "action": "score",
+            "values": [
+                "p0_track": "48", "p0_rows": "1", "p1_track": "46", "p1_rows": "2",
+                "p2_track": "60", "p2_rows": "1", "p3_track": "60", "p3_rows": "1",
+            ],
+        ]).match else { throw Check("Missing final Azul scorecard") }
+        try require(final.scoreRows.map(\.rankedName) == ["#1 Cat", "#1 Dan", "#3 Ben", "#4 Ana"]
+            && final.players.map(\.id) == members,
+            "The scorecard and share card must respect ties and tiebreakers without changing seats")
     }
 
     static func verifyGameCatalog(script: URL) throws {

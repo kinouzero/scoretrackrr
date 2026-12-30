@@ -181,18 +181,26 @@ internal fun PartyTurn(store: Engine, match: JSONObject, party: JSONObject, scor
     if (tilt && running && LocalWindowInfo.current.isWindowFocused) ListenForTilt(store, revision, ::act)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
-            Title(party.name, Modifier.weight(1f))
+            if (!running) Title(party.name, Modifier.weight(1f))
             Text(tr(R.string.party_pending, points), fontWeight = FontWeight.SemiBold)
         }
         if (running) {
             Surface(Modifier.fillMaxWidth(), shape = cardShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                Text(party.getString("card"), Modifier.padding(16.dp), fontSize = 26.sp,
-                    lineHeight = 32.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text(party.getString("card"), Modifier.padding(22.dp), fontSize = 34.sp,
+                    lineHeight = 40.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             }
+            val left = LocalLeftHanded.current
             Row(horizontalArrangement = spacing) {
-                OutlineButton(tr(R.string.party_pass), LineIcons.ArrowRight, Modifier.weight(1f),
+                val zone = Modifier.weight(1f).heightIn(min = 76.dp)
+                val accept: @Composable () -> Unit = {
+                    Button({ act("guess") }, zone, enabled = !store.busy, shape = controlShape) {
+                        ButtonLabel(tr(R.string.party_accept), LineIcons.Check)
+                    }
+                }
+                if (left) accept()
+                OutlineButton(tr(R.string.party_pass), LineIcons.ArrowRight, zone,
                     !store.busy && remaining > 1) { act("skip") }
-                SoftButton(tr(R.string.party_accept), LineIcons.Check, Modifier.weight(1f), !store.busy) { act("guess") }
+                if (!left) accept()
             }
         } else if (remaining == 0) Title(tr(R.string.party_empty))
         else Muted(tr(R.string.party_hide))
@@ -205,10 +213,10 @@ internal fun PartyTurn(store: Engine, match: JSONObject, party: JSONObject, scor
                     "action" to "score", "values" to mapOf("points" to points.toString()))
             }
         }
-        Toggle(tr(R.string.party_tilt), tilt) {
+        if (!running || tilt) Toggle(tr(R.string.party_tilt), tilt) {
             tilt = it
             prefs.edit { putBoolean("partyTilt", it) }
         }
-        if (tilt) Muted(tr(R.string.party_how))
+        if (!running && tilt) Muted(tr(R.string.party_how))
     }
 }

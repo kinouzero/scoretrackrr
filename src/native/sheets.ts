@@ -1,3 +1,5 @@
+import { isTableSheet } from '#lib/domain/games/table-sheets';
+import { tableSheetPanel } from './table-sheets';
 import { EngineError } from '#lib/domain/engine/types';
 import {
   type ScoreSheetId,
@@ -55,6 +57,7 @@ export function sheetPanel(ctx: Context, game: ScoreSheetId): Panel {
     round: spec.final ? t('scoreSheet.final') : roundLabel(lang, view.state.eventCount + 1),
     hint: t(`scoreSheet.${game}.hint`),
   };
+  if (isTableSheet(game)) return tableSheetPanel(ctx, game, panel);
   const participants = ids.map((id, i) => [i, name(id)] as const);
   const rows = (min = 0, max = 9999) => ids.map((id, i) => numeric('p' + i, name(id), min, max, 0));
   const points = (v: Values) => ids.map((_, i) => Number(v['p' + i]));

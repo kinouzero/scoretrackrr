@@ -7,6 +7,6 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/scoretrackrr-tests.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 # Parse the test target once while retaining debug assertions and unoptimized code.
 xcrun --sdk macosx swiftc -whole-module-optimization -Onone \
-  ios/App/App/{Engine,CameraMath,RemoteActions,LiveScoreState,ScoreDraft,CloudDrive,StatsData,Store,Board,ProfilePhoto}.swift \
+  ios/App/App/{Engine,CameraMath,RemoteActions,LiveScoreState,ScoreDraft,CloudDrive,StatsData,Store,Board,Audio,ProfilePhoto}.swift \
   ios/Tests/*.swift -o "$scratch/EngineTests"
 "$scratch/EngineTests" "$scratch"

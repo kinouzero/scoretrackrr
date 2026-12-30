@@ -1,6 +1,7 @@
 import { decodeHit, type BoardHit } from '#lib/application/granboard/protocol';
 import { feedbackKey, restoreFeedback } from '#lib/application/darts-preferences';
 import {
+  audienceCue,
   challengeLight,
   checkoutLight,
   cricketLight,
@@ -25,9 +26,14 @@ import { tables, type Library } from './library';
 import type { Values } from './types';
 import { countHit, emptyBoard, trainingProfiles, type GhostLeg } from './dart-reports';
 
+import { games, gameRoster, practiceGame } from './darts-games';
+import { chart, historyRows, nextLevel } from './darts-history';
+
 const modes = [
+  ...games,
   'clock',
   'doubles',
+  'bobs27',
   'triples',
   'checkout',
   'sprint',
@@ -45,6 +51,9 @@ type Memory = {
   doubleOut: boolean;
   level: number;
   seed: number;
+  players?: string[];
+  progressive?: boolean;
+  started?: number;
   deadline?: number;
   waiting: boolean;
   lastButton?: number;
@@ -66,11 +75,16 @@ function begin(lib: Library, values: Values, now: number): Memory {
   const timed = mode === 'sprint' || mode === 'lights';
   const seconds = Number(values.seconds ?? (timed ? '60' : '0'));
   validateRecord([0, 30, 60, 120, 180].includes(seconds) && (!timed || seconds > 0));
+  const players = gameRoster(lib, mode, values.players);
+  const progressive = (mode === 'x01' || mode === 'cricket') && values.level === 'progressive';
   const memory: Memory = {
+    started: now,
+    players,
+    progressive,
     mode,
-    start: Number(values.start ?? (mode === 'checkout' ? '40' : '301')),
+    start: mode === 'bobs27' ? 27 : Number(values.start ?? (mode === 'checkout' ? '40' : '301')),
     doubleOut: mode === 'checkout' || values.doubleOut === 'true',
-    level: Number(values.level ?? '2'),
+    level: progressive ? nextLevel(historyRows(values.history)) : Number(values.level ?? '2'),
     seed: Math.floor(Math.random() * 1_000_000),
     deadline: seconds ? now + seconds * 1000 : undefined,
     waiting: false,
@@ -129,6 +143,13 @@ function validGhost(ghost: Memory['ghost'], start: number) {
   return ghost.cricket || total === start;
 }
 
+function validStart({ mode, start, doubleOut, ghost }: Memory) {
+  if (mode === 'bobs27') return start === 27;
+  if (mode === 'checkout')
+    return start >= 2 && start <= 170 && doubleOut && finish(start, 0, true).length > 0;
+  return ghost ? start >= 101 && start <= 701 : [101, 201, 301, 401, 501, 601, 701].includes(start);
+}
+
 function validate(saved: Memory) {
   validateRecord(
     !!saved &&
@@ -136,6 +157,12 @@ function validate(saved: Memory) {
       Number.isInteger(saved.start) &&
       typeof saved.doubleOut === 'boolean' &&
       [1, 2, 3].includes(saved.level) &&
+      (saved.progressive === undefined ||
+        saved.progressive === false ||
+        (saved.progressive === true && (saved.mode === 'x01' || saved.mode === 'cricket'))) &&
+      (saved.started === undefined ||
+        (Number.isSafeInteger(saved.started) && saved.started >= 0 && saved.started <= 8.64e15)) &&
+      (saved.players === undefined || !saved.deadline) &&
       Number.isSafeInteger(saved.seed) &&
       saved.seed >= 0 &&
       saved.seed < 1_000_000 &&
@@ -162,14 +189,7 @@ function validate(saved: Memory) {
             );
           })
         : saved.lesson === undefined) &&
-      (saved.mode === 'checkout'
-        ? saved.start >= 2 &&
-          saved.start <= 170 &&
-          saved.doubleOut &&
-          finish(saved.start, 0, true).length > 0
-        : saved.ghost
-          ? saved.start >= 101 && saved.start <= 701
-          : [101, 201, 301, 401, 501, 601, 701].includes(saved.start)) &&
+      validStart(saved) &&
       typeof saved.waiting === 'boolean' &&
       Array.isArray(saved.throws) &&
       saved.throws.length <= cap &&
@@ -214,6 +234,7 @@ function opponent(target: BoardHit, level: number, random: () => number) {
 // Replaying the same throws after undo or a relaunch must give the same bot reply.
 function practice(saved: Memory) {
   const { mode, start, doubleOut, level, ghost, lesson } = saved;
+  const table = practiceGame(mode, saved.players, saved.seed);
   const game = ghost ? (ghost.cricket ? 'cricket' : 'x01') : mode;
   const cricketPoints = ghost?.points ?? true;
   const engine =
@@ -231,28 +252,34 @@ function practice(saved: Memory) {
   };
   let effect: LightOutcome = 'hit';
   let progress: VisitProgress = { darts: [], visitMarks: 0 };
+  const bobs27 = mode === 'bobs27';
+  const doubles = mode === 'doubles' || bobs27;
   let darts = 0,
     used = 0,
     hits = 0,
     bust = false,
-    score = mode === 'checkout' ? start : 0;
+    score = mode === 'checkout' || bobs27 ? start : 0;
   let status = 'active';
   const distribution = emptyBoard();
-  const goal = lesson
-    ? lesson.targets.length * 2
-    : mode === 'triples'
-      ? 20
-      : mode === 'clock' || mode === 'doubles'
-        ? 21
-        : 0;
+  const goal = table
+    ? 0
+    : lesson
+      ? lesson.targets.length * 2
+      : mode === 'triples'
+        ? 20
+        : mode === 'clock' || doubles
+          ? 21
+          : 0;
   let visits = 0;
+  let scoredThisVisit = false;
   let lit = mode === 'lights' ? 1 + Math.floor(random() * 20) : 0;
   let recent: string[] = [],
     reply: string[] = [];
   function target() {
     if (lesson) return unpack(lesson.targets[hits % lesson.targets.length]!);
     if (lit) return one(lit, hits < 3 ? 1 : hits < 6 ? 2 : 3);
-    return one(hits === 20 ? 25 : hits + 1, mode === 'triples' ? 3 : mode === 'doubles' ? 2 : 1);
+    const position = bobs27 ? visits : hits;
+    return one(position === 20 ? 25 : position + 1, mode === 'triples' ? 3 : doubles ? 2 : 1);
   }
   function send(ownerId: string, hit: BoardHit | number) {
     validateRecord(engine !== undefined && leg !== undefined);
@@ -282,6 +309,7 @@ function practice(saved: Memory) {
   }
   function change() {
     saved.waiting = false;
+    if (table && !table.finished) table.advance();
     if (leg && leg.turn === 1 && status === 'active') {
       reply = [];
       if (ghost) return replay(ghost);
@@ -318,8 +346,31 @@ function practice(saved: Memory) {
       effect = feedback.award ?? feedback.outcome;
       bust = 'bust' in leg && leg.bust;
       used = leg.dartsUsed;
+    } else if (table) {
+      const scored = table.play(hit, !used);
+      effect = scored ? 'hit' : 'inactive';
+      if (scored) hits++;
+      if (table.finished) status = 'won';
+      if (table.eliminated) used = 0;
     } else if (mode === 'sprint') {
       score += points;
+    } else if (bobs27) {
+      const { sector } = target();
+      effect = hit.sector === sector && hit.multiplier === 2 ? 'hit' : 'inactive';
+      if (effect === 'hit') {
+        score += points;
+        hits++;
+        scoredThisVisit = true;
+      }
+      if (!used) {
+        // The entire visit belongs to one double. Only a three-dart miss costs points.
+        if (!scoredThisVisit) score -= 2 * sector;
+        scoredThisVisit = false;
+        visits++;
+        bust = score < 0;
+        if (bust) status = 'lost';
+        else if (visits === goal) status = 'won';
+      }
     } else if (mode === 'lights') {
       const required = target().multiplier;
       effect =
@@ -375,13 +426,21 @@ function practice(saved: Memory) {
     return saved.deadline !== undefined && now >= saved.deadline ? 'expired' : 'active';
   }
   function view(now: number, restoreLights: boolean) {
-    const total = leg?.totals.player ?? score;
+    const total = table?.score ?? leg?.totals.player ?? score;
     const result = outcome(now);
     const route =
       result === 'active' && !saved.waiting && (mode === 'checkout' || game === 'x01')
         ? finish(total, used, doubleOut)
         : [];
-    const required = (goal || lit) && result === 'active' && !saved.waiting ? target() : undefined;
+    const aiming = result === 'active' && !saved.waiting;
+    const goalSector = table?.target() ?? 0;
+    const required = !aiming
+      ? undefined
+      : goalSector > 0
+        ? one(goalSector, mode === 'killer' ? 2 : 1)
+        : goal || lit
+          ? target()
+          : undefined;
     const goalNotation = required ? notation(required) : '';
     const grid = leg && 'marks' in leg ? leg.marks : undefined;
     const next = required ?? route[0];
@@ -402,11 +461,13 @@ function practice(saved: Memory) {
       effect,
       session: {
         mode,
+        table: table?.view(),
+        progressive: saved.progressive ?? false,
         game,
         cricketPoints,
         source: ghost?.name ?? lesson?.name,
         visits,
-        visitCount: ghost?.visits.length ?? 0,
+        visitCount: bobs27 ? goal : (ghost?.visits.length ?? 0),
         start,
         doubleOut,
         level,
@@ -483,6 +544,38 @@ export function dartsLab(lib: Library, action: string, values: Values, data?: st
       coaches,
     };
   }
+  if (action === 'history') {
+    validateRecord(modes.includes(values.mode as Mode));
+    const rows = historyRows(values.history);
+    if (data) {
+      const now = Date.now();
+      const { saved, round } = openPractice(lib, 'resume', {}, data, now);
+      validateRecord(saved.mode === values.mode);
+      const { session } = round.view(now, false);
+      // Undoing a terminal dart retracts its history point and any promotion.
+      const id = String(saved.started ?? 0) + '-' + saved.seed;
+      const index = rows.findIndex((row) => row.id === id);
+      const previous = index < 0 ? undefined : rows.splice(index, 1)[0];
+      if (session.status !== 'active' && session.darts) {
+        const { status, darts, hits, score, level, progressive, table } = session;
+        rows.push({
+          id,
+          // Older saves have no start time. Preserve their first archival date on relaunch.
+          date: saved.started ?? previous?.date ?? now,
+          status,
+          darts,
+          hits,
+          score: table ? Math.max(...table.players.map((p) => p.score)) : score,
+          level,
+          progressive,
+        });
+        if (rows.length > 30) rows.shift();
+      }
+      // Both apps refresh history right after undo. Keep that replay for the corrected dart.
+      lastPractice.set(lib, { data, saved, round });
+    }
+    return { history: chart(values.mode!, rows) };
+  }
   // A queued Bluetooth callback can outlive the lab screen. The active match
   // has exclusive use of the board, but offline/manual practice may continue.
   if (action === 'board')
@@ -529,12 +622,15 @@ export function dartsLab(lib: Library, action: string, values: Values, data?: st
   const restoreLights = action === 'undo' || (action === 'board' && values.frame === 'READY');
   const { session, lights, effect } = round.view(now, restoreLights);
   const won = session.status === 'won';
+  // The board button can complete the last visit by filling in missed darts.
+  if (next && (won || (saved.mode === 'bobs27' && session.bust))) impact = one(0);
   const sound = impact
     ? won
       ? 'win'
       : session.bust
         ? 'bust'
-        : saved.mode === 'lights' && effect === 'inactive'
+        : effect === 'inactive' &&
+            (session.table || saved.mode === 'lights' || saved.mode === 'bobs27')
           ? 'miss'
           : impactCue(impact)
     : next
@@ -549,5 +645,6 @@ export function dartsLab(lib: Library, action: string, values: Values, data?: st
   const encoded = JSON.stringify(saved);
   validateRecord(encoded.length <= 6000);
   lastPractice.set(lib, { data: encoded, saved, round });
-  return { session, data: encoded, boardWrites, sound };
+  const audienceSound = impact && sound ? audienceCue(sound, effect) : undefined;
+  return { session, data: encoded, boardWrites, sound, audienceSound };
 }

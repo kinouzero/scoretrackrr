@@ -7,6 +7,37 @@ import org.junit.Test
 import java.util.Locale
 
 class FeaturesTest {
+    @Test fun compactSavesReuseOnlyTheExpectedPreviousState() {
+        val cache = ScorecardCache()
+        cache.applyTo(payload("base" to 1, "state" to "a🎯b", "view" to payload()))
+        fun update(base: Int, end: Int) = cache.applyTo(payload(
+            "base" to base, "view" to payload(),
+            "statePatch" to payload("length" to 4, "tail" to "!",
+                "spans" to listOf(payload("text" to "É", "start" to 1, "end" to end)))))
+        assertThrows(IllegalStateException::class.java) { update(3, 3) }
+        assertThrows(IllegalStateException::class.java) { update(2, 6) }
+        assertThrows(IllegalStateException::class.java) { update(2, 4) }
+        assertEquals("É🎯!", update(2, 3).getString("state"))
+    }
+
+    @Test fun liveRowMovesWithoutChangingPreviouslyPublishedMatches() {
+        val cache = ScorecardCache()
+        val prior = payload("matches" to listOf(payload("id" to "a"), payload("id" to "b")))
+        cache.applyTo(payload("base" to 1, "view" to prior))
+        fun update(id: String, position: Int) = cache.applyTo(payload(
+            "base" to 2, "patch" to payload("match" to payload("id" to "b"),
+                "updatedMatch" to payload("id" to id, "summary" to "241"), "position" to position)))
+        for ((id, index) in listOf("a" to 0, "missing" to 0, "b" to -1, "b" to 2)) {
+            assertThrows(IllegalStateException::class.java) { update(id, index) }
+            assertEquals(1, cache.base)
+        }
+        val rows = update("b", 0).getJSONObject("view").list("matches")
+        assertEquals(listOf("b", "a"), rows.map { it.id })
+        assertEquals("241", rows.first().getString("summary"))
+        assertEquals(listOf("a", "b"), prior.list("matches").map { it.id })
+        assertFalse(prior.list("matches").last().has("summary"))
+    }
+
     @Test fun liveUpdatesKeepPublishedScoreboardsAndRefreshLinkedEvents() {
         val cache = ScorecardCache()
         val previous = payload("players" to listOf("Lee"), "matches" to listOf("old"),
@@ -106,6 +137,28 @@ class FeaturesTest {
         assertNull(update(cleared, "visit", mapOf("total" to "")))
     }
 
+    @Test fun clearingTheTotalAndDisablingCheckoutRemovesEvenALegacyVisit() {
+        fun edit(draft: ScoreDraft?, fields: Map<String, String>) =
+            ScoreDraft.edit(draft, "game", "turn", "visit", "visit", fields)
+        var pending: ScoreDraft? = null
+        for (fields in listOf(
+            mapOf("total" to "", "checkout" to "true"),
+            mapOf("total" to "0", "checkout" to "false"),
+            mapOf("total" to "60", "checkout" to "false")
+        )) {
+            pending = requireNotNull(edit(pending, fields))
+            assertEquals(fields, pending.values["visit"])
+            assertEquals(pending, ScoreDraft.restore(pending.encode(), match("turn")))
+        }
+        val cleared = mapOf("total" to "", "checkout" to "false")
+        assertNull(edit(pending, cleared))
+        val legacy = ScoreDraft("game", "turn", "visit", mapOf("visit" to cleared))
+        assertNull(ScoreDraft.restore(legacy.encode(), match("turn")))
+        val dart = mapOf("sector" to "16")
+        val partial = legacy.copy(values = legacy.values + ("dart" to dart))
+        assertEquals(mapOf("dart" to dart), ScoreDraft.restore(partial.encode(), match("turn"))?.values)
+    }
+
     @Test fun draftsAreDiscardedAfterCountedActionsOrEndingTheMatch() {
         val draft = ScoreDraft("game", "turn", "score", mapOf("score" to mapOf("points" to "0")))
         val text = draft.encode()
@@ -114,6 +167,19 @@ class FeaturesTest {
         assertNull(ScoreDraft.restore(text, match("next")))
         assertNull(ScoreDraft.restore(text, match("turn", "cancelled")))
         assertNull(ScoreDraft.restore(text, match("turn", "finished")))
+    }
+
+    @Test fun finalScorecardAndShareUseTiebreakersAndLeaveSeatsIntact() {
+        fun row(name: String, rank: Int) = payload("name" to name, "rank" to rank,
+            "score" to if (rank == 1) "62" else "50", "winner" to (rank == 1))
+        val seats = listOf(row("Ana", 4), row("Ben", 3), row("Cat", 1), row("Dan", 1))
+        val game = match("end").put("players", JSONArray(seats))
+        assertEquals(seats, game.scoreRows())
+        game.put("status", "finished")
+        val expected = listOf("#1 Cat", "#1 Dan", "#3 Ben", "#4 Ana")
+        assertEquals(expected, game.scoreRows().map { it.rankedName })
+        assertEquals(expected, resultRows(game).map { it.name })
+        assertEquals(seats, game.list("players"))
     }
 
     @Test fun resultCardPreservesOfficialWinnersInsteadOfInferringRankingFromScores() {

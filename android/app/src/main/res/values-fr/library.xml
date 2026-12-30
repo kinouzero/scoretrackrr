@@ -1,13 +1,15 @@
 <resources>
     <string name="games_recent_matches">Dernières parties</string>
     <string name="games_all_matches">Tout l’historique</string>
-    <string name="games_search">Rechercher un jeu</string>
     <string name="games_empty">Aucun jeu ne correspond à ces filtres.</string>
     <string name="players_empty">Ajoutez un joueur pour commencer.</string>
     <string name="players_create_title">Un nouveau compagnon</string>
     <string name="players_edit_title">Modifier le profil</string>
     <string name="players_name">Pseudonyme</string>
     <string name="players_identity_title">Identité</string>
+    <string name="players_primary">Profil principal</string>
+    <string name="players_primary_hint">Sur cet appareil, les statistiques de ce joueur s’affichent par défaut.</string>
+    <string name="players_me">Moi</string>
     <string name="players_appearance_title">Apparence</string>
     <string name="players_color">Couleur</string>
     <string name="players_avatar">Avatar</string>
@@ -51,6 +53,7 @@
     <string name="history_status">État de la partie</string>
     <string name="stats_title">Statistiques</string>
     <string name="stats_empty">Pas encore de résultats</string>
+    <string name="stats_empty_player">Aucune partie terminée pour %1$s.</string>
     <string name="stats_empty_hint">Terminez une partie pour découvrir le classement et les confrontations.</string>
     <string name="stats_no_teams">Aucune partie en équipe terminée</string>
     <string name="stats_no_teams_hint">Le bilan des équipes apparaîtra ici après leur première partie.</string>
@@ -76,6 +79,18 @@
     <string name="stats_short_draws">N</string>
     <string name="settings_sound_title">Fléchettes</string>
     <string name="settings_darts_sound">Sons des fléchettes</string>
+    <string name="sound_style">Style sonore</string>
+    <string name="sound_classic">Classique</string>
+    <string name="sound_arcade">Arcade</string>
+    <string name="sound_percussion">Percussions</string>
+    <string name="sound_crystal">Cristal</string>
+    <string name="sound_sitcom">Sitcom</string>
+    <string name="sound_bull">Bull</string>
+    <string name="sound_high">Gros score</string>
+    <string name="sound_maximum">Score maximal</string>
+    <string name="sound_leg_win">Manche gagnée</string>
+    <string name="sound_win">Partie gagnée</string>
+    <string name="preview_sitcom">Écouter un effet</string>
     <string name="language_label">Langue de l’application</string>
     <string name="theme_label">Thème</string>
     <string name="about_github">Code source sur GitHub</string>
@@ -99,4 +114,15 @@
     <string name="reset_filters">Réinitialiser les filtres</string>
     <string name="team_or_player_name">Nom d’équipe ou de joueur</string>
     <string name="clear_search">Effacer la recherche</string>
+    <string name="result_entries">Saisies</string>
+    <string name="result_draw">Égalité</string>
+    <string name="history_series">Série de parties</string>
+    <string name="history_actions">Actions de la partie</string>
+    <string name="quick_events">Soirées</string>
+    <string name="quick_tables">Tables</string>
+    <string name="quick_ideas">Idées</string>
+    <string name="quick_lab">Labo</string>
+    <string name="setup_standard">Règles classiques</string>
+    <string name="setup_individual">Individuel</string>
+    <string name="match_total">Total</string>
 </resources>

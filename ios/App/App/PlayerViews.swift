@@ -84,13 +84,51 @@ private struct Palette: View {
   }
 }
 
+extension View {
+  func directoryRow() -> some View {
+    listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
+      .listRowBackground(Color.clear).listRowSeparator(.hidden)
+  }
+
+  func directoryList() -> some View {
+    listStyle(.plain).scrollContentBackground(.hidden).scrollDismissesKeyboard(.interactively)
+  }
+}
+
+enum PeopleSection {
+  case players, teams, groups
+}
+
+struct DirectoryTabs: View {
+  @Binding var section: PeopleSection
+
+  var body: some View {
+    Picker(L("Players") + " / " + L("Teams") + " / " + L("Friend groups"), selection: $section) {
+      Text(L("Players")).tag(PeopleSection.players)
+      Text(L("Teams")).tag(PeopleSection.teams)
+      Text(L("Groups")).accessibilityLabel(L("Friend groups")).tag(PeopleSection.groups)
+    }
+    .pickerStyle(.segmented).controlSize(.large).frame(maxWidth: 520)
+  }
+}
+
 struct PeopleScreen: View {
+  private struct Deletion {
+    let ids: [String]
+    let team: Bool
+    let revision: UUID
+    let summary: String
+  }
+
   @EnvironmentObject private var store: ScoreStore
-  @State private var teams = false
+  @State private var section = PeopleSection.players
+  private var teams: Bool { section == .teams }
   @State private var editing: Editing?
   @State private var selection = [String]()
-  @State private var selecting = false
-  @State private var deleting = [String]()
+  @State private var selectionRevision: UUID?
+  private var selecting: Bool { selectionRevision != nil }
+  @State private var merging = false
+  @State private var deleting: Deletion?
   @State private var playerSearch = ""
   @FocusState private var searching: Bool
   @State private var teamSearch = ""
@@ -98,27 +136,21 @@ struct PeopleScreen: View {
   @Environment(\.dynamicTypeSize) private var textSize
 
   private func header(_ wide: Bool) -> some View {
-    let layout = wide ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 16))
     let searchLayout =
       textSize.isAccessibilitySize || (teams && !wide)
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
       : AnyLayout(HStackLayout(spacing: 8))
     return VStack(alignment: .leading, spacing: 16) {
       if wide || !searching {
-        layout {
-          PageHeading(
-            icon: teams ? "person.3" : Area.players.symbol, title: teams ? L("Teams") : L("Players")
-          )
-          Button {
-            editing = teams ? .team(nil, []) : .person(nil)
-          } label: {
-            Label(teams ? L("Create team") : L("Add player"), systemImage: "plus")
-          }.buttonStyle(ActionStyle(primary: true, expand: !wide))
-            .disabled(selecting || (teams && store.library.players.isEmpty))
+        PageActionHeading(
+          icon: teams ? "person.3" : Area.players.symbol, title: teams ? L("Teams") : L("Players"),
+          actionTitle: teams ? L("Create team") : L("Add player"), wide: wide,
+          enabled: !selecting && (!teams || !store.library.players.isEmpty)
+        ) {
+          editing = teams ? .team(nil, []) : .person(nil)
         }
       }
-      PeopleTabs(teams: $teams).frame(maxWidth: wide ? 360 : .infinity)
-      if !teams && !selecting { FriendGroupsButton() }
+      DirectoryTabs(section: $section)
       VStack(alignment: .leading, spacing: 7) {
         Text(teams ? L("Search teams") : L("Search players")).font(.footnote.bold())
         searchLayout {
@@ -133,24 +165,38 @@ struct PeopleScreen: View {
             }
           } else if !store.library.players.isEmpty {
             Button {
-              selecting.toggle()
-              selection.removeAll()
+              if selecting { finishSelection() } else { selectionRevision = store.editRevision }
             } label: {
-              Label(selecting ? L("Done") : L("Select"), systemImage: "checkmark")
-            }.buttonStyle(ActionStyle(expand: false, outline: true)).fixedSize()
+              Image(systemName: selecting ? "checkmark" : "checklist")
+                .font(.body.bold()).frame(width: 46, height: 46)
+                .foregroundStyle(selecting ? Color.onOcean : Color.ocean)
+                .contentShape(Circle())
+                .controlSurface(in: Circle(), tint: selecting ? Color.ocean : nil,
+                  fill: selecting ? Color.ocean : .paper, interactive: true)
+            }.buttonStyle(.plain)
+              .accessibilityLabel(selecting ? L("Done") : L("Select"))
           }
         }
       }
-      if selecting {
+      if let selectionRevision {
         TagFlow {
           Button {
             editing = .team(nil, selection)
           } label: {
             Label(L("Create team") + " (\(selection.count))", systemImage: "person.2.badge.plus")
           }.disabled(!(1...32).contains(selection.count))
+          if selection.count == 2 {
+            Button {
+              merging = true
+            } label: {
+              Label(L("Merge"), systemImage: "arrow.triangle.merge")
+            }
+          }
           if (2...256).contains(selection.count) { drawButton }
           Button {
-            deleting = selection
+            deleting = Deletion(
+              ids: selection, team: false, revision: selectionRevision,
+              summary: L("Players") + " · " + String(selection.count))
           } label: {
             Label(L("Delete selection"), systemImage: "trash").foregroundStyle(Color.negative)
           }.disabled(selection.isEmpty)
@@ -172,9 +218,17 @@ struct PeopleScreen: View {
   }
 
   private func row(
-    id: String, name: String, detail: String?, avatar: Avatar, edit: @escaping () -> Void
+    id: String, name: String, detail: String?, avatar: Avatar, stats: Statistic?,
+    members: [String] = [], edit: @escaping () -> Void
   ) -> some View {
-    HStack(spacing: 2) {
+    let deletion = Deletion(ids: [id], team: teams, revision: store.editRevision, summary: name)
+    let editLabel = (teams ? L("Edit team") : L("Edit player")) + " · " + name
+    let deleteLabel = L("Delete") + " · " + name
+    let owner = !teams && store.primaryPlayerID == id
+    let record =
+      L("Matches") + " · " + String(stats?.played ?? 0)
+      + "   " + L("Wins") + " · " + String(stats?.wins ?? 0)
+    return HStack(spacing: 4) {
       Button {
         if !selecting {
           edit()
@@ -184,34 +238,59 @@ struct PeopleScreen: View {
           selection.append(id)
         }
       } label: {
-        HStack(spacing: 10) {
-          if selecting {
-            Image(systemName: selection.contains(id) ? "checkmark.square.fill" : "square")
-              .foregroundStyle(Color.ocean)
+        VStack(alignment: .leading, spacing: 8) {
+          HStack(spacing: 10) {
+            if selecting {
+              Image(systemName: selection.contains(id) ? "checkmark.square.fill" : "square")
+                .foregroundStyle(Color.ocean)
+            }
+            avatar
+            VStack(alignment: .leading, spacing: 4) {
+              TagFlow {
+                Text(name).font(.subheadline.bold()).lineLimit(3)
+                if owner {
+                  Text(L("Me")).font(.caption.bold()).foregroundStyle(Color.ocean)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.ocean.opacity(0.13), in: Capsule())
+                }
+              }
+              if let detail { Text(detail).font(.caption).foregroundStyle(Color.muted) }
+              Text(record).font(.caption).monospacedDigit().foregroundStyle(Color.muted)
+            }
           }
-          avatar
-          VStack(alignment: .leading, spacing: 3) {
-            Text(name).font(.subheadline.bold()).lineLimit(3)
-            if let detail { Text(detail).font(.caption).foregroundStyle(Color.muted) }
-          }.multilineTextAlignment(.leading)
-        }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-      }.accessibilityAddTraits(selection.contains(id) ? .isSelected : [])
-      if !selecting {
-        Button(action: edit) {
-          Image(systemName: "pencil").frame(width: 44, height: 44).contentShape(Rectangle())
+          if !members.isEmpty { TagList(tags: members) }
         }
-        .foregroundStyle(Color.muted).accessibilityLabel(
-          (teams ? L("Edit team") : L("Edit player")) + " · " + name)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+      }
+      .accessibilityLabel(selecting ? name : editLabel)
+      .accessibilityValue(
+        [owner ? L("Primary profile") : nil, detail, record, members.joined(separator: ", ")]
+          .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+      )
+      .accessibilityAddTraits(selection.contains(id) ? .isSelected : [])
+      if !selecting {
         Button {
-          deleting = [id]
+          deleting = deletion
         } label: {
           Image(systemName: "trash").frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .foregroundStyle(Color.negative).accessibilityLabel(L("Delete") + " · " + name)
+        .foregroundStyle(Color.negative).accessibilityLabel(deleteLabel)
       }
-    }.buttonStyle(.plain)
+    }
+    .buttonStyle(.plain).card(12)
+    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+      if !selecting {
+        Button(role: .destructive) {
+          deleting = deletion
+        } label: {
+          Label(L("Delete"), systemImage: "trash")
+        }.accessibilityLabel(deleteLabel)
+      }
+    }
   }
 
+  @ViewBuilder
   private var directory: some View {
     let query = (teams ? teamSearch : playerSearch).libraryQuery
     let members =
@@ -233,86 +312,110 @@ struct PeopleScreen: View {
           || team.members.contains { names[$0]?.matchesLibraryQuery(query) == true }
       }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     let count = teams ? teamList.count : members.count
-    return VStack(alignment: .leading, spacing: 10) {
-      if !query.isEmpty && count > 0 {
-        Text(String(format: L("%d shown"), count)).font(.caption).foregroundStyle(Color.muted)
+    let stats = Dictionary(
+      (teams ? store.library.teamStats : store.library.stats).map { ($0.id, $0) },
+      uniquingKeysWith: { first, _ in first })
+    if !query.isEmpty && count > 0 {
+      Text(String(format: L("%d shown"), count)).font(.caption).foregroundStyle(Color.muted)
+    }
+    if count == 0 {
+      if teams {
+        EmptyCard(
+          icon: "person.3",
+          title: store.library.teams.isEmpty
+            ? L("Add a team to get started.") : L("No teams found"))
+      } else {
+        EmptyCard(
+          icon: "person",
+          title: store.library.players.isEmpty
+            ? L("Add a player to get started.") : L("No players found"))
       }
-      if count == 0 {
-        if teams {
-          EmptyCard(
-            icon: "person.3",
-            title: store.library.teams.isEmpty
-              ? L("Add a team to get started.") : L("No teams found"))
-        } else {
-          EmptyCard(
-            icon: "person",
-            title: store.library.players.isEmpty
-              ? L("Add a player to get started.") : L("No players found"))
+      if !query.isEmpty {
+        resetFiltersButton {
+          searching = false
+          if teams { teamSearch = "" } else { playerSearch = "" }
         }
       }
-      LazyVGrid(
-        columns: [GridItem(.adaptive(minimum: teams ? 310 : 320), spacing: 12)], spacing: 12
-      ) {
-        if teams {
-          ForEach(teamList) { team in
-            VStack(alignment: .leading, spacing: 10) {
-              row(
-                id: team.id, name: team.name,
-                detail: String(format: L("%d members"), team.members.count),
-                avatar: Avatar(name: team.name, photo: nil, avatar: "flag", color: team.color)
-              ) {
-                editing = .team(team, team.members)
-              }
-              Divider()
-              TagList(tags: team.members.compactMap { names[$0] })
-            }.card(12)
-          }
-        } else {
-          ForEach(members) { player in
-            row(
-              id: player.id, name: player.name,
-              detail: nil,
-              avatar: Avatar(
-                name: player.name, photo: player.photo, avatar: player.avatar, color: player.color)
-            ) {
-              editing = .person(player)
-            }.card(12)
-          }
+    }
+    if teams {
+      ForEach(teamList) { team in
+        row(
+          id: team.id, name: team.name,
+          detail: String(format: L("%d members"), team.members.count),
+          avatar: Avatar(name: team.name, photo: nil, avatar: "flag", color: team.color),
+          stats: stats[team.id], members: team.members.compactMap { names[$0] }
+        ) {
+          editing = .team(team, team.members)
+        }
+      }
+    } else {
+      ForEach(members) { player in
+        row(
+          id: player.id, name: player.name, detail: nil,
+          avatar: Avatar(
+            name: player.name, photo: player.photo, avatar: player.avatar, color: player.color),
+          stats: stats[player.id]
+        ) {
+          editing = .person(player)
         }
       }
     }
   }
 
   private func finishSelection() {
-    selecting = false
+    selectionRevision = nil
     selection.removeAll()
   }
 
   var body: some View {
     GeometryReader { geo in
-      ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
-          header(geo.size.width >= 680)
-          directory
-        }.page()
-      }.scrollDismissesKeyboard(.interactively)
+      let wide = PageLayout.wide(geo.size.width, textSize)
+      Group {
+        if section == .groups {
+          GroupsPage(section: $section, wide: wide)
+        } else {
+          List {
+            Group {
+              header(wide)
+              directory
+            }.directoryRow()
+          }.directoryList()
+        }
+      }
+      .frame(maxWidth: 900).frame(maxWidth: .infinity)
     }
-    .onChange(of: teams) { _ in
+    .onChange(of: section) { _ in
       searching = false
+      deleting = nil
       finishSelection()
+    }
+    .onChange(of: store.editRevision) { _ in
+      if let revision = deleting?.revision ?? selectionRevision, !store.validateSelection(revision)
+      {
+        deleting = nil
+        finishSelection()
+      }
     }
     .confirmationDialog(
       L("Delete permanently?"),
-      isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } }),
+      isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
       titleVisibility: .visible, presenting: deleting
-    ) { ids in
+    ) { deletion in
       Button(L("Delete"), role: .destructive) {
-        if teams, let id = ids.first {
-          store.run("deleteTeam", ["id": id])
-        } else if store.run("deletePlayers", ["members": ids]) != nil {
+        deleting = nil
+        if deletion.team, let id = deletion.ids.first {
+          store.run("deleteTeam", ["id": id], at: deletion.revision)
+        } else if store.run("deletePlayers", ["members": deletion.ids], at: deletion.revision)
+          != nil
+        {
           finishSelection()
         }
       }
+    } message: { deletion in
+      Text(deletion.summary)
+    }
+    .sheet(isPresented: $merging) {
+      MergePlayers(ids: selection) { finishSelection() }.editor(store)
     }
     .sheet(item: $editing) { target in
       Group {
@@ -324,7 +427,7 @@ struct PeopleScreen: View {
         case .team(let team, let members):
           TeamEditor(team: team, members: members) { _ in
             finishSelection()
-            teams = true
+            section = .teams
             if team == nil { teamSearch = "" }
           }
         }
@@ -333,7 +436,7 @@ struct PeopleScreen: View {
     .sheet(isPresented: $draw) {
       TeamDraw(players: store.library.players.filter { teams || selection.contains($0.id) }) {
         finishSelection()
-        teams = true
+        section = .teams
         teamSearch = ""
       }.editor(store)
     }
@@ -411,6 +514,7 @@ struct PlayerEditor: View {
   let player: Player?
   @State private var name: String
   @State private var email: String
+  @State private var primaryChoice: Bool?
   @StateObject private var picture: ProfilePicture
   @State private var color: String
   @State private var picker = false
@@ -425,6 +529,10 @@ struct PlayerEditor: View {
     _picture = StateObject(wrappedValue: ProfilePicture(player: player))
     _color = State(initialValue: player?.color ?? swatches[0])
     _email = State(initialValue: player?.email ?? "")
+  }
+
+  private var isPrimary: Bool {
+    primaryChoice ?? (player != nil && player?.id == store.primaryPlayerID)
   }
 
   private var invalidEmail: Bool {
@@ -478,6 +586,11 @@ struct PlayerEditor: View {
           Color.muted)
         Text(L("Name")).font(.footnote.bold())
         TextField(L("Name"), text: $name).textContentType(.name).fieldBox()
+        Toggle(
+          L("Primary profile"),
+          isOn: Binding(
+            get: { isPrimary }, set: { primaryChoice = $0 }))
+        Text(L("Stats open on this player on this device.")).helpText()
         Text(L("Email (optional)")).font(.footnote.bold())
         TextField(L("Email (optional)"), text: emailBinding).textContentType(.emailAddress)
           .keyboardType(.emailAddress).textInputAutocapitalization(.never)
@@ -566,8 +679,8 @@ struct PlayerEditor: View {
           "color": color,
         ]
         params["id"] = player?.id
-        if let result = store.run("player", params) {
-          onSave(result.savedId)
+        if let id = store.savePlayer(params, primary: isPrimary) {
+          onSave(id)
           dismiss()
         }
       } label: {

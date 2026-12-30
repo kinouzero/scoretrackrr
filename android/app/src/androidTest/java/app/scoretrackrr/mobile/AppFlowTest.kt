@@ -34,6 +34,9 @@ class AppFlowTest {
 
     private fun button(@StringRes id: Int) = hasText(text(id)) and hasClickAction()
 
+    private fun section(@StringRes id: Int) =
+        SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton) and button(id)
+
     private fun tab(label: String) =
         SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and
             (hasText(label) or hasContentDescription(label))
@@ -42,6 +45,21 @@ class AppFlowTest {
         val target = tab(text(id))
         await(target).assertIsDisplayed().performClick()
         await(target and isSelected()).assertIsDisplayed()
+    }
+
+    // Narrow windows show a category index. Wide windows keep the same controls in columns.
+    private fun setting(@StringRes id: Int, resources: Resources = app.resources) {
+        val back = hasText(resources.getString(R.string.back)) and hasClickAction()
+        val language = hasText(resources.getString(R.string.language))
+        await(hasScrollToIndexAction()).performScrollToIndex(0)
+        if (ui.onAllNodes(back).fetchSemanticsNodes().isNotEmpty()) pageItem(back).performClick()
+        await(language)
+        val category = hasText(resources.getString(id))
+        if (ui.onAllNodes(language and hasClickAction()).fetchSemanticsNodes().isNotEmpty()) {
+            pageItem(category and hasClickAction()).performClick()
+            await(back).assertIsDisplayed()
+        }
+        pageItem(category and !hasClickAction())
     }
 
     private fun launch(games: String = text(R.string.games), body: () -> Unit) {
@@ -74,6 +92,11 @@ class AppFlowTest {
             await(hasText(text(R.string.no_matches))).assertIsDisplayed()
             navigate(R.string.settings)
             await(hasText(text(R.string.language))).assertIsDisplayed()
+            setting(R.string.drive)
+            pageItem(button(R.string.drive_use)).assertIsEnabled()
+            pageItem(hasText(text(R.string.drive_off)))
+            setting(R.string.about)
+            pageItem(button(R.string.about_guide)).assertIsEnabled()
             navigate(R.string.games)
             pageItem(filter).assertIsOn()
         }
@@ -85,6 +108,77 @@ class AppFlowTest {
         }
     }
 
+    @Test fun soundAndAnnouncementStylesAndAccentSurviveRelaunch() {
+        val color = hasContentDescription(text(R.string.accent_cyan))
+        val gameTheme = hasContentDescription(text(R.string.game_theme))
+        val sound = hasContentDescription(text(R.string.sound_style))
+        val delivery = hasContentDescription(text(R.string.speech_style))
+        launch {
+            navigate(R.string.settings)
+            setting(R.string.appearance)
+            pageItem(color).performClick()
+            pageItem(gameTheme).performClick()
+            await(button(R.string.theme_lagoon)).performClick()
+            setting(R.string.settings_sound_title)
+            pageItem(sound).performClick()
+            await(button(R.string.sound_sitcom)).performClick()
+            pageItem(button(R.string.preview_sitcom)).performClick()
+            await(button(R.string.lab_triple)).performClick()
+            pageItem(sound).performClick()
+            await(button(R.string.sound_crystal)).performClick()
+            pageItem(button(R.string.preview_triple)).performClick()
+            setting(R.string.live_title)
+            pageItem(button(R.string.live_announcements)).performClick()
+            pageItem(button(R.string.speech_female)).assertIsSelected()
+            pageItem(button(R.string.speech_male)).performClick()
+            pageItem(button(R.string.speech_male)).assertIsSelected()
+            pageItem(delivery).performClick()
+            await(button(R.string.speech_upbeat)).performClick()
+        }
+        launch {
+            navigate(R.string.settings)
+            setting(R.string.appearance)
+            pageItem(color).assertIsSelected()
+            pageItem(gameTheme).assert(hasStateDescription(text(R.string.theme_lagoon)))
+            setting(R.string.settings_sound_title)
+            pageItem(sound).assert(hasStateDescription(text(R.string.sound_crystal)))
+            setting(R.string.live_title)
+            pageItem(button(R.string.speech_male)).assertIsSelected()
+            pageItem(delivery).assert(hasStateDescription(text(R.string.speech_upbeat)))
+            pageItem(button(R.string.live_announcements)).performClick()
+            ui.onNode(delivery).assertDoesNotExist()
+            setting(R.string.settings_sound_title)
+            pageItem(button(R.string.settings_darts_sound)).performClick()
+            ui.onNode(sound).assertDoesNotExist()
+        }
+    }
+
+    @Test fun personalityRepliesAreOptionalAndRetainedAfterRelaunch() {
+        val style = hasContentDescription(text(R.string.speech_style))
+        val reactions = button(R.string.speech_reactions)
+        val toggle = isToggleable() and hasAnyAncestor(reactions)
+        launch {
+            navigate(R.string.settings)
+            setting(R.string.live_title)
+            pageItem(button(R.string.live_announcements)).performClick()
+            pageItem(style).performClick()
+            await(button(R.string.speech_playful)).performClick()
+            pageItem(reactions)
+            await(toggle).assertIsOn().performClick()
+            await(toggle).assertIsOff()
+        }
+        launch {
+            navigate(R.string.settings)
+            setting(R.string.live_title)
+            pageItem(style).assert(hasStateDescription(text(R.string.speech_playful)))
+            pageItem(reactions)
+            await(toggle).assertIsOff()
+            pageItem(style).performClick()
+            await(button(R.string.speech_natural)).performClick()
+            ui.onNode(reactions).assertDoesNotExist()
+        }
+    }
+
     @Test fun changingLanguageAndThemeUpdatesNavigationAndSurvivesRelaunch() {
         val french = app.resources.configuration.locales[0].language != "fr"
         val other = app.matchResources(if (french) "fr" else "en")
@@ -92,15 +186,18 @@ class AppFlowTest {
         val language = text(if (french) R.string.french else R.string.english)
         launch {
             navigate(R.string.settings)
+            setting(R.string.appearance)
             pageItem(hasContentDescription(text(R.string.theme_label))).performClick()
             await(button(R.string.dark)).performClick()
             await(hasContentDescription(text(R.string.theme_label)) and hasStateDescription(text(R.string.dark)))
+            setting(R.string.language)
             pageItem(hasContentDescription(text(R.string.language_label))).performClick()
             await(hasText(language) and hasClickAction()).performClick()
             await(tab(otherGames)).assertIsDisplayed()
         }
         launch(otherGames) {
             await(tab(other.getString(R.string.settings))).performClick()
+            setting(R.string.appearance, other)
             val theme = hasContentDescription(other.getString(R.string.theme_label))
             pageItem(theme).assert(hasStateDescription(other.getString(R.string.dark)))
             await(tab(other.getString(R.string.players))).performClick()
@@ -116,7 +213,7 @@ class AppFlowTest {
         await(hasSetTextAction() and hasContentDescription(email))
             .assertContentDescriptionEquals(email).assertIsDisplayed()
         val checkbox = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)
-        // Only the color swatches are toggles. A player has no separate status to set.
+        // Only the color swatches use checkboxes.
         ui.onAllNodes(checkbox and hasAnyAncestor(isDialog()))
             .assertAll(hasContentDescription(resources.getString(R.string.players_color), substring = true))
         return await(hasSetTextAction() and hasContentDescription(name))
@@ -129,6 +226,122 @@ class AppFlowTest {
         profileFields(app.resources).performTextReplacement(name)
         save.assertIsEnabled().performClick()
         await(hasContentDescription(text(R.string.score_change, name))).assertIsDisplayed()
+    }
+
+    @Test fun emptyRosterSearchCanBeResetWithoutChangingTheSelectedList() {
+        launch {
+            navigate(R.string.players)
+            addPlayer("Ada")
+            val players = section(R.string.players)
+            await(players).assertIsSelected()
+            val search = hasSetTextAction() and hasContentDescription(text(R.string.roster_search))
+            await(search).performTextReplacement("no match")
+            pageItem(button(R.string.reset_filters)).performClick()
+            await(hasContentDescription(text(R.string.score_change, "Ada"))).assertIsDisplayed()
+            await(players).assertIsSelected()
+            await(section(R.string.teams)).assertIsNotSelected().performClick()
+            await(section(R.string.teams)).assertIsSelected()
+            await(button(R.string.teams_add)).assertIsDisplayed()
+            await(section(R.string.directory_groups)).performScrollTo().performClick()
+            await(section(R.string.directory_groups)).assertIsSelected()
+            await(button(R.string.club_add)).assertIsDisplayed()
+            await(players).performScrollTo().performClick()
+            await(hasContentDescription(text(R.string.score_change, "Ada"))).assertIsDisplayed()
+        }
+    }
+
+    @Test fun primaryProfileDefaultsToMyStatsAndRespectsManualSelectionAcrossTabs() {
+        val owner = hasText(text(R.string.players_me))
+        val player = hasContentDescription(text(R.string.player))
+        fun toggleProfile() = await(button(R.string.players_primary)).performScrollTo().performClick()
+        fun save(name: String) {
+            await(button(R.string.players_save)).performClick()
+            await(owner and hasText(name)).assertIsDisplayed()
+            ui.onAllNodes(owner).assertCountEquals(1)
+        }
+        fun checkStats(name: String) {
+            pageItem(player and hasStateDescription(name))
+            pageItem(hasText(text(R.string.stats_empty_player, name)))
+        }
+        launch {
+            navigate(R.string.players)
+            await(button(R.string.add_player)).performClick()
+            profileFields(app.resources).performTextReplacement("Ada")
+            toggleProfile()
+            save("Ada")
+            addPlayer("Ben")
+            navigate(R.string.stats)
+            checkStats("Ada")
+            pageItem(section(R.string.stats_overview)).assertIsSelected()
+            for (id in listOf(R.string.stats_opponents, R.string.stats_progress, R.string.stats_overview)) {
+                pageItem(section(id)).performClick()
+                await(section(id)).assertIsSelected()
+                checkStats("Ada")
+            }
+            pageItem(button(R.string.stats_ranking)).performClick()
+            val allPlayers = player and hasStateDescription(text(R.string.stats_all_players))
+            await(allPlayers)
+            navigate(R.string.games)
+            navigate(R.string.stats)
+            await(allPlayers).assertIsDisplayed()
+        }
+        launch {
+            navigate(R.string.stats)
+            checkStats("Ada")
+            navigate(R.string.players)
+            val edit = hasContentDescription(text(R.string.score_change, "Ben"))
+            await(edit).performClick()
+            toggleProfile()
+            await(button(R.string.cancel)).performClick()
+            await(owner and hasText("Ada"))
+            await(edit).performClick()
+            toggleProfile()
+            save("Ben")
+            navigate(R.string.stats)
+            checkStats("Ben")
+            pageItem(section(R.string.teams)).performClick()
+            await(hasText(text(R.string.stats_no_teams)))
+            pageItem(section(R.string.players)).performClick()
+            checkStats("Ben")
+            navigate(R.string.players)
+            await(hasContentDescription(text(R.string.score_delete, "Ben"))).performClick()
+            await(button(R.string.confirm)).performClick()
+            ui.waitUntil(timeoutMillis = 15_000) { ui.onAllNodes(owner).fetchSemanticsNodes().isEmpty() }
+            navigate(R.string.stats)
+            await(hasText(text(R.string.stats_empty_hint))).assertIsDisplayed()
+        }
+    }
+
+    @Test fun mergingThePrimaryPlayerPreservesThePersonalGoalAfterRelaunch() {
+        launch {
+            navigate(R.string.players)
+            await(button(R.string.add_player)).performClick()
+            profileFields(app.resources).performTextReplacement("Ada")
+            await(button(R.string.players_primary)).performScrollTo().performClick()
+            await(button(R.string.players_save)).performClick()
+            await(hasText(text(R.string.players_me)) and hasText("Ada"))
+            addPlayer("Adele")
+            navigate(R.string.stats)
+            pageItem(button(R.string.me_progress)).performClick()
+            pageItem(hasContentDescription(text(R.string.me_goal) + " +")).performClick()
+            await(hasText("0 / 11"))
+            navigate(R.string.players)
+            pageItem(button(R.string.select)).performClick()
+            for (name in listOf("Ada", "Adele")) pageItem(hasText(name) and hasClickAction()).performClick()
+            pageItem(section(R.string.players)).performClick()
+            pageItem(hasText(text(R.string.selection_count, 2))).assertIsDisplayed()
+            pageItem(button(R.string.me_merge)).performClick()
+            await(hasContentDescription(text(R.string.me_keep))).performClick()
+            await(hasText("Adele") and hasClickAction() and hasAnyAncestor(isPopup())).performClick()
+            await(button(R.string.me_merge) and isEnabled() and hasAnyAncestor(isDialog())).performClick()
+            await(button(R.string.confirm)).performClick()
+            await(hasText(text(R.string.players_me)) and hasText("Adele"))
+        }
+        launch {
+            navigate(R.string.stats)
+            pageItem(button(R.string.me_progress)).performClick()
+            pageItem(hasText("0 / 11"))
+        }
     }
 
     @Test fun emailIsOptionalAndOnlyEnablesGravatarForAValidAddress() {
@@ -162,7 +375,7 @@ class AppFlowTest {
     }
 
     private fun createTeam(name: String, players: List<String>) {
-        await(button(R.string.teams)).performClick()
+        await(section(R.string.teams)).performClick()
         await(button(R.string.teams_add)).performClick()
         val field = hasSetTextAction() and hasContentDescription(text(R.string.teams_name))
         await(field).performTextReplacement(name)
@@ -177,6 +390,138 @@ class AppFlowTest {
         for (person in players) pageItem(hasText(person))
     }
 
+    @Test fun shanghaiRecordsPracticeHistory() {
+        launch {
+            pageItem(button(R.string.play_lab)).performClick()
+            await(hasContentDescription(text(R.string.lab_challenge))).performClick()
+            await(button(R.string.lab_shanghai)).performClick()
+            pageItem(button(R.string.lab_start)).performClick()
+            val one = hasText("1") and hasClickAction()
+            await(one).performScrollTo().performClick()
+            pageItem(button(R.string.lab_double)).performClick()
+            pageItem(one).performClick()
+            pageItem(button(R.string.lab_triple)).performClick()
+            pageItem(one).performClick()
+            await(hasText(text(R.string.lab_finished)))
+            pageItem(button(R.string.lab_finish)).performClick()
+            await(button(R.string.lab_start))
+            pageItem(hasText(text(R.string.lab_history)))
+            pageItem(hasText(text(R.string.lab_sessions) + " · 1") and hasClickAction()).performClick()
+        }
+    }
+
+    @Test fun dartsReportsKeepTheCurrentPracticeSession() {
+        launch {
+            pageItem(button(R.string.play_lab)).performClick()
+            await(hasContentDescription(text(R.string.lab_challenge))).performClick()
+            await(button(R.string.lab_bobs27)).performClick()
+            pageItem(button(R.string.lab_start)).performClick()
+            await(hasText("27"))
+            pageItem(hasText("1") and hasClickAction()).performClick()
+            await(hasText("29"))
+            pageItem(button(R.string.back)).performClick()
+            navigate(R.string.stats)
+            pageItem(button(R.string.lab_darts)).performClick()
+            await(hasText(text(R.string.lab_empty))).assertIsDisplayed()
+            await(hasContentDescription(text(R.string.back))).performClick()
+            navigate(R.string.games)
+            pageItem(button(R.string.play_lab)).performClick()
+            await(hasText("29")).assertIsDisplayed()
+            pageItem(button(R.string.lab_undo)).performClick()
+            await(hasText("27"))
+        }
+    }
+
+    @Test fun firstEventOpensCreationAndLaterEventsUseTheList() {
+        val name = hasSetTextAction() and hasContentDescription(text(R.string.event_name))
+        val back = hasContentDescription(text(R.string.back))
+        val save = button(R.string.event_save) or hasContentDescription(text(R.string.event_save))
+        val format = hasContentDescription(text(R.string.event_format))
+        val game = hasContentDescription(text(R.string.stats_game))
+        val players = listOf("Camille", "Benjamin")
+        val night = text(R.string.event_night) + " 42"
+        fun deleteEvent() {
+            pageItem(button(R.string.event_delete)).performClick()
+            await(button(R.string.confirm)).performClick()
+        }
+        launch {
+            pageItem(button(R.string.event_all)).performClick()
+            await(name).assertIsDisplayed()
+            await(back).performClick()
+            await(button(R.string.event_all))
+            navigate(R.string.players)
+            players.forEach(::addPlayer)
+            navigate(R.string.games)
+            pageItem(button(R.string.event_all)).performClick()
+            for (type in listOf(R.string.event_night, R.string.event_league, R.string.event_championship)) {
+                if (type != R.string.event_night) await(button(R.string.event_new)).performClick()
+                val title = text(type) + " 42"
+                await(name).performClick().performTextReplacement(title)
+                ui.onNode(name).performImeAction()
+                if (type != R.string.event_night) {
+                    pageItem(format).performClick()
+                    await(button(type)).performClick()
+                    pageItem(game)
+                } else ui.onNode(game).assertDoesNotExist()
+                await(save).assertIsNotEnabled()
+                for (person in players) {
+                    pageItem(hasText(person) and hasClickAction()).performClick()
+                    pageItem(hasContentDescription(text(R.string.match_remove, person)))
+                }
+                pageItem(button(R.string.shuffle)).performClick()
+                pageItem(name).assert(hasText(title))
+                await(save).assertIsDisplayed().assertIsEnabled().performClick()
+                await(hasText(title) and !hasSetTextAction()).assertIsDisplayed()
+                if (type == R.string.event_championship) {
+                    pageItem(hasText(text(R.string.event_schedule), substring = true))
+                }
+                if (type == R.string.event_night) await(back).performClick() else deleteEvent()
+            }
+            await(hasText(night) and hasClickAction()).performClick()
+            await(hasText(night) and !hasClickAction())
+            pageItem(button(R.string.event_vote_start)).performClick()
+            for (person in 1..2) {
+                val ballot = hasContentDescription(text(R.string.event_vote) + " " + person + " / 2")
+                await(ballot)
+                await(hasText(text(R.string.event_vote_confirm))).assertIsNotEnabled()
+                pageItem(ballot).performClick()
+                await(hasText("421") and hasClickAction()).performClick()
+                pageItem(button(R.string.event_vote_confirm)).assertIsEnabled().performClick()
+            }
+            await(hasText(text(R.string.event_votes)))
+            pageItem(hasText(text(R.string.event_play) + " · 421") and hasClickAction())
+            deleteEvent()
+            await(button(R.string.event_all)).assertIsDisplayed()
+        }
+    }
+
+    @Test fun yamsOffersLegalScoresAndHandsOverTheGrid() {
+        launch {
+            navigate(R.string.players)
+            addPlayer("Ada")
+            addPlayer("Ben")
+            navigate(R.string.games)
+            pageItem(hasText("Yams") and hasClickAction()).performClick()
+            for (name in listOf("Ada", "Ben")) {
+                pageItem(hasText(name) and hasClickAction()).performClick()
+                await(hasContentDescription(text(R.string.match_remove, name)))
+            }
+            await(button(R.string.match_create) and isEnabled()).performClick()
+            val ada = hasContentDescription("Ada Twos") and hasClickAction()
+            val ben = hasContentDescription("Ben Twos") and hasClickAction()
+            await(ada).performScrollTo().performClick()
+            ui.onNode(ben).assertDoesNotExist()
+            val points = hasText("4") and hasClickAction()
+            await(points).assertIsDisplayed()
+            ui.onNode(hasText("3") and hasClickAction()).assertDoesNotExist()
+            ui.onNode(points).performClick()
+            val save = hasText("Category score") and hasClickAction() and !isSelectable()
+            await(save and isEnabled()).performScrollTo().performClick()
+            await(ben).performScrollTo().assertIsDisplayed()
+            ui.onNode(ada).assertDoesNotExist()
+        }
+    }
+
     @Test fun playersScoreUndoAndResume() {
         launch {
             navigate(R.string.players)
@@ -186,12 +531,22 @@ class AppFlowTest {
             navigate(R.string.games)
             pageItem(hasText("Mölkky") and hasClickAction()).performClick()
             await(button(R.string.match_create)).assertIsNotEnabled()
+            val setup = button(R.string.match_setup)
+            val teams = button(R.string.mode_team)
+            pageItem(setup)
+            ui.onNode(teams).assertDoesNotExist()
+            pageItem(setup).performClick()
+            pageItem(teams).assertIsEnabled()
+            pageItem(setup).performClick()
+            ui.onNode(teams).assertDoesNotExist()
             for (name in listOf("Ada", "Ben")) {
                 pageItem(hasText(name) and hasClickAction()).performClick()
                 await(hasContentDescription(text(R.string.match_remove, name)))
+                await(button(R.string.match_create)).assertIsDisplayed()
             }
-            pageItem(button(R.string.match_create)).assertIsEnabled().performClick()
+            await(button(R.string.match_create)).assertIsDisplayed().assertIsEnabled().performClick()
             await(hasText(text(R.string.match_turn, "Ada")))
+            pageItem(hasText(text(R.string.state_active)))
             pageItem(button(R.string.undo)).assertIsNotEnabled()
             recordThrow(9)
             score("Ada", 9, "Ben")
@@ -208,7 +563,40 @@ class AppFlowTest {
             score("Ada", 12, "Ben")
             recordThrow(8)
             score("Ben", 8, "Ada")
+            pageItem(hasText(text(R.string.match_history)))
+            pageItem(button(R.string.pause)).performClick()
+            await(button(R.string.resume))
+            verifyHistoryActions()
         }
+    }
+
+    private fun verifyHistoryActions() {
+        val filter = hasContentDescription(text(R.string.history_status))
+        fun select(@StringRes status: Int) {
+            pageItem(filter).performClick()
+            await(button(status) and hasAnyAncestor(isPopup())).performClick()
+            await(filter and hasStateDescription(text(status)))
+        }
+        pageItem(filter).assert(hasStateDescription(text(R.string.history_all)))
+        select(R.string.state_finished)
+        pageItem(button(R.string.reset_filters))
+        ui.onNode(button(R.string.resume)).assertDoesNotExist()
+        select(R.string.state_paused)
+        pageItem(button(R.string.resume)).assertIsEnabled()
+        val actions = hasContentDescription(text(R.string.history_actions))
+        pageItem(actions).performClick()
+        await(button(R.string.cancel_match) and hasAnyAncestor(isPopup())).performClick()
+        await(hasText(text(R.string.cancel_warning))).assertIsDisplayed()
+        await(button(R.string.confirm)).performClick()
+        await(button(R.string.reset_filters)).performClick()
+        pageItem(filter).assert(hasStateDescription(text(R.string.history_all)))
+        pageItem(hasText(text(R.string.state_cancelled)))
+        pageItem(button(R.string.view)).assertIsEnabled()
+        ui.onNode(button(R.string.resume)).assertDoesNotExist()
+        pageItem(actions).performClick()
+        await(hasAnyAncestor(isPopup()) and hasText(text(R.string.score_delete, "Mölkky")))
+        ui.onNode(button(R.string.cancel_match)).assertDoesNotExist()
+        ui.onNode(button(R.string.rematch)).assertDoesNotExist()
     }
 
     private fun recordThrow(points: Int) {

@@ -95,7 +95,9 @@ extension EngineTests {
                 kind, members: members,
                 values: ["entry": "visit", "start": "101", "legs": "2", "sets": "2", "doubleOut": "false"])
             id = series.id
-            let leg = try card(call("score", ["action": "visit", "values": ["total": "101"]]))
+            let scored = try call("score", ["action": "visit", "values": ["total": "101"]])
+            let leg = try card(scored)
+            try require(scored.audienceSound == "legWin", "Manual visit total lost the winning cheer")
             try require(
                 leg.thrower?.id == members[0] && leg.nextThrower?.id == members[1],
                 "The winner of a manual leg was confused with its next starter")
@@ -111,6 +113,115 @@ extension EngineTests {
                 started.thrower?.legs == 0 && started.thrower?.sets == 1 && started.pendingOwner == nil,
                 "New set did not reset the leg and handoff")
         }
+    }
+
+    @MainActor static func verifyBoardRematch(script: URL, root: URL) async throws {
+        UserDefaults.standard.register(defaults: ["sounds": false])
+        for kind in ["darts", "cricket"] {
+            let directory = root.appendingPathComponent("board-rematch-" + kind)
+            let store = try await launchStore(in: directory, script: script)
+            let members = try ["Alice", "Bob"].map { name -> String in
+                guard let id = store.run("player", ["name": name])?.savedId else { throw Check("Missing player") }
+                return id
+            }
+            let options = kind == "darts" ? ["entry": "visit", "start": "101"] : [:]
+            guard let initial = store.run("create", ["gameId": kind, "members": members, "values": options])?.view?.match
+            else { throw Check("Cannot start " + kind) }
+            if kind == "cricket" {
+                for hits in ["3.4@6.0@1.4@", "OUT@OUT@OUT@", "10.0@11.3@3.1@", "OUT@OUT@OUT@"] {
+                    try require(store.run("board", ["id": initial.id, "frame": hits]) != nil, "Cricket setup failed")
+                    try require(store.run("score", ["id": initial.id, "action": "handoff"]) != nil, "Cannot advance")
+                }
+            }
+
+            let board = GranBoard()
+            store.attachBoard(board, to: initial)
+            board.toggle(initial.id) { _ in nil }
+            board.subscribed(to: UUID())
+            let obsolete = board.onFrame
+            let last = kind == "darts" ? "3.4@3.6@2.3@" : "4.0@8.0@"
+            board.receive(Data((last + "10.").utf8))
+            guard let final = store.library.match, final.status == "finished" else { throw Check("No result: " + kind) }
+            store.detachBoard(board, from: final)
+            board.receive(Data("0@BTN@3.4@".utf8))
+            try require(board.status == .connected && board.matchID == final.id && board.onFrame == nil
+                && store.library.match?.revision == final.revision, "Result screen lost the link or accepted a throw")
+
+            store.rematch(final, board: board)
+            guard let next = store.library.match, next.id != final.id, next.status == "in_progress" else {
+                throw Check("Missing rematch")
+            }
+            try require(board.matchID == next.id && board.status == .connected, "Rematch disconnected the board")
+            // Split the first hit across both SwiftUI lifecycle callbacks, in either order.
+            board.receive(Data("BTN@3.".utf8))
+            if kind == "darts" { store.detachBoard(board, from: final) }
+            store.attachBoard(board, to: next)
+            if kind == "cricket" { store.detachBoard(board, from: final) }
+            obsolete?("OUT@")
+            store.rematch(final, board: board)
+            board.receive(Data("4@".utf8))
+            guard let first = store.library.match else { throw Check("Lost the new match") }
+            try require(first.id == next.id && first.dartsThrown == ["T20"] && first.thrower?.id == members[1]
+                && first.entries(for: board.status).isEmpty, "First rematch hit missed, repeated or credited to the winner")
+            try require(kind == "darts" ? first.thrower?.score == "41" : first.thrower?.marks?.contains(3) == true,
+                "Incorrect rematch total or Cricket marks")
+            store.pause(first, board: board)
+            try require(board.status == .idle && board.onFrame == nil, "Pause kept the rematch board reserved")
+        }
+        try await verifyBoardExit(script: script, root: root)
+    }
+
+    @MainActor private static func verifyBoardExit(script: URL, root: URL) async throws {
+        let store = try await launchStore(in: root.appendingPathComponent("board-exit"), script: script)
+        let (initial, _, members) = try visitFixture(store)
+        let board = GranBoard()
+        store.attachBoard(board, to: initial)
+        guard let final = store.run("score", ["id": initial.id, "action": "visit", "values": ["total": "101"]])?.view?.match
+        else { throw Check("No manual result") }
+        store.rematch(final, board: board)
+        guard let next = store.library.match else { throw Check("Missing manual rematch") }
+        store.attachBoard(board, to: next)
+        store.detachBoard(board, from: final)
+        try require(board.matchID == nil && board.onFrame != nil, "A manual rematch lost its future board callback")
+        board.toggle(next.id) { _ in nil }
+        board.subscribed(to: UUID())
+        board.receive(Data("10.0@4.0@".utf8))
+        guard let won = store.library.match, won.status == "finished" else { throw Check("Board did not register a win") }
+        store.detachBoard(board, from: won)
+        store.foreground = false
+        store.detachBoard(board, from: won)
+        store.foreground = true
+        store.attachBoard(board, to: won)
+        try require(board.status == .connected && board.onFrame == nil, "Returning to the result lost the link")
+        // The tab bar clears openMatch before the scorecard disappears.
+        store.openMatch = nil
+        store.area = .games
+        store.detachBoard(board, from: won)
+        try require(board.matchID == nil && board.status == .idle, "Leaving the result reserved the board")
+
+        let others = ["Camille", "Dani"].compactMap { store.run("player", ["name": $0])?.savedId }
+        guard let other = store.run("create", ["gameId": "yams", "tableName": "B", "members": others])?.view?.match,
+            let table = store.run("create", ["gameId": "darts", "tableName": "A", "members": members])?.view?.match
+        else { throw Check("Cannot start both tables") }
+        store.attachBoard(board, to: table)
+        board.toggle(table.id) { _ in nil }
+        board.subscribed(to: UUID())
+        store.closeTable(won.id, board: board)
+        try require(board.matchID == table.id && board.onFrame != nil, "A rejected close released the board")
+        store.closeTable(other.id, board: board)
+        try require(store.openMatch == table.id && store.library.playTables?.count == 1
+            && board.matchID == table.id && board.status == .connected && board.onFrame != nil,
+            "Freeing an unrelated table interrupted the match")
+        store.closeTable(table.id, board: board)
+        try require(board.matchID == nil && board.onFrame == nil && store.openMatch == nil && store.library.active == nil,
+            "Freeing the active table kept its board reserved")
+
+        guard let dice = store.run("create", ["gameId": "qwixx", "members": members])?.view?.match,
+            let result = store.run("score", ["id": dice.id, "action": "score", "values": ["p0_blue": "4"]])?.view?.match
+        else { throw Check("Cannot finish Qwixx") }
+        store.rematch(result, board: board)
+        try require(store.openMatch != dice.id && store.library.active?.gameId == "qwixx" && board.matchID == nil,
+            "A manual game could not start a rematch without Bluetooth")
     }
 
     private static func verifyPractice(script: URL) throws {
@@ -131,12 +242,33 @@ extension EngineTests {
         ).lab
         try require(
             result?.session?.status == "won" && result?.session?.distribution[21][1] == 1
-                && result?.sound == "win" && result?.boardWrites?.first?.count == 20,
+                && result?.sound == "win" && result?.audienceSound == "win"
+                && result?.boardWrites?.first?.count == 20,
             "X01 practice did not decode a winning double bull and its feedback")
+        let doubles = try scenario.send("dartsLab", [
+            "action": "start", "values": ["mode": "bobs27"],
+        ]).lab
+        guard let saved = doubles?.data, doubles?.session?.target == "D1" else {
+            throw Check("Bob’s 27 did not start at double one")
+        }
+        let first = try scenario.send("dartsLab", [
+            "action": "throw", "data": saved, "values": ["sector": "1", "multiplier": "2"],
+        ]).lab
+        guard let progress = first?.data else { throw Check("Missing double practice progress") }
         let before = try scenario.send("dartsLab", ["action": "stats"]).lab?.reports
         try require(before?.isEmpty == true, "Practice changed the standings")
+        let restored = try scenario.send("dartsLab", ["action": "resume", "data": progress]).lab?.session
+        try require(
+            restored?.mode == "bobs27" && restored?.score == 29 && restored?.hits == 1
+                && restored?.visits == 0 && restored?.visitCount == 21 && restored?.target == "D1",
+            "The practice session should survive opening the reports")
         let people = try scenario.addPlayers(["Ada", "Ben"])
         let game = try scenario.start("darts", members: people, values: ["start": "101", "doubleOut": "true"])
+        let alternatives = try scenario.view("match", ["id": game.id, "checkoutPage": 1]).match
+        try require(
+            game.bestCheckout != nil && game.bestCheckout == game.checkouts.first
+                && alternatives?.checkoutPage == 1 && alternatives?.bestCheckout == game.bestCheckout,
+            "Viewing a second checkout page replaced the recommendation for the current throw")
         try scenario.send("board", ["id": game.id, "frame": "10.0@4.0@"])
         let report = try scenario.send("dartsLab", ["action": "stats"]).lab?.reports?.first
         try require(

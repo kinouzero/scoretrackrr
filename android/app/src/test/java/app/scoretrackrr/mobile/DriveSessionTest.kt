@@ -14,7 +14,7 @@ class DriveSessionTest {
     @Test fun manualPreviewInspectsBothLibrariesWithoutApplyingEither() = runBlocking {
         val file = DriveFile("f", "2", "2026-01-01T10:00:00Z", emptySet(), null)
         fun plan(sending: Boolean, data: String) =
-            DrivePlan(sending, file, "account", "local", "f:2", null, data)
+            DrivePlan(sending, DriveLibrary("account", listOf(file)), "local", null, data)
         suspend fun inspect(request: JSONObject): JSONObject {
             assertEquals("inspect", request.getString("op"))
             if (request.optString("data") == "broken") return payload("ok" to false)
@@ -25,8 +25,15 @@ class DriveSessionTest {
         val comparison = compareLibraries(plan(false, "cloud"), ::inspect)
         assertEquals(2, comparison.device.players)
         assertEquals(4, comparison.remote?.players)
-        assertNull(compareLibraries(plan(true, "broken"), ::inspect).remote)
+        val repair = compareLibraries(plan(true, "broken"), ::inspect)
+        assertNull(repair.remote)
+        assertTrue(repair.plan.repair)
         assertDriveFailure(DriveProblem.INVALID) { compareLibraries(plan(false, "broken"), ::inspect) }
+        val crowded = DriveLibrary("account", List(33) { index ->
+            file.copy(id = "f$index", parents = if (index == 0) emptySet() else setOf("f${index - 1}"))
+        })
+        val unreadable = DrivePlan(true, crowded, "local", null, "broken")
+        assertDriveFailure(DriveProblem.CAPACITY) { compareLibraries(unreadable, ::inspect) }
     }
 
     @Test fun driveSnapshotsDoNotRequireAFullRenderedView() = runBlocking {
@@ -79,9 +86,29 @@ class DriveSessionTest {
         assertThrows(IOException::class.java) {
             runBlocking {
                 applyDriveDownload(download, "before", { "before" },
-                    { payload("ok" to true, "state" to "state") }, { throw IOException() })
+                    { payload("ok" to true, "state" to "state") }, { throw IOException() },
+                    { error("must not prune drafts before the new library is saved") })
             }
         }
+    }
+
+    @Test fun aFailedCheckpointWriteNeverPublishesANewTransferTime() = runBlocking {
+        val upload = DriveResult("account", "local", "remote")
+        val previous = upload.checkpoint
+        assertDriveFailure(DriveProblem.STORAGE) {
+            upload.acknowledge(null, { error("Unexpected download") }, { false })
+        }
+        val installed = download.checkpointFor("restored")
+        assertDriveFailure(DriveProblem.STORAGE) {
+            download.acknowledge(previous, { installed }, { value ->
+                assertEquals(installed, value)
+                false
+            })
+        }
+        assertNull(download.acknowledge(previous, { null }, { error("Canceled installation") }))
+        assertEquals(previous, upload.acknowledge(previous, { error("Unexpected download") }, {
+            error("Idle checks must not rewrite the checkpoint")
+        }))
     }
 
     @Test fun acknowledgeUsesThePostMigrationExportAfterSaving() = runBlocking {
@@ -90,7 +117,7 @@ class DriveSessionTest {
             assertEquals("replace", request.getString("op"))
             assertEquals("cloud", request.getString("data"))
             payload("ok" to true, "view" to payload("name" to "loaded"), "state" to "private")
-        }, {
+        }, save = {
             assertEquals("private", it)
             local = "migrated"
         })

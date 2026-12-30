@@ -2,6 +2,8 @@ package app.scoretrackrr.mobile
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -118,6 +120,12 @@ internal fun DiceRoll(fields: List<JSONObject>, values: MutableMap<String, Strin
     Form(fields.filterNot { it in dice || it in kept }, values)
 }
 
+// A roll only supplies dice. The field default is not an explicit cell selection.
+internal fun JSONObject.chosenYamsCell(values: Map<String, String>): JSONObject? {
+    val selected = values[id] ?: return null
+    return list("choices").firstOrNull { it.id == selected }
+}
+
 internal fun MutableMap<String, String>.chooseYamsCategory(field: JSONObject, id: String) {
     if (field.value(this) != id) remove("points")
     this[field.id] = id
@@ -163,60 +171,92 @@ internal fun YamsPoints(scores: YamsScores, values: MutableMap<String, String>, 
 }
 
 @Composable
+internal fun YamsTotals(match: JSONObject) {
+    val players = match.list("players")
+    val active = players.indexOfFirst { it.optBoolean("active") }
+    val offset = rememberLazyListState()
+    LaunchedEffect(active) { if (active >= 0) offset.scrollToItem(active) }
+    LazyRow(Modifier.fillMaxWidth().padding(vertical = 5.dp), state = offset,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        items(players.size) { index ->
+            val current = index == active
+            val row = players[index]
+            val colors = MaterialTheme.colorScheme
+            Row(Modifier.clip(controlShape).background(if (current) colors.primary else colors.surfaceContainer)
+                .heightIn(min = 40.dp).padding(horizontal = 10.dp).semantics(mergeDescendants = true) { selected = current },
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val ink = if (current) colors.onPrimary else colors.onSurface
+                if (current) Icon(LineIcons.Play, null, Modifier.size(15.dp), tint = ink)
+                Text(row.name, Modifier.widthIn(max = 132.dp), color = ink, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                Text(row.getString("score"), color = ink, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun YamsGrid(match: JSONObject, selected: String?, choices: List<JSONObject>, choose: (String) -> Unit) {
     val categories = match.strings("categories")
     val players = match.list("players")
     val colors = MaterialTheme.colorScheme
     val enabledIds = choices.map { it.id }.toSet()
-    val screen = screenWidth()
-    val count = players.size.coerceAtLeast(1)
-    val width = ((screen - (if (wideScreen()) 280.dp else 164.dp)) / count).coerceIn(72.dp, 160.dp)
     val scroll = rememberScrollState()
     val active = players.indexOfFirst { it.optBoolean("active") }
-    val target = with(androidx.compose.ui.platform.LocalDensity.current) { width.roundToPx() * active }
-    LaunchedEffect(active, target) {
-        if (target > 0) scroll.scrollTo(target)
-    }
     CardFrame(Modifier.fillMaxWidth()) {
-        Column {
-            for (i in -1 until categories.size) {
-                val header = i < 0
-                Row(Modifier.fillMaxWidth().background(if (header) colors.surfaceContainer else colors.surface),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (header) tr(R.string.match_category) else categories[i],
-                        Modifier.width(116.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-                        fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.horizontalScroll(scroll)) {
-                        players.forEach { p ->
-                            val current = p.optBoolean("active")
-                            val available = current && i.toString() in enabledIds
-                            val grid = p.optJSONArray("grid")
-                            val checked = current && (header || selected == i.toString())
-                            val text = when {
-                                header -> p.name
-                                grid == null || grid.isNull(i) -> "·"
-                                else -> grid.getString(i)
-                            }
-                            Box(Modifier.width(width).height(44.dp)
-                                .background(when {
-                                    checked -> colors.primary
-                                    available -> colors.primaryContainer
-                                    else -> androidx.compose.ui.graphics.Color.Transparent
-                                })
-                                .then(if (available) Modifier.clickable { choose(i.toString()) }
-                                    .semantics { contentDescription = p.name + " " + categories[i] } else Modifier),
-                                contentAlignment = Alignment.Center) {
-                                if (available) Icon(LineIcons.Edit, null, Modifier.size(17.dp),
-                                    tint = if (checked) colors.onPrimary else colors.primary)
-                                else Text(text, Modifier.padding(horizontal = 4.dp), textAlign = TextAlign.Center,
-                                    fontSize = 12.sp, lineHeight = 14.sp, maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
-                                    color = if (checked) colors.onPrimary else colors.onSurface)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val width = ((maxWidth - 116.dp) / players.size.coerceAtLeast(1)).coerceAtLeast(72.dp)
+            val target = with(androidx.compose.ui.platform.LocalDensity.current) { width.roundToPx() * active }
+            LaunchedEffect(active, target) {
+                if (active >= 0) scroll.scrollTo(target)
+            }
+            Column {
+                for (i in -1..categories.size) {
+                    val header = i < 0
+                    val total = i == categories.size
+                    Row(Modifier.fillMaxWidth().background(if (header || total) colors.surfaceContainer else colors.surface),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        val label = when {
+                            header -> tr(R.string.match_category)
+                            total -> tr(R.string.match_total)
+                            else -> categories[i]
+                        }
+                        Text(label,
+                            Modifier.width(116.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                            fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.horizontalScroll(scroll)) {
+                            players.forEach { p ->
+                                val current = p.optBoolean("active")
+                                val available = current && i.toString() in enabledIds
+                                val grid = p.optJSONArray("grid")
+                                val checked = current && (header || selected == i.toString())
+                                val text = when {
+                                    header -> p.name
+                                    total -> p.getString("score")
+                                    grid == null || grid.isNull(i) -> "·"
+                                    else -> grid.getString(i)
+                                }
+                                Box(Modifier.width(width).heightIn(min = 48.dp)
+                                    .background(when {
+                                        checked -> colors.primary
+                                        available -> colors.primaryContainer
+                                        else -> androidx.compose.ui.graphics.Color.Transparent
+                                    })
+                                    .then(if (available) Modifier.clickable { choose(i.toString()) }
+                                        .semantics { contentDescription = p.name + " " + categories[i] } else Modifier),
+                                    contentAlignment = Alignment.Center) {
+                                    if (available) Icon(LineIcons.Edit, null, Modifier.size(17.dp),
+                                        tint = if (checked) colors.onPrimary else colors.primary)
+                                    else Text(text, Modifier.padding(horizontal = 4.dp), textAlign = TextAlign.Center,
+                                        fontSize = 12.sp, lineHeight = 14.sp, maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
+                                        color = if (checked) colors.onPrimary else colors.onSurface)
+                                }
                             }
                         }
                     }
+                    HorizontalDivider(color = colors.outlineVariant)
                 }
-                HorizontalDivider(color = colors.outlineVariant)
             }
         }
     }

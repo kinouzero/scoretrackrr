@@ -1,7 +1,10 @@
 <resources>
-    <string name="lab_title">Espace fléchettes</string>
-    <string name="lab_practice">Entraînement</string>
-    <string name="lab_stats">Statistiques</string>
+    <string name="lab_stats">Statistiques de fléchettes</string>
+    <string name="lab_stats_error">Impossible de charger les statistiques de fléchettes.</string>
+    <string name="lab_title">Entraînement aux fléchettes</string>
+    <string name="lab_bobs27">Bob’s 27</string>
+    <string name="lab_bobs27_help">Vous partez avec 27 points. Lancez trois fléchettes par double, de D1 à D20 puis au double bull. Chaque réussite rapporte la valeur du double. Si vous ratez les trois tirs, retirez cette valeur une fois. Terminez sans passer sous zéro pour gagner.</string>
+    <string name="lab_below_zero">Score négatif</string>
     <string name="lab_challenge">Défi</string>
     <string name="lab_clock">Tour de cadran</string>
     <string name="lab_clock_help">Visez les secteurs 1 à 20 dans l’ordre puis le bull. Les simples, doubles et triples comptent.</string>
@@ -24,7 +27,7 @@
     <string name="lab_start">Commencer l’entraînement</string>
     <string name="lab_finish">Nouvelle séance</string>
     <string name="lab_confirm">Remplacer cet entraînement ?</string>
-    <string name="lab_notice">La séance reste sur cet appareil jusqu’à son remplacement. Elle ne modifie pas les classements des parties.</string>
+    <string name="lab_notice">L’historique des entraînements reste sur cet appareil et ne modifie pas le classement des parties.</string>
     <string name="lab_timer">Durée du chrono</string>
     <string name="lab_untimed">Sans chrono</string>
     <string name="lab_timer_help">Le chrono continue si vous quittez cet écran.</string>
@@ -87,4 +90,29 @@
     <string name="lab_weak">Secteurs les moins touchés</string>
     <string name="lab_lights">Défi lumineux</string>
     <string name="lab_lights_help">La cible change à chaque lancer. En jaune, tous les anneaux comptent. Après 3 réussites, visez les doubles en vert. Après 6, les triples en violet. Chaque réussite vaut un point.</string>
+    <string name="lab_shanghai">Shanghai</string>
+    <string name="lab_shanghai_help">Jouez du 1 au 7. Seul le numéro en cours rapporte des points. Touchez son simple, son double et son triple en une volée pour gagner immédiatement.</string>
+    <string name="lab_killer">Killer</string>
+    <string name="lab_killer_help">Touchez votre double pour vous armer. Ensuite, chaque double touché retire une des trois vies de son propriétaire, y compris vous-même. Le dernier en vie gagne.</string>
+    <string name="lab_halve_it">Halve-It</string>
+    <string name="lab_halve_it_help">Première volée libre. Visez ensuite 20, 19, un double, 18, 17, un triple, 16, 15 et le centre. Trois échecs divisent votre score par deux, arrondi à l’entier inférieur.</string>
+    <string name="lab_baseball">Baseball</string>
+    <string name="lab_baseball_help">Jouez neuf manches, du 1 au 9. Sur le numéro de la manche, marquez un point par simple, deux par double ou trois par triple.</string>
+    <string name="lab_history">Historique des entraînements</string>
+    <string name="lab_history_failed">Historique des entraînements indisponible.</string>
+    <string name="lab_progressive">Progressif</string>
+    <string name="lab_progressive_help">Montez d’un niveau en cas de victoire et descendez d’un niveau en cas de défaite.</string>
+    <string name="lab_killer_empty">Ajoutez au moins deux profils dans Joueurs pour jouer au Killer.</string>
+    <string name="lab_order">Ordre de jeu</string>
+    <string name="lab_solo">Solo</string>
+    <string name="lab_killer_pick">Choisissez de 2 à 8 joueurs.</string>
+    <string name="lab_rivals">Doubles adverses</string>
+    <string name="lab_free">Volée libre</string>
+    <string name="lab_finished">Terminé</string>
+    <string name="lab_armed">Armé</string>
+    <string name="lab_win_rate">Victoires · 5 dernières séances</string>
+    <string name="lab_sessions">Séances</string>
+    <string name="lab_hat_trick">Hat Trick</string>
+    <string name="lab_white_horse">White Horse</string>
+    <string name="lab_big_checkout">Grande sortie</string>
 </resources>

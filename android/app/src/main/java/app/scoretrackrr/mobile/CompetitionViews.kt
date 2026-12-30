@@ -3,26 +3,33 @@ package app.scoretrackrr.mobile
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource as tr
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
-
-@Composable
-internal fun CompetitionButton(open: () -> Unit) {
-    OutlineButton(tr(R.string.event_all), LineIcons.Flag, Modifier.fillMaxWidth(), onClick = open)
-}
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 private fun stageTitle(stage: String) = when (stage) {
     "night" -> R.string.event_night
     "swiss" -> R.string.club_swiss
     "melee" -> R.string.club_melee
     "league" -> R.string.event_league
+    "championship" -> R.string.event_championship
     "groups" -> R.string.event_groups
     "A" -> R.string.event_group_a
     "B" -> R.string.event_group_b
@@ -36,6 +43,7 @@ private fun formatHint(format: String) = when (format) {
     "melee" -> R.string.club_melee_help
     "night" -> R.string.event_night_hint
     "league" -> R.string.event_league_hint
+    "championship" -> R.string.event_championship_hint
     "groups" -> R.string.event_groups_hint
     else -> R.string.event_knockout_hint
 }
@@ -44,7 +52,7 @@ private fun formatHint(format: String) = when (format) {
 internal fun CompetitionScreen(store: Engine, initial: String, close: () -> Unit, open: (JSONObject) -> Unit, started: () -> Unit) {
     val events = remember(store.view) { store.view.list("competitions") }
     var selected by rememberSaveable { mutableStateOf(initial) }
-    var creating by rememberSaveable { mutableStateOf(false) }
+    var creating by rememberSaveable { mutableStateOf(events.isEmpty()) }
     var setup by rememberSaveable { mutableStateOf("") }
     val event = events.find { it.id == selected }
     val game = store.view.list("games").find { it.id == setup }
@@ -52,7 +60,7 @@ internal fun CompetitionScreen(store: Engine, initial: String, close: () -> Unit
         if (store.busy) return
         when {
             setup.isNotEmpty() -> setup = ""
-            creating -> creating = false
+            creating && events.isNotEmpty() -> creating = false
             event != null -> selected = ""
             else -> close()
         }
@@ -66,6 +74,8 @@ internal fun CompetitionScreen(store: Engine, initial: String, close: () -> Unit
         event != null -> key(event.id) {
             CompetitionDetail(store, event, ::back, open, { setup = it })
         }
+        // Deleting the last saved event should return to the screen that opened this one.
+        events.isEmpty() -> LaunchedEffect(Unit) { close() }
         else -> Page {
             item {
                 EventHeader(tr(R.string.event_all), ::back)
@@ -84,10 +94,14 @@ internal fun CompetitionScreen(store: Engine, initial: String, close: () -> Unit
 }
 
 @Composable
-internal fun EventHeader(title: String, back: () -> Unit) {
+internal fun EventHeader(title: String, back: () -> Unit) = EventHeader(title, back) {}
+
+@Composable
+private fun EventHeader(title: String, back: () -> Unit, action: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = back) { Icon(LineIcons.ArrowLeft, tr(R.string.back)) }
         Title(title, Modifier.weight(1f))
+        action()
     }
 }
 
@@ -97,6 +111,7 @@ private fun NewCompetition(store: Engine, back: () -> Unit, created: (String) ->
     var format by rememberSaveable { mutableStateOf("night") }
     var teams by rememberSaveable { mutableStateOf(false) }
     var members by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var firstDay by rememberSaveable { mutableStateOf(LocalDate.now()) }
     var game by rememberSaveable { mutableStateOf("") }
     var edit by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val melee = format == "melee"
@@ -115,35 +130,74 @@ private fun NewCompetition(store: Engine, back: () -> Unit, created: (String) ->
     fun select(id: String) {
         if (id.isNotBlank() && id !in members && members.size < 16) members = members + id
     }
-    Page {
-        item { EventHeader(tr(R.string.event_new), back) }
-        item {
-            Panel {
-                OutlinedTextField(name, { if (it.length <= 60) name = it }, Modifier.fillMaxWidth(),
-                    singleLine = true, label = { Text(tr(R.string.event_name)) })
-                Choice(tr(R.string.event_format), format, listOf("night", "league", "groups", "knockout", "swiss", "melee")
-                    .map { it to tr(stageTitle(it)) }) {
-                        format = it
-                        if (it == "melee" && teams) { teams = false; members = emptyList(); game = "" }
-                    }
-                Muted(tr(formatHint(format)))
-                if (!melee) RosterTabs(teams) {
-                    if (teams != it) { teams = it; members = emptyList(); game = "" }
+    val focus = LocalFocusManager.current
+    val canSave = !store.busy && name.isNotBlank() && warning == null && ordered.size >= minimum &&
+        (format == "night" || selected != null)
+    fun save() {
+        focus.clearFocus()
+        store.run("competition", "format" to format, "name" to name, "teams" to teams,
+            "members" to members, "firstDay" to firstDay.toEpochDay(),
+            "gameId" to if (format == "night") "" else selected?.id) {
+            created(it.getString("savedId"))
+        }
+    }
+    val configuration: @Composable () -> Unit = {
+        Panel {
+            val label = tr(R.string.event_name)
+            OutlinedTextField(name, { if (it.length <= 60) name = it },
+                Modifier.fillMaxWidth().semantics { contentDescription = label },
+                singleLine = true, label = { Text(label) }, shape = controlShape,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+            Choice(tr(R.string.event_format), format, listOf("night", "league", "championship", "groups", "knockout", "swiss", "melee")
+                .map { it to tr(stageTitle(it)) }) {
+                    focus.clearFocus()
+                    format = it
+                    if (it == "melee" && teams) { teams = false; members = emptyList(); game = "" }
                 }
-                if (format != "night") Choice(tr(R.string.stats_game), selected?.id.orEmpty(),
-                    games.map { it.id to it.name }) { game = it }
+            Muted(tr(formatHint(format)))
+            if (format == "championship") DateChoice(tr(R.string.event_first_day), firstDay,
+                minimum = LocalDate.ofEpochDay(0), maximum = LocalDate.of(2199, 12, 31)) { firstDay = it }
+            if (!melee) RosterTabs(teams) {
+                focus.clearFocus()
+                if (teams != it) { teams = it; members = emptyList(); game = "" }
+            }
+            if (format != "night") Choice(tr(R.string.stats_game), selected?.id.orEmpty(),
+                games.map { it.id to it.name }) { focus.clearFocus(); game = it }
+        }
+    }
+    val lineup: @Composable () -> Unit = {
+        Panel {
+            SetupLineup(rows, players, teams, ordered, minimum, 16, { members = it },
+                { focus.clearFocus(); select(it) }, store.view.list("friendGroups")) { focus.clearFocus(); edit = it }
+            if (warning != null) Text(tr(warning), color = MaterialTheme.colorScheme.error)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val split = maxWidth >= 760.dp * scale
+        val pinned = maxHeight >= 240.dp * scale
+        val compact = maxWidth < 300.dp * scale
+        val header: @Composable () -> Unit = {
+            EventHeader(tr(R.string.event_new), back) {
+                if (compact) FilledIconButton(::save, enabled = canSave) {
+                    Icon(LineIcons.Check, tr(R.string.event_save))
+                } else SoftButton(tr(R.string.event_save), LineIcons.Check, enabled = canSave, onClick = ::save)
             }
         }
-        item {
-            Panel {
-                SetupLineup(rows, players, teams, ordered, minimum, 16, { members = it }, ::select, store.view.list("friendGroups")) { edit = it }
-                if (warning != null) Text(tr(warning), color = MaterialTheme.colorScheme.error)
-                Primary(tr(R.string.event_save), LineIcons.Check, !store.busy && name.isNotBlank() &&
-                    warning == null && ordered.size >= minimum && (format == "night" || selected != null)) {
-                    store.run("competition", "format" to format, "name" to name, "teams" to teams,
-                        "members" to members, "gameId" to if (format == "night") "" else selected?.id) {
-                        created(it.getString("savedId"))
+        Column(verticalArrangement = spacing) {
+            if (pinned) header()
+            LazyColumn(contentPadding = bottomGap, verticalArrangement = spacing) {
+                // In landscape the keyboard can leave just one field's worth of height.
+                if (!pinned) item("header") { header() }
+                if (split) item("panels") {
+                    Row(horizontalArrangement = spacing) {
+                        Box(Modifier.weight(1f)) { configuration() }
+                        Box(Modifier.weight(1.25f)) { lineup() }
                     }
+                } else {
+                    item("configuration") { configuration() }
+                    item("lineup") { lineup() }
                 }
             }
         }
@@ -163,6 +217,7 @@ private fun CompetitionDetail(store: Engine, event: JSONObject, back: () -> Unit
     var page by rememberSaveable { mutableIntStateOf(0) }
     val matches = remember(store.view) { store.view.list("matches").associateBy { it.id } }
     val format = event.optString("format")
+    val championship = format == "championship"
     val table = event.list("table")
     val played = event.list("played").asReversed()
     val pending = matches[event.optString("pending")]
@@ -179,7 +234,11 @@ private fun CompetitionDetail(store: Engine, event: JSONObject, back: () -> Unit
         if (pending != null) item {
             Primary(tr(R.string.resume) + " · " + pending.name, LineIcons.Play, !store.busy) { open(pending) }
         } else if (next != null) item {
-            NextFixture(store, next, event.optBoolean("teams"), launch)
+            NextFixture(store, event, next, launch)
+        }
+        val schedule = event.list("schedule")
+        if (schedule.isNotEmpty() && !event.optBoolean("finished")) item {
+            ChampionshipSchedule(schedule)
         }
         if (format == "night" && next != null) item {
             OutlineButton(tr(R.string.play_attendees), LineIcons.Teams, Modifier.fillMaxWidth()) { tool = "night" }
@@ -214,7 +273,8 @@ private fun CompetitionDetail(store: Engine, event: JSONObject, back: () -> Unit
                 played.drop(index * 10).take(10).forEach { round ->
                     matches[round.id]?.let { match ->
                         Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(!store.busy) { open(match) }) {
-                            Text(tr(stageTitle(round.optString("stage"))) + round.optString("round").let { if (it.isEmpty()) "" else " " + it } + " · " + round.name)
+                            val label = if (championship) R.string.event_match_day else stageTitle(round.optString("stage"))
+                            Text(tr(label) + round.optString("round").let { if (it.isEmpty()) "" else " " + it } + " · " + round.name)
                             Muted(round.optString("summary"))
                         }
                     }
@@ -222,9 +282,10 @@ private fun CompetitionDetail(store: Engine, event: JSONObject, back: () -> Unit
                 if (pages > 1) MatchPager(index, pages, !store.busy) { page = it }
             }
         }
-        if (format == "night" && next != null && played.isNotEmpty()) item {
-            SoftButton(tr(R.string.event_finish), LineIcons.Flag, Modifier.fillMaxWidth(), !store.busy) {
-                confirm = "finishNight"
+        if ((format == "night" || championship) && next != null && played.isNotEmpty()) item {
+            SoftButton(tr(if (championship) R.string.event_finish_championship else R.string.event_finish),
+                LineIcons.Flag, Modifier.fillMaxWidth(), !store.busy) {
+                confirm = if (championship) "finishChampionship" else "finishNight"
             }
         }
         item {
@@ -234,30 +295,106 @@ private fun CompetitionDetail(store: Engine, event: JSONObject, back: () -> Unit
         }
     }
     if (confirm.isNotEmpty()) {
-        val delete = confirm == "deleteCompetition"
-        Confirm(if (delete) tr(R.string.event_delete) + "\n" + tr(R.string.event_keep) else tr(R.string.event_end),
+        // Confirm dismisses the dialog before it calls the acceptance handler.
+        val command = confirm
+        val delete = command == "deleteCompetition"
+        Confirm(if (delete) tr(R.string.event_delete) + "\n" + tr(R.string.event_keep)
+            else tr(if (championship) R.string.event_end_championship else R.string.event_end),
             { confirm = "" }) {
-            val command = confirm
-            confirm = ""
-            store.run(command, "id" to event.id) { if (delete) back() }
+            store.run(command, "id" to event.id)
         }
     }
 }
 
 @Composable
-private fun NextFixture(store: Engine, next: JSONObject, teams: Boolean, launch: (String) -> Unit) {
-    var selected by rememberSaveable { mutableStateOf("") }
+private fun NextFixture(store: Engine, event: JSONObject, next: JSONObject, launch: (String) -> Unit) {
+    val teams = event.optBoolean("teams")
     val games = sortedByName(store.view, "games").filter { it.id in next.strings("games") }
-    val game = games.find { it.id == selected } ?: games.firstOrNull()
     val available = store.view.list(if (teams && !next.has("pairs")) "teams" else "players").map { it.id }.toSet()
+    val championship = event.optString("format") == "championship"
     Panel {
         Title(tr(R.string.event_next) + " · " + tr(stageTitle(next.optString("stage"))))
-        if (next.has("round")) Title(tr(R.string.club_round) + " " + next.getInt("round"))
+        if (next.has("round")) Title(tr(if (championship) R.string.event_match_day else R.string.club_round) + " " + next.getInt("round"))
         if (next.has("bye")) Muted(tr(R.string.club_bye) + " · " + next.getString("bye"))
         Text(next.strings("names").joinToString(" · "))
-        if (game != null && available.containsAll(next.strings("ids"))) {
-            if (games.size > 1) Choice(tr(R.string.stats_game), game.id, games.map { it.id to it.name }) { selected = it }
-            Primary(tr(R.string.event_play) + " · " + game.name, LineIcons.Play, !store.busy) { launch(game.id) }
+        if (games.isNotEmpty() && available.containsAll(next.strings("ids"))) {
+            key(next.strings("ids")) { FixtureControls(store, event, next, games, launch) }
         } else Text(tr(R.string.event_missing), color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+private fun ChampionshipSchedule(days: List<JSONObject>) {
+    val current = days.indexOfFirst { item -> item.list("fixtures").any { it.optBoolean("active") } }
+    var page by rememberSaveable(days.first().getInt("round")) { mutableIntStateOf(-1) }
+    val index = (if (page < 0) current else page).coerceIn(days.indices)
+    val day = days[index]
+    Panel {
+        Section(LineIcons.Clock, tr(R.string.event_schedule) + " · " + tr(R.string.event_match_day) + " " + day.getInt("round"))
+        Muted(LocalDate.ofEpochDay(day.getLong("day")).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
+        day.list("fixtures").forEach { pair ->
+            val names = pair.strings("names").joinToString(" · ")
+            val label = pair.optString("summary").ifEmpty { names }
+            val active = pair.optBoolean("active")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
+                if (active) Icon(LineIcons.Play, tr(R.string.event_next), tint = MaterialTheme.colorScheme.primary)
+                else if (pair.has("summary")) Icon(LineIcons.Check, tr(R.string.state_finished))
+                Text(label, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            }
+        }
+        if (day.has("bye")) Muted(tr(R.string.club_bye) + " · " + day.getString("bye"))
+        if (days.size > 1) MatchPager(index, days.size, true) { page = it }
+    }
+}
+
+@Composable
+private fun FixtureControls(store: Engine, event: JSONObject, next: JSONObject,
+                            games: List<JSONObject>, launch: (String) -> Unit) {
+    val ids = next.strings("ids")
+    val poll = next.optJSONObject("vote")
+    val count = poll?.optInt("count") ?: 0
+    var voting by rememberSaveable { mutableStateOf(false) }
+    var selected by rememberSaveable(count) { mutableStateOf("") }
+    fun submit(game: String) {
+        store.run("voteNight", "id" to event.id, "expected" to event.list("played").size,
+            "gameId" to game, "owner" to ids.getOrNull(count), "count" to count) {
+            voting = false
+            selected = ""
+        }
+    }
+    if ((voting || poll != null) && count < ids.size) {
+        Title(tr(R.string.event_pass_to) + " · " + next.strings("names")[count])
+        Choice(tr(R.string.event_vote) + " " + (count + 1) + " / " + ids.size, selected,
+            listOf("" to tr(R.string.event_choose_game)) + games.map { it.id to it.name }) { selected = it }
+        Primary(tr(R.string.event_vote_confirm), LineIcons.Check, !store.busy && games.any { it.id == selected }) {
+            submit(selected)
+        }
+    } else {
+        val results = poll?.list("results").orEmpty()
+        val leaders = results.takeWhile { it.getInt("count") == results.first().getInt("count") }.map { it.id }
+        val choices = games.filter { leaders.isEmpty() || it.id in leaders }
+        if (results.isNotEmpty()) {
+            Title(tr(R.string.event_votes))
+            results.forEach { item ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
+                    Text(games.first { it.id == item.id }.name, Modifier.weight(1f))
+                    Title(item.getInt("count").toString())
+                }
+            }
+            if (leaders.size > 1) Muted(tr(R.string.event_vote_tie))
+        }
+        val game = choices.firstOrNull { it.id == selected } ?: choices.first()
+        if (choices.size > 1) Choice(tr(R.string.stats_game), game.id, choices.map { it.id to it.name }) { selected = it }
+        Primary(tr(R.string.event_play) + " · " + game.name, LineIcons.Play, !store.busy) { launch(game.id) }
+    }
+    if (voting || poll != null) {
+        OutlineButton(tr(R.string.event_vote_clear), LineIcons.Replay, Modifier.fillMaxWidth(), !store.busy) {
+            if (count > 0) submit("") else voting = false
+        }
+    } else if (event.optString("format") == "night" && games.size > 1) {
+        OutlineButton(tr(R.string.event_vote_start), LineIcons.Check, Modifier.fillMaxWidth(), !store.busy) {
+            voting = true
+            selected = ""
+        }
     }
 }

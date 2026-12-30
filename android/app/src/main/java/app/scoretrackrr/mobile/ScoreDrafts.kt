@@ -17,10 +17,21 @@ internal data class ScoreDraft(
     companion object {
         fun defaults(action: String) = if (action == "visit") mapOf("total" to "") else emptyMap()
 
+        private fun hasInput(action: String, fields: Map<String, String>): Boolean {
+            if (action != "visit") return fields.isNotEmpty()
+            return fields.any { (key, value) ->
+                when (key) {
+                    "total" -> value.isNotEmpty()
+                    "checkout" -> value != "false"
+                    else -> true
+                }
+            }
+        }
+
         fun edit(previous: ScoreDraft?, id: String, revision: String, action: String, initial: String,
                  fields: Map<String, String>): ScoreDraft? {
             val saved = previous?.takeIf { it.id == id && it.revision == revision }?.values.orEmpty()
-            val next = if (fields == defaults(action)) saved - action else saved + (action to fields)
+            val next = if (hasInput(action, fields)) saved + (action to fields) else saved - action
             return if (next.isEmpty() && action == initial) null else ScoreDraft(id, revision, action, next)
         }
 
@@ -28,10 +39,13 @@ internal data class ScoreDraft(
             val row = JSONObject(text)
             if (row.id != id || revision.isBlank() || row.getString("revision") != revision) return null
             val fields = row.getJSONObject("values")
-            ScoreDraft(id, revision, row.getString("action"), fields.keys().asSequence().associateWith { key ->
+            val action = row.getString("action")
+            val values = fields.keys().asSequence().associateWith { key ->
                 val data = fields.getJSONObject(key)
                 data.keys().asSequence().associateWith { data.get(it) as String }
-            })
+            }.filter { (key, data) -> hasInput(key, data) }
+            if (action == "visit" && values.isEmpty()) return null
+            ScoreDraft(id, revision, action, values)
         }.getOrNull()
 
         fun restore(text: String, match: JSONObject): ScoreDraft? {
@@ -41,8 +55,24 @@ internal data class ScoreDraft(
     }
 }
 
+// Drive replaces the library, but a device-local draft can still belong to the same turn.
+internal fun expiredDrafts(saved: Map<String, *>, library: JSONObject): Set<String> {
+    if (saved.isEmpty()) return emptySet()
+    val expired = saved.keys.toMutableSet()
+    for (match in library.list("matches")) {
+        val text = saved[match.id] as? String ?: continue
+        if (ScoreDraft.restore(text, match) != null) expired.remove(match.id)
+    }
+    return expired
+}
+
 internal class ScoreDrafts(private val prefs: SharedPreferences) {
     fun clear() = prefs.edit { clear() }
+
+    fun prune(library: JSONObject) {
+        val expired = expiredDrafts(prefs.all, library)
+        if (expired.isNotEmpty()) prefs.edit { expired.forEach { remove(it) } }
+    }
 
     fun read(match: JSONObject): ScoreDraft? {
         val text = prefs.getString(match.id, null) ?: return null

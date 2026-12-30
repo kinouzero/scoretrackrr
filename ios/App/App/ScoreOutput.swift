@@ -6,10 +6,33 @@ final class ScoreOutput {
   weak var board: GranBoard?
   weak var store: ScoreStore?
   private var synthesizer: AVSpeechSynthesizer?
+  private var voiceLanguage: String?
+  private var catalog: Task<AnnouncementVoices, Never>?
+  private var pendingSpeech: Task<Void, Never>?
+  private var pendingLines = [String]()
+  private lazy var reactions = AnnouncementReactions()
+
+  private var repliesEnabled: Bool {
+    UserDefaults.standard.object(forKey: "announcementReplies") as? Bool ?? true
+  }
   private var live: AnyObject?
   private var previous: Match?
 
+  // Voice enumeration can take longer than a frame. Keep it off the scoring path.
+  @discardableResult
+  func loadVoices(for language: String, refresh: Bool = false) -> Task<AnnouncementVoices, Never> {
+    if !refresh, let catalog, voiceLanguage == language { return catalog }
+    if voiceLanguage != language { silence() }
+    voiceLanguage = language
+    let task = Task.detached { Announcer.voices(for: language) }
+    catalog = task
+    return task
+  }
+
   func silence() {
+    pendingSpeech?.cancel()
+    pendingSpeech = nil
+    pendingLines.removeAll()
     synthesizer?.stopSpeaking(at: .immediate)
   }
 
@@ -26,7 +49,9 @@ final class ScoreOutput {
     guard let store, let match = store.library.match, controlsAllowed(match),
       match.remoteMatch(controls: true).accepts(command)
     else { return false }
-    return store.run("remote", command.parameters) != nil
+    guard let result = store.run("remote", command.parameters) else { return false }
+    DartsSound.shared.play(result.sound, audienceSound: result.audienceSound)
+    return true
   }
 
   func publish(store: ScoreStore, operation: String = "") {
@@ -35,17 +60,26 @@ final class ScoreOutput {
     let external = store.foreground && prefs.bool(forKey: "externalScores")
     let activity = prefs.bool(forKey: "liveScores")
     let announcements = prefs.bool(forKey: "spokenScores")
+    if !store.foreground {
+      catalog = nil
+    } else if announcements {
+      loadVoices(for: appLanguage)
+    }
     let current = store.library.match
     let previousMatch = previous
     previous = current
-    if !announcements || !store.foreground { silence() }
+    if !announcements || !store.foreground
+      || ["pause", "cancel", "deleteMatch"].contains(operation)
+    {
+      silence()
+    }
     if announcements, store.foreground, !store.listening,
       let match = current,
       ["score", "correct", "board", "undo", "create", "resume", "rematch", "remote", "handoff"]
         .contains(operation),
       match.revision != previousMatch?.revision || match.id != previousMatch?.id
     {
-      announce(match, after: previousMatch, undo: operation == "undo")
+      announce(match, after: previousMatch, operation: operation)
     }
     let display = external ? store.library.audience(for: store.openMatch) : nil
     if ExternalScore.shared.match != display { ExternalScore.shared.match = display }
@@ -59,49 +93,50 @@ final class ScoreOutput {
     }
   }
 
-  private func announce(_ match: Match, after previous: Match?, undo: Bool) {
+  private func announce(_ match: Match, after previous: Match?, operation: String) {
     guard match.status == "in_progress" || match.status == "finished" else { return }
-    let same = previous?.id == match.id
-    var parts: [String] = undo ? [L("Score undone")] : []
-    let changed = match.players.filter { player in
-      same && previous?.players.first(where: { $0.id == player.id })?.score != player.score
-    }
-    if !changed.isEmpty {
-      let suffix = match.gameId == "darts" ? " " + L("points remaining") : ""
-      parts.append(changed.map { $0.name + " " + $0.score + suffix }.joined(separator: ", "))
-    }
-    if match.status == "finished" {
-      let winners = match.players.filter(\.winner).map(\.name)
-      parts.append(
-        winners.isEmpty ? L("Tie") : L("Victory") + " " + winners.joined(separator: ", "))
-    } else if match.pendingOwner == nil, let active = match.players.first(where: \.active) {
-      let thrower = active.member ?? active.name
-      if !same || previous?.players.first(where: \.active)?.id != active.id
-        || previous?.players.first(where: \.active)?.member != active.member
-        || previous?.pendingOwner != nil
-      {
-        parts.append(L("Next player") + " " + thrower)
+    let parts = Announcer.lines(for: match, after: previous, operation: operation)
+    let message = reactions.message(
+      parts, event: .newScore(match, after: previous, operation: operation),
+      style: Announcer.style(), language: appLanguage, enabled: repliesEnabled)
+    guard !message.isEmpty else { return }
+    // A quick press on the board should not cut off the just-completed visit.
+    let handoff =
+      previous?.id == match.id && previous?.pendingOwner != nil && match.pendingOwner == nil
+      && previous?.draftRevision == match.draftRevision
+    speak(message, enqueue: handoff)
+  }
+
+  func previewAnnouncement() {
+    let message = reactions.preview(
+      style: Announcer.style(), language: appLanguage, enabled: repliesEnabled,
+      voice: Announcer.selection(appLanguage))
+    speak(message)
+  }
+
+  private func speak(_ text: String, enqueue: Bool = false) {
+    if !enqueue { silence() }
+    let language = appLanguage
+    let voices = loadVoices(for: language)
+    pendingLines.append(text)
+    guard pendingSpeech == nil else { return }
+    // A board handoff can arrive while the first voice lookup is still in flight.
+    pendingSpeech = Task {
+      let available = await voices.value
+      guard !Task.isCancelled else { return }
+      defer {
+        pendingSpeech = nil
+        pendingLines.removeAll()
       }
-      if match.gameId == "darts", let route = match.checkouts.first {
-        let words = route.map { code -> String in
-          if code == "DB" || code == "D25" { return L("Double bull") }
-          if code == "SB" || code == "B" || code == "25" { return "Bull" }
-          guard let first = code.first, ["S", "D", "T"].contains(first),
-            Int(code.dropFirst()) != nil
-          else { return code }
-          let prefix = first == "D" ? L("Double") : first == "T" ? L("Triple") : ""
-          return prefix + " " + code.dropFirst()
-        }
-        parts.append(L("Suggested checkout") + " " + words.joined(separator: ", "))
+      guard language == appLanguage else { return }
+      for line in pendingLines {
+        guard let speech = Announcer.utterance(line, language: language, voices: available)
+        else { continue }
+        let voice = synthesizer ?? AVSpeechSynthesizer()
+        synthesizer = voice
+        voice.usesApplicationAudioSession = false
+        voice.speak(speech)
       }
     }
-    guard !parts.isEmpty else { return }
-    silence()
-    let speech = AVSpeechUtterance(string: parts.joined(separator: ". "))
-    speech.voice = AVSpeechSynthesisVoice(language: appLanguage == "fr" ? "fr-FR" : "en-US")
-    let voice = synthesizer ?? AVSpeechSynthesizer()
-    synthesizer = voice
-    voice.usesApplicationAudioSession = false
-    voice.speak(speech)
   }
 }

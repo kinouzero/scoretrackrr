@@ -51,6 +51,109 @@ it('keeps game nights, ties, quick starts and local/cloud scores consistent', ()
   expect(call('deleteCompetition', { id }).view.matches.length).toBe(2);
 });
 it.each([
+  [
+    'azul',
+    { p0_track: '60', p0_rows: '1', p1_track: '46', p1_rows: '2', p2_track: '48', p2_rows: '1' },
+  ],
+  [
+    'splendor',
+    {
+      p0_prestige: '15',
+      p1_prestige: '12',
+      p2_prestige: '12',
+      p1_developments: '8',
+      p2_developments: '9',
+    },
+  ],
+  [
+    'ticket-to-ride',
+    {
+      p0_routes: '90',
+      p1_routes: '50',
+      p1_completed: '2',
+      p2_routes: '40',
+      p2_completed: '1',
+      p2_longest: 'true',
+    },
+  ],
+  ['cabo', { p0: '3', p1: '6', p2: '11' }],
+] as const)(
+  'uses the %s tiebreak below first place for game nights, Elo and replay',
+  (gameId, values) => {
+    const { call, play, score } = start('night', 3);
+    const { id } = play(gameId);
+    if (gameId === 'cabo') score(id, { p0: '10', p1: '95', p2: '90' });
+    const after = score(id, values);
+    expect(call('match', { id }).view.match.players).toMatchObject([
+      { rank: 1 },
+      { rank: 2 },
+      { rank: 3 },
+    ]);
+    expect(after.table).toMatchObject([
+      { name: 'P0', points: 2, rank: 1 },
+      { name: 'P1', points: 1, rank: 2 },
+      { name: 'P2', points: 0, rank: 3 },
+    ]);
+    const next = nativeClient();
+    expect(next('init', { state: call('snapshot').export }).view.competitions[0]).toEqual(after);
+    expect(next('insights', { action: 'season', gameId }).season.rows).toMatchObject([
+      { name: 'P0', rating: 1516 },
+      { name: 'P1', rating: 1500 },
+      { name: 'P2', rating: 1484 },
+    ]);
+  },
+);
+
+it('keeps seats while exposing final places and tied winners outside a competition', () => {
+  const call = openSession();
+  const members = addPlayers(call, 4);
+  const match = call('create', { gameId: 'azul', members }).view.match;
+  expect(match.players[0]).not.toHaveProperty('rank');
+  const { view } = call('score', {
+    id: match.id,
+    action: 'score',
+    values: {
+      p0_track: '48',
+      p0_rows: '1',
+      p1_track: '46',
+      p1_rows: '2',
+      p2_track: '60',
+      p2_rows: '1',
+      p3_track: '60',
+      p3_rows: '1',
+    },
+  });
+  const expected = [
+    { name: 'P0', score: '50', rank: 4, winner: false },
+    { name: 'P1', score: '50', rank: 3, winner: false },
+    { name: 'P2', score: '62', rank: 1, winner: true },
+    { name: 'P3', score: '62', rank: 1, winner: true },
+  ];
+  expect(view.match.players).toMatchObject(expected);
+  const restored = nativeClient();
+  restored('init', { state: call('snapshot').export });
+  expect(restored('match', { id: match.id }).view.match.players).toMatchObject(expected);
+});
+
+it('recalculates shared places after correcting the secondary score without changing totals', () => {
+  const { call, play, score } = start('night', 3);
+  const { id } = play('azul');
+  score(id, { p0_track: '60', p1_track: '46', p1_rows: '2', p2_track: '48', p2_rows: '1' });
+  const { revision } = call('match', { id }).view.match;
+  const { view } = call('correct', { id, revision, sequence: 2, values: { t2: '2' } });
+  expect(view.competitions[0].table).toMatchObject([
+    { points: 2, rank: 1 },
+    { points: 1, rank: 2 },
+    { points: 1, rank: 2 },
+  ]);
+  expect(view.match.players).toMatchObject([
+    { score: '60', rank: 1 },
+    { score: '50', rank: 2 },
+    { score: '50', rank: 2 },
+  ]);
+});
+
+it.each([
   ['league', 5, 10],
   ['knockout', 5, 4],
   ['groups', 6, 9],
@@ -233,9 +336,9 @@ it('rotates every partnership once, reuses teams and credits each person includi
   expect(event().table).toHaveLength(5);
   for (const person of event().table) {
     expect(person.played).toBe(4);
+    expect(person.wins).toBe(2);
     expect(person.points).toBe(person.wins * 3);
   }
-  expect(event().table.reduce((n: number, p: { wins: number }) => n + p.wins, 0)).toBe(10);
   const data = JSON.parse(call('snapshot').export);
   expect(nativeClient()('init', { state: JSON.stringify(data) }).view.competitions[0]).toEqual(
     event(),
@@ -243,6 +346,37 @@ it('rotates every partnership once, reuses teams and credits each person includi
   data.competitions[0].members.reverse();
   nativeClient()('init', { state: JSON.stringify(data) }, false);
 });
+it.each([true, false])(
+  'resumes a mêlée with its original opening order (balanced %s)',
+  (balanced) => {
+    const call = openSession();
+    const members = addPlayers(call, 5);
+    const gameId = 'darts';
+    const competitionId = call('competition', {
+      format: 'melee',
+      name: 'Doubles',
+      members,
+      gameId,
+    }).savedId;
+    const data = JSON.parse(call('snapshot').export);
+    expect(data.competitions[0].balancedOpeners).toBe(true);
+    if (!balanced) delete data.competitions[0].balancedOpeners;
+    call('replace', { data: JSON.stringify(data) });
+    const fixture = { competitionId, gameId, values: { start: '101', entry: 'visit' } };
+    const first = call('create', { ...fixture, expected: 0 }).view.match;
+    expect(first.players[0].name).toBe(balanced ? 'P2 & P3' : 'P4 & P1');
+    const resumed = nativeClient();
+    const pending = resumed('init', { state: call('snapshot').export }).view.competitions[0];
+    expect(pending.pending).toBe(first.id);
+    const score = (id: string) =>
+      resumed('score', { id, action: 'visit', values: { total: '101' } });
+    score(first.id);
+    score(resumed('create', { ...fixture, expected: 1 }).view.match.id);
+    const state = resumed('snapshot').export;
+    const restored = nativeClient()('init', { state }).view.competitions[0];
+    expect(restored.next.names[0]).toBe(balanced ? 'P2 & P4' : 'P0 & P3');
+  },
+);
 it('keeps ordered friend groups separate from teams and prunes deleted profiles', () => {
   const { call, members } = start('league', 4);
   call('deleteCompetition', { id: call('view').view.competitions[0].id });

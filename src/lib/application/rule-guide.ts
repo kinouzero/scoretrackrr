@@ -96,6 +96,44 @@ function number(value: JsonValue | undefined, fallback: number): number {
 }
 
 const sheetSources: Record<ScoreSheetId, readonly RuleSource[]> = {
+  punto: [
+    {
+      key: 'sheet-punto',
+      url: 'https://gamewright.com/pdfs/Rules/gamewright_PuntoRules_english_12.19.18-1.pdf',
+    },
+  ],
+  cabo: [{ key: 'sheet-cabo', url: 'https://beziergames.com/pages/cabo' }],
+  trio: [{ key: 'sheet-trio', url: 'https://www.cocktailgames.com/jeu/trio/' }],
+  carcassonne: [{ key: 'sheet-carcassonne', url: 'https://www.zmangames.com/game/carcassonne/' }],
+  'ticket-to-ride': [
+    { key: 'sheet-ticket-to-ride', url: 'https://www.daysofwonder.com/game/ticket-to-ride/' },
+  ],
+  azul: [
+    {
+      key: 'sheet-azul',
+      url: 'https://cdn.svc.asmodee.net/production-unboxnowcom/uploads/2022/04/en-azul-rules.pdf',
+    },
+  ],
+  splendor: [
+    {
+      key: 'sheet-splendor',
+      url: 'https://cdn.svc.asmodee.net/production-unboxnowcom/uploads/2022/02/Splendor-EN.pdf',
+    },
+  ],
+  poker: [{ key: 'sheet-poker', url: 'https://bicyclecards.com/how-to-play/basics-of-poker' }],
+  'american-pool': [
+    {
+      key: 'sheet-american-pool',
+      url: 'https://wpapool.com/wp-content/uploads/2026/01/2026.01.02-WPA-Rules.pdf',
+    },
+  ],
+  'english-pool': [
+    {
+      key: 'sheet-english-pool',
+      url: 'https://wepf.org/docs/International%20Eightball%20Rules%20%28Revision%202b%20-%20Jan%202023%29%20A4%20booklet.pdf',
+    },
+  ],
+  snooker: [{ key: 'sheet-snooker', url: 'https://www.wpbsa.com/rules/' }],
   skyjo: [
     {
       key: 'sheet-skyjo',
@@ -146,16 +184,32 @@ export function ruleGuide(match: MatchRecord): RuleGuide {
     const spec = scoreSheetSpec(sheetId);
     return {
       id: sheetId,
-      goal: { key: spec.lowest ? 'scoreSheet.lowest' : 'scoreSheet.highest' },
+      goal: {
+        key:
+          sheetId === 'trio'
+            ? 'scoreSheet.trio.goal'
+            : spec.lowest
+              ? 'scoreSheet.lowest'
+              : 'scoreSheet.highest',
+      },
       play: [{ key: `scoreSheet.${sheetId}.hint` }],
       scoring: [
         { label: { key: 'scoreSheet.points' }, value: { key: `scoreSheet.${sheetId}.scoring` } },
       ],
       notes: [],
       ending: [
-        spec.target
-          ? { key: 'scoreSheet.threshold', values: { target: spec.target } }
-          : { key: spec.final ? 'scoreSheet.finalEnd' : 'scoreSheet.manualEnd' },
+        sheetId === 'trio'
+          ? { key: 'scoreSheet.trio.goal' }
+          : spec.target
+            ? { key: 'scoreSheet.threshold', values: { target: spec.target } }
+            : {
+                key:
+                  sheetId === 'poker'
+                    ? 'scoreSheet.cashOut'
+                    : spec.final
+                      ? 'scoreSheet.finalEnd'
+                      : 'scoreSheet.manualEnd',
+              },
       ],
       sources: sheetSources[sheetId],
     };

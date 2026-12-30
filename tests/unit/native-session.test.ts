@@ -29,7 +29,7 @@ it('opens every 0.2 recovery match, replays its complete history and round-trips
   });
   const call = nativeClient('fr');
   const restored = call('init', { state });
-  expect(restored.view.games).toHaveLength(21);
+  expect(restored.view.games).toHaveLength(32);
   expect(restored.view.matches).toHaveLength(demoMatchIds.length);
   expect(restored.view.teams).toHaveLength(3);
   expect(JSON.parse(restored.state)).toMatchObject({
@@ -171,15 +171,18 @@ it('refreshes match labels and standings after a language change and a cloud rep
   expect(restored.stats).toContainEqual(expect.objectContaining({ name: 'Updated', losses: 1 }));
 });
 
-it('clears the physical change-button lock when a different match resumes', () => {
+it('keeps the physical change-button lock specific to each paused match', () => {
   const { call, members } = roster();
   const { id } = call('create', { gameId: 'darts', members }).view.match;
   const next = call('create', { gameId: 'darts', members }).view.match;
   call('board', { id: next.id, frame: '3.4@3.4@3.4@' });
-  const resumed = call('resume', { id });
-  expect(JSON.parse(resumed.state).pendingChange).toBeUndefined();
-  expect(call('resume', { id: next.id }).view.match.pendingOwner).toBeUndefined();
-  expect(call('board', { id: next.id, frame: '3.4@' }).sound).toBe('triple');
+  expect(call('resume', { id }).view.match.pendingOwner).toBeUndefined();
+  const state = call('board', { id, frame: '3.4@3.4@3.4@' }).state;
+  call('init', { state });
+  expect(call('resume', { id: next.id }).view.match.pendingOwner).toBe(members[0]);
+  expect(call('board', { id: next.id, frame: '3.4@' }).state).toBeUndefined();
+  expect(call('board', { id: next.id, frame: 'BTN@' }).view.match.players[1].active).toBe(true);
+  expect(call('resume', { id }).view.match.pendingOwner).toBe(members[0]);
 });
 
 it('keeps teams valid during member changes and rejects duplicates and unknown players', () => {
@@ -617,6 +620,9 @@ it('pages X01 finish routes without moving the turn and exposes the correct scor
   const page = call('match', { id, checkoutPage: 1 }).view.match;
   expect(page.checkoutPage).toBe(1);
   expect(page.checkouts).not.toEqual(first.checkouts);
+  expect(first.bestCheckout).toEqual(first.checkouts[0]);
+  expect(page.bestCheckout).toEqual(first.bestCheckout);
+  expect(page.audience.context).toEqual(first.audience.context);
   expect(call('match', { id, checkoutPage: 999999 }).view.match.checkoutPage).toBe(0);
   expect(call('board', { id, frame: '3.4@' }).view.match).toMatchObject({
     visit: 1,

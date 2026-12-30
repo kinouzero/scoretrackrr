@@ -2,6 +2,8 @@ package app.scoretrackrr.mobile
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,23 +23,16 @@ internal fun FriendPicker(groups: List<JSONObject>, players: List<JSONObject>, m
         group.strings("members").let { it.size <= maximum && ids.containsAll(it) }
     }
     if (eligible.isEmpty()) return
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlineButton(tr(R.string.club_select), LineIcons.Teams, Modifier.fillMaxWidth()) { expanded = true }
-        DropdownMenu(expanded, { expanded = false }) {
-            eligible.forEach { group ->
-                val lineup = group.strings("members")
-                DropdownMenuItem(text = { Text(group.name + " · " + lineup.size) }, onClick = {
-                    expanded = false
-                    update(lineup)
-                })
-            }
+    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(eligible, key = { it.id }) { group ->
+            val lineup = group.strings("members")
+            OutlineButton(group.name + " · " + lineup.size, LineIcons.Teams) { update(lineup) }
         }
     }
 }
 
 @Composable
-internal fun FriendsScreen(store: Engine, close: () -> Unit) {
+internal fun FriendsScreen(store: Engine, changeTab: (Int) -> Unit) {
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var name by rememberSaveable { mutableStateOf("") }
     var members by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -48,7 +43,7 @@ internal fun FriendsScreen(store: Engine, close: () -> Unit) {
     val profiles = players.associateBy { it.id }
     val duplicate = groups.any { it.id != editing && it.name.equals(name.trim(), ignoreCase = true) }
     fun back() {
-        if (editing != null) editing = null else close()
+        if (editing != null) editing = null else changeTab(0)
     }
     fun edit(group: JSONObject?) {
         editing = group?.id.orEmpty()
@@ -59,6 +54,7 @@ internal fun FriendsScreen(store: Engine, close: () -> Unit) {
         if (id.isNotBlank() && id !in members && members.size < 16) members = members + id
     }
     BackHandler { back() }
+    if (editing != null || deleting.isNotEmpty()) BlockDriveEdits(store.drive)
     if (editing != null) {
         Page {
             item { EventHeader(tr(if (editing == "") R.string.club_add else R.string.club_edit), ::back) }
@@ -86,17 +82,24 @@ internal fun FriendsScreen(store: Engine, close: () -> Unit) {
         return
     }
     Page {
-        item { EventHeader(tr(R.string.club_groups), ::back) }
+        item {
+            PageHeader(LineIcons.Teams, tr(R.string.club_groups)) {
+                Primary(tr(R.string.club_add), LineIcons.Plus, groups.size < 128) { edit(null) }
+            }
+        }
+        item { DirectoryTabs(2, changeTab) }
         item { Muted(tr(R.string.club_group_help)) }
-        item { Primary(tr(R.string.club_add), LineIcons.Plus, groups.size < 128) { edit(null) } }
         items(groups, key = { it.id }) { row ->
-            Panel {
-                Title(row.name)
-                Muted(row.strings("members").mapNotNull { profiles[it]?.name }.joinToString(" · "))
-                Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
-                    SoftButton(tr(R.string.club_edit), LineIcons.Edit, Modifier.weight(1f)) { edit(row) }
-                    IconButton(onClick = { deleting = row.id }) {
-                        Icon(LineIcons.Trash, tr(R.string.club_remove), tint = MaterialTheme.colorScheme.error)
+            SwipeProfile(Modifier.fillMaxWidth(), true, { deleting = row.id }) {
+                Panel(Modifier.clickable(onClickLabel = tr(R.string.club_edit)) { edit(row) }) {
+                    Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Title(row.name)
+                            Muted(row.strings("members").mapNotNull { profiles[it]?.name }.joinToString(" · "))
+                        }
+                        IconButton({ deleting = row.id }) {
+                            Icon(LineIcons.Trash, tr(R.string.score_delete, row.name), tint = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
@@ -112,14 +115,6 @@ internal fun FriendsScreen(store: Engine, close: () -> Unit) {
                 }
             })
     }
-}
-
-@Composable
-internal fun TablesButton(store: Engine, tables: () -> Unit, name: String? = null) {
-    val count = store.view.list("playTables").size
-    val detail = name ?: count.takeIf { it > 0 }?.toString()
-    OutlineButton(tr(R.string.club_tables) + (detail?.let { " · " + it } ?: ""),
-        LineIcons.Matches, Modifier.fillMaxWidth(), onClick = tables)
 }
 
 @Composable

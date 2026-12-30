@@ -1,7 +1,10 @@
 import SwiftUI
 
 private enum Drill: String, CaseIterable {
-  case clock, doubles, triples, checkout, sprint, lights, coach, ghost, x01, cricket
+  case clock, doubles, bobs27, shanghai, killer, halveIt, baseball
+  case triples, checkout, sprint, lights, coach, ghost, x01, cricket
+
+  var groupGame: Bool { [.clock, .shanghai, .killer, .halveIt, .baseball].contains(self) }
 
   var bot: Bool { self == .x01 || self == .cricket }
   var timed: Bool { self == .sprint || self == .lights }
@@ -9,7 +12,12 @@ private enum Drill: String, CaseIterable {
   var title: String {
     switch self {
     case .clock: L("Around the clock")
+    case .shanghai: L("Shanghai")
+    case .killer: L("Killer")
+    case .halveIt: L("Halve-It")
+    case .baseball: L("Baseball")
     case .doubles: L("Doubles")
+    case .bobs27: L("Bob’s 27")
     case .triples: L("Triples")
     case .checkout: L("Checkout challenge")
     case .sprint: L("Timed scoring")
@@ -24,7 +32,27 @@ private enum Drill: String, CaseIterable {
   var hint: String {
     switch self {
     case .clock: L("Hit 1 through 20 in order, then either bull. Any multiplier counts.")
+    case .shanghai:
+      L(
+        "Play 1 to 7. Only the current number scores. A single, double and triple in one visit win immediately."
+      )
+    case .killer:
+      L(
+        "Hit your assigned double to arm. Each double you hit then costs its owner one of three lives, including your own. Last survivor wins."
+      )
+    case .halveIt:
+      L(
+        "Score freely once, then aim at 20, 19, any double, 18, 17, any triple, 16, 15 and bull. Three misses halve your score, rounded down."
+      )
+    case .baseball:
+      L(
+        "Play nine innings, from 1 to 9. On the current number, earn one run per single, two per double or three per triple."
+      )
     case .doubles: L("Hit D1 through D20, then the double bull.")
+    case .bobs27:
+      L(
+        "Start with 27 points. Throw three darts at each double from D1 to D20, then the double bull. Add the double’s value for each hit. Miss all three and subtract its value once. Stay at or above zero to win."
+      )
     case .triples: L("Hit T1 through T20 in order.")
     case .checkout:
       L("Finish in three darts or fewer, ending on a double. Each failed visit resets the target.")
@@ -53,17 +81,17 @@ struct DartsLab: View {
   @EnvironmentObject private var board: GranBoard
   @Environment(\.dismiss) private var dismiss
   @AppStorage("dartsPractice.v1") private var saved = ""
-  @State private var stats = false
-  @State private var reports = [DartLabView.Report]()
   @State private var ghosts = [DartLabView.Ghost]()
   @State private var coaches = [DartLabView.Coach]()
   @State private var ghostID = ""
   @State private var coachID = ""
-  @State private var player = ""
   @State private var session: DartLabView.Practice?
   @State private var drill = Drill.clock.rawValue
   @State private var seconds = "0"
-  @State private var level = "2"
+  @State private var level = "progressive"
+  @State private var players = [String]()
+  @State private var history: DartLabView.History?
+  @State private var historyFailed = false
   @State private var startScore = "301"
   @State private var finish = "40"
   @State private var doubleOut = true
@@ -71,11 +99,14 @@ struct DartsLab: View {
   @State private var confirm = false
   @State private var failed = false
   @State private var token = UUID().uuidString
-  @State private var speaker = DartsSound()
 
   private var mode: Drill { Drill(rawValue: drill) ?? .clock }
+  private var timedOption: Bool {
+    !mode.bot && mode != .ghost && (!mode.groupGame || (mode == .clock && players.count < 2))
+  }
   private var missing: Bool {
     (mode == .ghost && ghostID.isEmpty) || (mode == .coach && coachID.isEmpty)
+      || (mode == .killer && players.count < 2)
   }
   private var ownsBoard: Bool { board.matchID == token }
   private var connection: GranBoard.Status { ownsBoard ? board.status : .idle }
@@ -85,37 +116,36 @@ struct DartsLab: View {
 
   var body: some View {
     NavigationStack {
-      VStack(spacing: 0) {
-        Picker(L("Darts lab"), selection: $stats) {
-          Text(L("Practice")).tag(false)
-          Text(L("Statistics")).tag(true)
-        }.pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8)
-        ScrollView {
-          VStack(alignment: .leading, spacing: 14) {
-            if failed {
-              Label(
-                L("Cannot load this entry. Try again or start a new session."),
-                systemImage: "exclamationmark.triangle"
-              )
-              .foregroundStyle(Color.negative)
-            }
-            if stats { statistics } else if let session { practice(session) } else { setup }
-          }.frame(maxWidth: 650).page()
-        }.id(stats ? "stats" : session?.mode ?? "setup")
-      }
-      .background(Color.canvas)
-      .navigationTitle(L("Darts lab"))
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          Button(L("Done")) { dismiss() }
+      ScrollView {
+        VStack(alignment: .leading, spacing: 14) {
+          if failed {
+            Label(
+              L("Cannot load this entry. Try again or start a new session."),
+              systemImage: "exclamationmark.triangle"
+            )
+            .foregroundStyle(Color.negative)
+          }
+          if let session { practice(session) } else { setup }
+          if historyFailed {
+            Text(L("Practice history is unavailable.")).foregroundStyle(Color.negative)
+          }
+          if session?.status != "active", let history, !history.points.isEmpty {
+            PracticeHistory(history: history)
+          }
+        }.frame(maxWidth: 650).page()
+      }.id(session?.mode ?? "setup")
+        .background(Color.canvas)
+        .navigationTitle(L("Darts practice"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) {
+            Button(L("Done")) { dismiss() }
+          }
         }
-      }
     }
-    .onAppear { reload() }
-    .onChange(of: stats) { _ in
-      stop()
-      reload()
+    .onAppear {
+      if players.isEmpty, let id = store.primaryPlayerID { players = [id] }
+      if !saved.isEmpty { send("resume") }
     }
     .onChange(of: available) { if !$0 { stop() } }
     .onDisappear { stop() }
@@ -123,11 +153,6 @@ struct DartsLab: View {
       Button(L("Keep practicing"), role: .cancel) {}
       Button(L("New session"), role: .destructive) { reset() }
     }
-  }
-
-  private func reload() {
-    failed = false
-    if stats { send("stats") } else if !saved.isEmpty { send("resume") }
   }
 
   private func send(_ action: String, _ values: [String: String] = [:]) {
@@ -140,27 +165,24 @@ struct DartsLab: View {
         if !ghosts.contains(where: { $0.id == ghostID }) { ghostID = ghosts.first?.id ?? "" }
         if !coaches.contains(where: { $0.id == coachID }) { coachID = coaches.first?.id ?? "" }
       }
-      if let reports = result.reports {
-        self.reports = reports
-        if !reports.contains(where: { $0.id == player }) { player = reports.first?.id ?? "" }
-      }
       guard let session = result.session, let data = result.data else { return }
       saved = data
       self.session = session
       drill = session.mode
-      level = String(session.level)
+      if mode.bot { level = session.progressive ? "progressive" : String(session.level) }
+      if session.status != "active" || action == "undo" { loadHistory(data: data) }
       if session.mode == "x01" {
         startScore = String(session.start)
         doubleOut = session.doubleOut
       } else if session.mode == "checkout" {
         finish = String(session.start)
       }
-      multiplier = 1
+      multiplier = mode == .bobs27 ? 2 : 1
       if ownsBoard {
-        board.feedback(lights: result.boardWrites, sound: result.sound)
+        board.feedback(lights: result.boardWrites, sound: result.sound, audienceSound: result.audienceSound)
         if session.status != "active" { board.finish() }
-      } else if let sound = result.sound {
-        speaker.play(sound)
+      } else {
+        DartsSound.shared.play(result.sound, audienceSound: result.audienceSound)
       }
     } catch { failed = true }
   }
@@ -183,7 +205,7 @@ struct DartsLab: View {
     guard available else { return }
     board.onFrame = { [weak store, weak board] frame in
       guard let store, let board, store.foreground, board.matchID == token,
-        board.status == .connected, available, !stats, session?.status == "active"
+        board.status == .connected, available, session?.status == "active"
       else { return }
       send("board", ["frame": frame])
     }
@@ -212,7 +234,24 @@ struct DartsLab: View {
     values.map { Choice(id: String($0), name: String($0)) }
   }
 
+  private var historyKey: String { "dartsPractice.history." + drill }
+  private var records: String { UserDefaults.standard.string(forKey: historyKey) ?? "" }
+
+  private func loadHistory(data: String = "") {
+    do {
+      history = try store.dartsLab("history", ["mode": drill, "history": records], data).history
+      if !data.isEmpty, let history {
+        UserDefaults.standard.set(history.records, forKey: historyKey)
+      }
+      historyFailed = false
+    } catch {
+      history = nil
+      historyFailed = true
+    }
+  }
+
   private func prepare() {
+    loadHistory()
     if mode.timed && seconds == "0" { seconds = "60" }
     if mode == .ghost || mode == .coach { send("plans") }
   }
@@ -269,6 +308,43 @@ struct DartsLab: View {
     }
   }
 
+  private func computerLevel(_ level: Int) -> String {
+    level == 1 ? L("Beginner") : level == 2 ? L("Intermediate") : L("Expert")
+  }
+
+  @ViewBuilder private var roster: some View {
+    if store.library.players.isEmpty {
+      if mode == .killer {
+        Text(L("Add at least two profiles in Players to play Killer.")).helpText()
+      }
+    } else {
+      DisclosureGroup(
+        L("Playing order") + " · " + (players.isEmpty ? L("Solo") : "\(players.count) / 8")
+      ) {
+        ForEach(store.library.players) { player in
+          let place = players.firstIndex(of: player.id)
+          Button {
+            if let place {
+              players.remove(at: place)
+            } else if players.count < 8 {
+              players.append(player.id)
+            }
+          } label: {
+            HStack {
+              Image(systemName: place == nil ? "circle" : "checkmark.circle.fill")
+              Text(player.name)
+              Spacer()
+              if let place { Text(String(place + 1)).bold() }
+            }.frame(minHeight: 40).contentShape(Rectangle())
+          }
+          .disabled(place == nil && players.count >= 8)
+          .accessibilityAddTraits(place == nil ? [] : .isSelected)
+        }
+      }
+      if mode == .killer && players.count < 2 { Text(L("Choose 2 to 8 players.")).helpText() }
+    }
+  }
+
   @ViewBuilder private var setup: some View {
     VStack(alignment: .leading, spacing: 14) {
       ChoiceMenu(
@@ -278,6 +354,7 @@ struct DartsLab: View {
       .onAppear { prepare() }
       .onChange(of: drill) { _ in prepare() }
       Text(mode.hint).helpText()
+      if mode.groupGame { roster }
       if mode == .ghost { recordings }
       if mode == .coach { personalPlan }
       if mode == .checkout {
@@ -295,10 +372,17 @@ struct DartsLab: View {
         ChoiceMenu(
           title: L("Opponent level"),
           choices: [
+            Choice(id: "progressive", name: L("Progressive")),
             Choice(id: "1", name: L("Beginner")), Choice(id: "2", name: L("Intermediate")),
             Choice(id: "3", name: L("Expert")),
           ], selected: $level)
-      } else if mode != .ghost && !missing {
+        if level == "progressive" {
+          Text(
+            L("Win to move up one level. Lose to move down.") + " · "
+              + computerLevel(history?.nextLevel ?? 1)
+          ).helpText()
+        }
+      } else if timedOption && !missing {
         ChoiceMenu(
           title: L("Time limit"),
           choices: [0, 30, 60, 120, 180]
@@ -315,7 +399,10 @@ struct DartsLab: View {
       send(
         "start",
         [
-          "mode": drill, "level": level, "seconds": mode.bot || mode == .ghost ? "0" : seconds,
+          "mode": drill, "level": mode.bot ? level : "2", "seconds": timedOption ? seconds : "0",
+          "players": String(
+            decoding: (try? JSONEncoder().encode(players)) ?? Data(), as: UTF8.self),
+          "history": mode.bot ? records : "",
           "ghost": ghostID, "coach": coachID,
           "start": mode == .checkout ? finish : startScore, "doubleOut": String(doubleOut),
         ])
@@ -323,7 +410,7 @@ struct DartsLab: View {
       Label(L("Start practice"), systemImage: "play.fill")
     }
     .buttonStyle(ActionStyle(primary: true)).disabled(connection.connecting || missing)
-    Text(L("Practice stays on this device until replaced. It does not change match standings."))
+    Text(L("Practice history stays on this device. It does not change match standings."))
       .helpText()
   }
 
@@ -348,29 +435,41 @@ struct DartsLab: View {
         Text(source).helpText()
       } else if mode.bot {
         let difficulty =
-          round.level == 1 ? L("Beginner") : round.level == 2 ? L("Intermediate") : L("Expert")
+          (round.progressive ? L("Progressive") + " · " : "") + computerLevel(round.level)
         let format =
           mode == .cricket
           ? "" : " · " + String(round.start) + (round.doubleOut ? " · " + L("Double out") : "")
         Text(difficulty + format).helpText()
       }
-      if !active {
-        Label(
-          result(round.status),
-          systemImage: round.status == "won" ? "trophy.fill" : "flag.checkered"
-        )
-        .font(.title2.bold()).foregroundStyle(Color.ocean)
-      }
-      HStack {
-        if round.goal > 0 || mode == .lights {
-          score(
-            L("Target"), round.target.isEmpty ? (round.status == "won" ? "✓" : "—") : round.target)
-          score(L("Hits"), mode == .lights ? String(round.hits) : "\(round.hits)/\(round.goal)")
-        } else {
-          score(mode.bot || mode == .ghost ? L("You") : L("Score"), String(round.score))
-          if mode.bot || mode == .ghost { score(rival, String(round.opponent)) }
+      if let table = round.table {
+        gameTable(table, active: active, waiting: round.waiting)
+      } else {
+        if !active {
+          Label(
+            result(round.status),
+            systemImage: round.status == "won" ? "trophy.fill" : "flag.checkered"
+          )
+          .font(.title2.bold()).foregroundStyle(Color.ocean)
         }
-        score(L("Darts"), String(round.darts))
+        HStack {
+          if mode == .bobs27 {
+            score(L("Score"), String(round.score))
+            score(L("Target"), round.target.isEmpty ? "—" : round.target)
+            score(L("Visits"), "\(round.visits)/\(round.visitCount)")
+          } else if round.goal > 0 || mode == .lights {
+            score(
+              L("Target"), round.target.isEmpty ? (round.status == "won" ? "✓" : "—") : round.target
+            )
+            score(L("Hits"), mode == .lights ? String(round.hits) : "\(round.hits)/\(round.goal)")
+          } else {
+            score(mode.bot || mode == .ghost ? L("You") : L("Score"), String(round.score))
+            if mode.bot || mode == .ghost { score(rival, String(round.opponent)) }
+          }
+          if mode != .bobs27 { score(L("Darts"), String(round.darts)) }
+        }
+      }
+      if mode == .bobs27 {
+        metric(L("Hits"), round.darts == 0 ? "—" : "\(round.hits)/\(round.darts)")
       }
       if round.game == "cricket" {
         cricketRow("", ["20", "19", "18", "17", "16", "15", "Bull"], .muted)
@@ -387,8 +486,10 @@ struct DartsLab: View {
         )
         .font(.headline).foregroundStyle(Color.ocean).lineLimit(1).minimumScaleFactor(0.65)
       }
-      metric(round.bust ? L("Bust") : L("You"), visit(round.recent))
-        .foregroundStyle(round.bust ? Color.negative : .ink)
+      metric(
+        round.bust ? L("Bust") : round.table == nil ? L("You") : L("Darts"), visit(round.recent)
+      )
+      .foregroundStyle(round.bust ? Color.negative : .ink)
       if mode.bot || mode == .ghost { metric(rival, visit(round.reply)) }
     }.card()
     if active {
@@ -430,6 +531,49 @@ struct DartsLab: View {
     if round.darts > 0 { HitMap(rows: round.distribution) }
   }
 
+  @ViewBuilder private func gameTable(_ table: DartLabView.Table, active: Bool, waiting: Bool)
+    -> some View
+  {
+    if active {
+      let target: String =
+        switch table.goal {
+        case -2: L("Double")
+        case -3: L("Triple")
+        case 0: mode == .killer ? L("Rival doubles") : L("Free scoring")
+        case 25: "Bull"
+        default: (mode == .killer ? "D" : "") + String(table.goal)
+        }
+      metric(
+        table.rounds > 0 ? "\(table.round) / \(table.rounds)" : L("Target"), waiting ? "—" : target)
+    } else {
+      Label(
+        table.players.contains(where: { $0.winner }) ? L("Finished") : L("300 darts reached"),
+        systemImage: "flag.checkered"
+      )
+      .font(.headline)
+    }
+    ForEach(table.players.indices, id: \.self) { i in
+      let player = table.players[i]
+      let current = active && i == table.index
+      HStack {
+        Image(
+          systemName: player.winner ? "trophy.fill" : current ? "arrow.right.circle.fill" : "circle"
+        )
+        Text(player.name.isEmpty ? L("You") : player.name)
+        if mode == .killer {
+          Text("D\(player.number)").bold()
+          if player.armed && player.score > 0 {
+            Image(systemName: "scope").accessibilityLabel(L("Armed"))
+          }
+        }
+        Spacer()
+        Text(String(player.score)).font(.title3.bold()).monospacedDigit()
+        if mode == .killer { Image(systemName: "heart.fill") }
+      }
+      .foregroundStyle(current || player.winner ? Color.ocean : Color.ink)
+    }
+  }
+
   private func visit(_ darts: [String]) -> String {
     darts.isEmpty ? "— · — · —" : darts.joined(separator: " · ")
   }
@@ -437,6 +581,7 @@ struct DartsLab: View {
   private func result(_ status: String) -> String {
     switch status {
     case "won": L("You won!")
+    case "lost" where mode == .bobs27: L("Below zero")
     case "lost": mode == .ghost ? L("Ghost won") : L("Computer won")
     case "draw": L("Replay ended without a winner")
     case "expired": L("Time’s up")
@@ -479,7 +624,10 @@ struct DartsLab: View {
   }
 
   private func dart(_ title: String, _ number: Int, _ factor: Int) -> some View {
-    let lit = mode == .lights && session?.target.filter(\.isNumber) == String(number)
+    let lit =
+      mode == .bobs27
+      ? factor == 2 && session?.target == (number == 25 ? "DBull" : "D\(number)")
+      : mode == .lights && session?.target.filter(\.isNumber) == String(number)
     return Button {
       send("throw", ["sector": String(number), "multiplier": String(factor)])
     } label: {
@@ -489,58 +637,139 @@ struct DartsLab: View {
     }.buttonStyle(.plain).accessibilityAddTraits(lit ? .isSelected : [])
   }
 
-  private func metric(_ key: String, _ value: String) -> some View {
-    HStack {
-      Text(key).foregroundStyle(Color.muted)
-      Spacer()
-      Text(value).fontWeight(.semibold).monospacedDigit()
-    }.font(.subheadline)
+}
+
+private struct PracticeHistory: View {
+  let history: DartLabView.History
+
+  private var label: String {
+    switch history.metric {
+    case "wins": L("Win rate · last 5 sessions")
+    case "darts": L("Darts")
+    case "accuracy": L("Target accuracy")
+    default: L("Score")
+    }
   }
 
-  private func percent(_ value: Int, _ total: Int) -> String {
-    (Double(value) / Double(max(total, 1))).formatted(.percent.precision(.fractionLength(1)))
+  private func value(_ point: DartLabView.History.Point) -> String {
+    String(point.value) + (history.metric == "accuracy" || history.metric == "wins" ? "%" : "")
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text(L("Practice history")).font(.headline)
+      if let latest = history.points.last { metric(label, value(latest)) }
+      if history.points.count > 1 {
+        Canvas { context, size in
+          let values = history.points.map(\.value)
+          let low = values.min() ?? 0
+          let span = max(1, (values.max() ?? 0) - low)
+          var line = Path()
+          for (i, value) in values.enumerated() {
+            let x = 4 + (size.width - 8) * CGFloat(i) / CGFloat(values.count - 1)
+            let y = size.height - 4 - (size.height - 8) * CGFloat(value - low) / CGFloat(span)
+            let point = CGPoint(x: x, y: y)
+            if i == 0 { line.move(to: point) } else { line.addLine(to: point) }
+            context.fill(
+              Path(ellipseIn: CGRect(x: x - 3, y: y - 3, width: 6, height: 6)), with: .color(.ocean)
+            )
+          }
+          context.stroke(line, with: .color(.ocean), lineWidth: 2)
+        }.frame(height: 75).accessibilityHidden(true)
+      }
+      DisclosureGroup(L("Sessions") + " · \(history.points.count)") {
+        ForEach(history.points.reversed()) { point in
+          let date = Date(timeIntervalSince1970: point.date / 1000)
+          metric(date.formatted(date: .numeric, time: .shortened), value(point))
+        }
+      }
+    }.card()
+  }
+}
+
+private func metric(_ key: String, _ value: String) -> some View {
+  HStack {
+    Text(key).foregroundStyle(Color.muted)
+    Spacer()
+    Text(value).fontWeight(.semibold).monospacedDigit()
+  }.font(.subheadline)
+}
+
+private func percent(_ value: Int, _ total: Int) -> String {
+  (Double(value) / Double(max(total, 1))).formatted(.percent.precision(.fractionLength(1)))
+}
+
+struct DartsStatistics: View {
+  @EnvironmentObject private var store: ScoreStore
+  let selectedPlayer: Choice?
+  @State private var player = ""
+  @State private var reports = [DartLabView.Report]()
+  @State private var choices = [Choice]()
+  @State private var failed = false
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 14) {
+        if failed {
+          Label(
+            L("Could not load darts statistics."),
+            systemImage: "exclamationmark.triangle"
+          ).foregroundStyle(Color.negative)
+        } else {
+          statistics
+        }
+      }.frame(maxWidth: 650).page()
+    }
+    .background(Color.canvas)
+    .onAppear {
+      do {
+        reports = try store.dartsLab("stats", [:], "").reports ?? []
+        choices = dartsReportChoices(
+          reports.map { Choice(id: $0.id, name: $0.name) }, selected: selectedPlayer)
+        player = choices.first?.id ?? ""
+        failed = false
+      } catch { failed = true }
+    }
   }
 
   @ViewBuilder private var statistics: some View {
-    if reports.isEmpty {
-      Text(L("Finish a game of X01 or Cricket to see your stats.")).helpText().card()
-    } else {
-      ChoiceMenu(
-        title: L("Player"), choices: reports.map { Choice(id: $0.id, name: $0.name) },
-        selected: $player)
-      if let row = reports.first(where: { $0.id == player }) {
-        VStack(alignment: .leading, spacing: 12) {
-          if let ppr = row.ppr {
-            trend(L("PPR · X01 points per visit"), ppr, row.pprTrend)
-            metric(L("Best X01 visit"), String(row.bestVisit))
-            metric(L("Highest checkout"), String(row.bestFinish))
-          }
-          if let mpr = row.mpr { trend(L("MPR · Cricket marks per visit"), mpr, row.mprTrend) }
-          Text(
-            L(
-              "Last eight matches, most recent on the right. Visit totals count toward PPR but cannot place an impact."
-            )
-          ).helpText()
-        }.card()
-        if row.darts > 0 {
-          VStack(alignment: .leading, spacing: 10) {
-            metric(L("Darts"), String(row.darts))
-            metric(L("On-board rate"), percent(row.darts - row.misses, row.darts))
-            metric(L("Doubles"), String(row.doubles) + " · " + percent(row.doubles, row.darts))
-            metric(L("Triples"), String(row.triples) + " · " + percent(row.triples, row.darts))
-            if row.attempts > 0 {
-              metric(
-                L("Double-out success"),
-                "\(row.finishes)/\(row.attempts) · " + percent(row.finishes, row.attempts))
-              Text(L("Each dart thrown with a possible one-dart double finish counts as a chance."))
-                .helpText()
-            }
-          }.card()
-          HitMap(rows: row.distribution)
-        } else {
-          Text(L("Enter individual darts to see your hit map.")).helpText()
+    if !choices.isEmpty {
+      ChoiceMenu(title: L("Player"), choices: choices, selected: $player)
+    }
+    if let row = reports.first(where: { $0.id == player }) {
+      VStack(alignment: .leading, spacing: 12) {
+        if let ppr = row.ppr {
+          trend(L("PPR · X01 points per visit"), ppr, row.pprTrend)
+          metric(L("Best X01 visit"), String(row.bestVisit))
+          metric(L("Highest checkout"), String(row.bestFinish))
         }
+        if let mpr = row.mpr { trend(L("MPR · Cricket marks per visit"), mpr, row.mprTrend) }
+        Text(
+          L(
+            "Last eight matches, most recent on the right. Visit totals count toward PPR but cannot place an impact."
+          )
+        ).helpText()
+      }.card()
+      if row.darts > 0 {
+        VStack(alignment: .leading, spacing: 10) {
+          metric(L("Darts"), String(row.darts))
+          metric(L("On-board rate"), percent(row.darts - row.misses, row.darts))
+          metric(L("Doubles"), String(row.doubles) + " · " + percent(row.doubles, row.darts))
+          metric(L("Triples"), String(row.triples) + " · " + percent(row.triples, row.darts))
+          if row.attempts > 0 {
+            metric(
+              L("Double-out success"),
+              "\(row.finishes)/\(row.attempts) · " + percent(row.finishes, row.attempts))
+            Text(L("Each dart thrown with a possible one-dart double finish counts as a chance."))
+              .helpText()
+          }
+        }.card()
+        HitMap(rows: row.distribution)
+      } else {
+        Text(L("Enter individual darts to see your hit map.")).helpText()
       }
+    } else {
+      Text(L("Finish a game of X01 or Cricket to see your stats.")).helpText().card()
     }
   }
 

@@ -120,7 +120,6 @@ private struct MainScreen: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Namespace private var navigation
   @State private var filters = BrowserFilters()
-  @State private var statsFilters = StatsFilters()
 
   private var current: Area { store.openMatch == nil ? store.area : .matches }
 
@@ -205,7 +204,7 @@ private struct MainScreen: View {
       case .games: GameBrowser(filters: $filters)
       case .players: PeopleScreen()
       case .matches: MatchList(filters: $filters)
-      case .stats: Statistics(filters: $statsFilters)
+      case .stats: Statistics(filters: $store.statsFilters)
       case .settings: SettingsScreen()
       }
     }
@@ -217,7 +216,9 @@ private struct MainScreen: View {
       let narrow = geo.size.width < 576
       let wide = geo.size.width >= 1120 && !short
       VStack(spacing: 0) {
-        if wide || (store.openMatch == nil && !short) { header(wide) }
+        if wide || (!short && store.openMatch == nil && (!narrow || current == .games)) {
+          header(wide)
+        }
         HStack(alignment: .top, spacing: 0) {
           if !narrow && !wide {
             ScrollView(showsIndicators: false) {
@@ -242,20 +243,24 @@ private struct GameBrowser: View {
   @EnvironmentObject private var store: ScoreStore
   @Binding var filters: BrowserFilters
   @State private var setup: Game?
+  @State private var profile: Player?
+  @State private var searchLimit = 4
   @State private var showRecent = false
+  @AppStorage("gameTheme") private var theme = GameTheme.standard
   @Environment(\.dynamicTypeSize) private var type
   @FocusState private var searching: Bool
 
   var body: some View {
+    let term = filters.game.libraryQuery
+    let players =
+      term.isEmpty ? [] : store.library.players.filter { $0.name.matchesLibraryQuery(term) }
+    let matches = term.isEmpty ? [] : store.library.matches.filter { $0.matchesSearch(term) }
     let catalog = GameCatalog(store.library, search: filters.game, favorites: filters.favorites)
     ScrollView {
       VStack(alignment: .leading, spacing: 12) {
         if let active = catalog.active { resume(active) }
-        CompetitionButton()
-        TablesButton()
-        PlayTools()
         HStack(spacing: 8) {
-          SearchBox(text: $filters.game, hint: L("Search games"))
+          SearchBox(text: $filters.game, hint: L("Games, players, matches"))
             .focused($searching).onSubmit { searching = false }
           star(filters.favorites, label: L("Favorites")) { filters.favorites.toggle() }
             .fieldBox(inset: 0)
@@ -266,7 +271,11 @@ private struct GameBrowser: View {
         if showRecent && !catalog.recent.isEmpty {
           latest(catalog.recent)
         }
-        if catalog.games.isEmpty {
+        PlayTools()
+        if !catalog.games.isEmpty && (!matches.isEmpty || !players.isEmpty) {
+          Text(L("Games")).font(.headline)
+        }
+        if catalog.games.isEmpty && players.isEmpty && matches.isEmpty {
           EmptyCard(icon: Area.games.symbol, title: L("No games found"))
           resetFiltersButton {
             filters.game = ""
@@ -309,9 +318,57 @@ private struct GameBrowser: View {
             }.card(9)
           }
         }
+        if !players.isEmpty {
+          Text(L("Players")).font(.headline)
+          ForEach(players.prefix(searchLimit)) { player in
+            Button {
+              searching = false
+              profile = player
+            } label: {
+              HStack {
+                Avatar(
+                  name: player.name, photo: player.photo, size: 34, avatar: player.avatar,
+                  color: player.color)
+                Text(player.name).font(.headline)
+                Spacer()
+                Image(systemName: "chevron.forward")
+              }.card(10)
+            }.buttonStyle(.plain).accessibilityLabel(L("Edit player") + " · " + player.name)
+          }
+        }
+        if !matches.isEmpty {
+          Text(L("Matches")).font(.headline)
+          ForEach(matches.prefix(searchLimit)) { record in
+            Button {
+              searching = false
+              store.show(record)
+            } label: {
+              HStack {
+                GameIcon(id: record.gameId, size: 34)
+                VStack(alignment: .leading) {
+                  Text(record.name + " · " + record.date(short: true)).bold()
+                  Text(record.participants).font(.footnote).foregroundStyle(Color.muted).lineLimit(
+                    2)
+                }
+                Spacer()
+                Image(systemName: record.playable ? "play.fill" : "eye")
+                  .accessibilityLabel(record.playable ? L("Resume") : L("View"))
+              }.card(10)
+            }.buttonStyle(.plain)
+          }
+        }
+        if players.count > searchLimit || matches.count > searchLimit {
+          Button {
+            searchLimit += 10
+          } label: {
+            Label(L("Show more"), systemImage: "chevron.down")
+          }.buttonStyle(ActionStyle(outline: true))
+        }
       }.page()
     }
     .scrollDismissesKeyboard(.interactively)
+    .onChange(of: filters.game) { _ in searchLimit = 4 }
+    .sheet(item: $profile) { player in PlayerEditor(player: player).editor(store) }
     .sheet(item: $setup) { game in GameSetup(game: game).editor(store) }
   }
 
@@ -330,9 +387,7 @@ private struct GameBrowser: View {
       }
       .foregroundStyle(.white).padding(14).frame(maxWidth: .infinity)
       .background(
-        LinearGradient(
-          colors: [Color(hex: "142967"), Color(hex: "2342b8")],
-          startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 21)
+        theme.gradient, in: RoundedRectangle(cornerRadius: 21)
       )
       .contentShape(Rectangle())
     }.buttonStyle(.plain)
@@ -386,14 +441,17 @@ private struct GameBrowser: View {
 }
 
 extension MatchRecord {
+  fileprivate func matchesSearch(_ query: String) -> Bool {
+    name.matchesLibraryQuery(query) || playerNames.matchesLibraryQuery(query)
+      || participants.matchesLibraryQuery(query) || options.matchesLibraryQuery(query)
+      || summary.matchesLibraryQuery(query)
+  }
+
   fileprivate var playable: Bool { ["paused", "draft", "in_progress"].contains(status) }
   fileprivate func date(short: Bool) -> String {
-    guard
-      let date = try? Date(
-        updatedAt, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
-    else { return String(updatedAt.prefix(10)) }
+    guard let date = timestamp else { return String(updatedAt.prefix(10)) }
     let format = Date.FormatStyle(
-      date: .abbreviated, time: short ? .omitted : .shortened,
+      date: seriesId == nil ? .omitted : .abbreviated, time: .shortened,
       locale: Locale(identifier: appLanguage))
     return short
       ? date.formatted(
@@ -413,7 +471,8 @@ struct MatchTile: View {
         GameIcon(id: record.gameId, size: 36)
         VStack(alignment: .leading, spacing: 4) {
           Text(record.name).font(.subheadline.bold()).lineLimit(2)
-          Text(record.participants).font(.caption).foregroundStyle(Color.muted).lineLimit(1)
+          Text(record.status == "finished" ? record.summary : record.participants)
+            .font(.caption).foregroundStyle(Color.muted).lineLimit(2)
         }
         Spacer(minLength: 0)
         VStack(alignment: .trailing, spacing: 4) {
@@ -428,61 +487,63 @@ struct MatchTile: View {
     }.buttonStyle(.plain)
   }
 }
-private func resetFiltersButton(_ reset: @escaping () -> Void) -> some View {
+func resetFiltersButton(_ reset: @escaping () -> Void) -> some View {
   Button(action: reset) {
     Label(L("Reset filters"), systemImage: "arrow.counterclockwise")
   }.buttonStyle(ActionStyle(outline: true))
 }
 
 private struct MatchList: View {
+  private struct MatchAction {
+    let id: String
+    let cancel: Bool
+    let revision: UUID
+  }
+
   @EnvironmentObject private var store: ScoreStore
   @EnvironmentObject private var board: GranBoard
   @Binding var filters: BrowserFilters
-  @State private var selection: MatchRecord?
-  @State private var pending = ""
+  @Environment(\.dynamicTypeSize) private var type
+  @State private var selection: MatchAction?
+  @State private var expanded = Set<String>()
 
   private var filtered: [MatchRecord] {
     let query = filters.match.libraryQuery
     return store.library.matches.filter { match in
       (filters.status.isEmpty || match.status == filters.status)
-        && (match.name.matchesLibraryQuery(query) || match.playerNames.matchesLibraryQuery(query)
-          || match.participants.matchesLibraryQuery(query)
-          || match.options.matchesLibraryQuery(query)
-          || match.summary.matchesLibraryQuery(query))
+        && match.matchesSearch(query)
     }
   }
 
   var body: some View {
     GeometryReader { geo in
       let filtered = self.filtered
+      let wide = PageLayout.wide(geo.size.width, type)
+      let paired = wide || (geo.size.width >= 390 && type <= .large)
       let layout =
-        geo.size.width >= 680
-        ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 16))
-        : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+        paired
+        ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 12))
+        : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 16) {
-          layout {
-            PageHeading(icon: Area.matches.symbol, title: L("Matches"))
-            Button {
-              store.area = .games
-            } label: {
-              Label(L("New match"), systemImage: "plus")
-            }
-            .buttonStyle(ActionStyle(primary: true, expand: geo.size.width < 680))
-          }
-          CompetitionButton()
-          TablesButton()
+          PageActionHeading(
+            icon: Area.matches.symbol, title: L("Matches"), actionTitle: L("New match"), wide: wide
+          ) { store.area = .games }
+          PlayTools(includeGames: false)
           layout {
             VStack(alignment: .leading, spacing: 7) {
               Text(L("Search matches")).font(.footnote.bold())
-              SearchBox(text: $filters.match, hint: L("Game, player or team"))
+              SearchBox(
+                text: $filters.match, hint: L("Game, player or team"), showsIcon: !paired || wide)
             }
             ChoiceMenu(
               title: L("Match status"),
               choices: [Choice(id: "", name: L("All statuses"))]
                 + ["in_progress", "paused", "finished", "cancelled", "draft"].map {
                   Choice(id: $0, name: StatusBadge.title($0))
-                }, selected: $filters.status)
+                }, selected: $filters.status
+            )
+            .frame(maxWidth: paired ? geo.size.width * 0.39 : .infinity)
           }
           if filtered.isEmpty {
             EmptyCard(icon: Area.matches.symbol, title: L("No matches found"))
@@ -490,74 +551,100 @@ private struct MatchList: View {
               resetFiltersButton { filters.clearHistoryFilters() }
             }
           }
-          ForEach(filtered) { item in
-            let row =
-              geo.size.width > 880
-              ? AnyLayout(HStackLayout(spacing: 16))
-              : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            row {
-              HStack(alignment: .top, spacing: 10) {
-                GameIcon(id: item.gameId, size: 40)
-                VStack(alignment: .leading, spacing: 9) {
-                  HStack {
-                    Text(item.name).font(.headline)
-                    Spacer(minLength: 0)
-                    StatusBadge(status: item.status)
-                  }
-                  Text(item.participants).font(.subheadline).foregroundStyle(Color.muted)
-                  TagList(tags: item.tags)
-                  Label(item.date(short: false), systemImage: "clock").font(.caption)
-                    .foregroundStyle(Color.muted)
+          ForEach(MatchDay.sections(filtered)) { section in
+            if section.id != .distantPast {
+              Text(section.id.formatted(Date.FormatStyle(locale: Locale(identifier: appLanguage))
+                .weekday(.wide).day().month(.wide).year()))
+                .font(.subheadline.bold()).foregroundStyle(Color.muted).accessibilityAddTraits(.isHeader)
+            }
+            ForEach(section.groups, id: \.first?.id) { group in
+              if let current = group.first {
+                let key = current.seriesId ?? current.id
+                let visible = expanded.contains(key)
+                if group.count > 1 {
+                  Button {
+                    if visible { expanded.remove(key) } else { expanded.insert(key) }
+                  } label: {
+                    HStack {
+                      Label(L("Match series") + " · \(group.count)", systemImage: "repeat")
+                      Spacer()
+                      Image(systemName: visible ? "chevron.up" : "chevron.down")
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                  }.font(.subheadline.bold()).buttonStyle(.plain).foregroundStyle(Color.ocean)
                 }
-              }.frame(maxWidth: .infinity, alignment: .leading)
-              actions(item, expand: geo.size.width <= 880)
-            }.card()
+                ForEach(group.prefix(visible ? group.count : 1)) { item in
+                  historyCard(item, alongside: geo.size.width > 880 && wide)
+                }
+              }
+            }
           }
         }.page()
       }.scrollDismissesKeyboard(.interactively)
     }
+    .onChange(of: store.editRevision) { _ in
+      if let selection, !store.validateSelection(selection.revision) { self.selection = nil }
+    }
     .alert(
-      pending == "cancel" ? L("Cancel match?") : L("Delete permanently?"),
+      selection?.cancel == true ? L("Cancel match?") : L("Delete permanently?"),
       isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } }),
       presenting: selection
-    ) { item in
+    ) { action in
       Button(L("Confirm"), role: .destructive) {
-        if store.run(pending, ["id": item.id]) != nil, board.matchID == item.id { board.stop() }
+        selection = nil
+        let operation = action.cancel ? "cancel" : "deleteMatch"
+        if store.run(operation, ["id": action.id], at: action.revision) != nil,
+          board.matchID == action.id
+        { board.stop() }
       }
       Button(L("Back"), role: .cancel) {}
     }
   }
 
+  private func historyCard(_ item: MatchRecord, alongside: Bool) -> some View {
+    let layout = alongside
+      ? AnyLayout(HStackLayout(spacing: 16))
+      : AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+    return layout {
+      HStack(alignment: .top, spacing: 10) {
+        GameIcon(id: item.gameId, size: 40)
+        VStack(alignment: .leading, spacing: 7) {
+          TitleWithDetail(title: item.name, font: .headline) { StatusBadge(status: item.status) }
+          if let winners = item.winnerNames {
+            Label(winners.isEmpty ? L("Tie") : winners.joined(separator: " · "), systemImage: "trophy.fill")
+              .foregroundStyle(Color.ocean).font(.subheadline.bold())
+          }
+          Text(item.status == "finished" ? item.summary : item.participants).font(.subheadline)
+          TagList(tags: item.tags)
+          Label(item.date(short: false), systemImage: "clock").font(.caption).foregroundStyle(Color.muted)
+        }
+      }.frame(maxWidth: .infinity, alignment: .leading)
+      actions(item, expand: !alongside)
+    }.card()
+  }
+
   private func actions(_ item: MatchRecord, expand: Bool) -> some View {
-    HStack(spacing: 8) {
+    let revision = store.editRevision
+    return HStack(spacing: 8) {
       Button {
         store.show(item)
       } label: {
         Label(item.playable ? L("Resume") : L("View"), systemImage: item.playable ? "play" : "eye")
       }.buttonStyle(ActionStyle(expand: expand))
-      if item.playable {
-        Button {
-          pending = "cancel"
-          selection = item
-        } label: {
-          Image(systemName: "xmark.circle")
+      Menu {
+        if item.playable {
+          Button(role: .destructive) {
+            selection = MatchAction(id: item.id, cancel: true, revision: revision)
+          } label: { Label(L("Cancel match"), systemImage: "xmark.circle") }
+        } else if item.status == "finished", item.rematchIssue == nil {
+          Button { store.run("rematch", ["id": item.id], at: revision) }
+          label: { Label(L("Rematch"), systemImage: "arrow.counterclockwise") }
         }
-        .accessibilityLabel(L("Cancel match"))
-      } else if item.status == "finished", item.rematchIssue == nil {
-        Button {
-          store.run("rematch", ["id": item.id])
-        } label: {
-          Image(systemName: "arrow.counterclockwise")
-        }
-        .accessibilityLabel(L("Rematch"))
-      }
-      Button {
-        pending = "deleteMatch"
-        selection = item
+        Button(role: .destructive) {
+          selection = MatchAction(id: item.id, cancel: false, revision: revision)
+        } label: { Label(L("Delete"), systemImage: "trash") }
       } label: {
-        Image(systemName: "trash").foregroundStyle(Color.negative)
-      }
-      .accessibilityLabel(L("Delete"))
-    }.buttonStyle(ActionStyle(expand: false, outline: true))
+        Image(systemName: "ellipsis").frame(width: 46, height: 46).fieldBox(inset: 0)
+      }.accessibilityLabel(L("Match actions"))
+    }
   }
 }

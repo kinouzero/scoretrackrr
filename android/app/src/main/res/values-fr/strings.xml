@@ -69,6 +69,7 @@
     <string name="drive">Google Drive</string>
     <string name="drive_synced">Synchronisation avec Google Drive terminée.</string>
     <string name="drive_diverged">Deux appareils ont envoyé des copies différentes en même temps. Sur celui qui contient les données à conserver, choisissez « Envoyer vers Google Drive ».</string>
+    <string name="drive_capacity">Il y a trop de copies pour les remplacer en toute sécurité. Vos données restent sur cet appareil. Pour utiliser un autre compte Google, désactivez puis réactivez la synchronisation Drive.</string>
     <string name="drive_recovered">Après la récupération des données, la synchronisation est en pause. Choisissez la copie à conserver.</string>
     <string name="drive_confirm_send">Envoyer</string>
     <string name="drive_confirm_get">Récupérer</string>
@@ -111,4 +112,23 @@
     <string name="license">Licence du protocole GranBoard</string>
     <string name="draws">Nuls</string>
     <string name="loading_library">Ouverture de vos parties…</string>
+    <string name="directory_groups">Groupes</string>
+    <string name="stats_overview">Général</string>
+    <string name="stats_opponents">Confrontations</string>
+    <string name="stats_progress">Progression</string>
+    <plurals name="stats_month_span">
+        <item quantity="one">%d mois</item>
+        <item quantity="many">%d mois</item>
+        <item quantity="other">%d mois</item>
+    </plurals>
+    <string name="stats_all_months">Tous les mois</string>
+    <string name="stats_activity">Activité</string>
+    <string name="stats_months_in_view">Mois affichés</string>
+    <string name="sync_last_sent">Dernier envoi · %1$s</string>
+    <string name="sync_last_received">Dernière réception · %1$s</string>
+    <string name="sync_attention">Synchronisation à vérifier</string>
+    <string name="sync_off">Synchronisation désactivée</string>
+    <string name="sync_automatic">Synchronisation automatique</string>
+    <string name="sync_choose_copy">Choisissez une copie</string>
+    <string name="stats_select_opponents">Choisissez un profil pour voir ses adversaires.</string>
 </resources>

@@ -12,7 +12,6 @@ struct BoardDiagnostics: View {
   @State private var last = "—"
   @State private var failed = false
   @State private var session = UUID().uuidString
-  @State private var speaker = DartsSound()
 
   private var ownsBoard: Bool { board.matchID == session }
   private var status: GranBoard.Status { ownsBoard ? board.status : .idle }
@@ -175,8 +174,8 @@ struct BoardDiagnostics: View {
       }
       if ownsBoard {
         board.feedback(result)
-      } else if let sound = result.sound {
-        speaker.play(sound)
+      } else {
+        DartsSound.shared.play(result.sound, audienceSound: result.audienceSound)
       }
     } catch { failed = true }
   }

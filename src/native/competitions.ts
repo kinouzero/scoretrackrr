@@ -1,22 +1,30 @@
-import type { MatchRecord, ScoreEventRecord } from '#lib/domain/records';
-import { createGame, matchEngineConfig } from '#lib/domain/games/engine';
+import type { MatchRecord } from '#lib/domain/records';
 import {
+  BracketConflict,
   competitionProgress,
   eligibleGames,
   formats,
+  matchLimit,
   minimumSeeds,
+  usesRoundRobin,
+  validFirstDay,
   type Competition,
   type CompetitionRoster,
   type CompetitionResult,
 } from '#lib/storage/competitions';
+import { championshipDays } from '#lib/storage/pairings';
 import { validateRecord } from '#lib/storage/errors';
 import { find, newId, saveTeam, tables, teamMembers, type Library } from './library';
-import { create, journal, projection } from './matches';
+import { create, places, projection } from './matches';
 import type { Values } from './types';
 
 export class CompetitionError extends Error {
   constructor(
-    readonly key: 'native.eventLineup' | 'native.eventRoster' | 'native.lastNightResult',
+    readonly key:
+      | 'native.eventLineup'
+      | 'native.eventRoster'
+      | 'native.lastNightResult'
+      | 'native.lastChampionshipResult',
   ) {
     super(key);
   }
@@ -29,19 +37,6 @@ function currentRoster(lib: Library): CompetitionRoster {
     teams: new Map(teams.map((team) => [team.id, team])),
     teamMembers,
   };
-}
-
-const ranks = new WeakMap<MatchRecord, ReadonlyMap<string, number>>();
-export function places(lib: Library, m: MatchRecord, ordered?: ScoreEventRecord[]) {
-  let answer = ranks.get(m);
-  if (!answer) {
-    const game = createGame(m.rulesSnapshot, m.settingsSnapshot.dartsMatch);
-    const config = game.validateConfig(matchEngineConfig(m));
-    const view = game.getView(journal(lib, m, ordered).state, config);
-    answer = new Map(view.ranking.map((r) => [r.ownerId, r.rank]));
-    ranks.set(m, answer);
-  }
-  return answer;
 }
 
 function progress(
@@ -66,31 +61,37 @@ function progress(
 function index(lib: Library) {
   return new Map(tables(lib).matches.map((m) => [m.id, m]));
 }
-export function validateCompetitionEdit(lib: Library, match: MatchRecord) {
+export function validateCompetitionEdit(lib: Library, match: MatchRecord, commit = false) {
   const event = lib.data.competitions?.find((e) => e.matchIds.includes(match.id));
   if (!event) return;
-  const { finished } = progress(lib, event, index(lib), {
+  const { finished, pending } = progress(lib, event, index(lib), {
     match,
     projection: projection(lib, match),
   });
   if (!finished && !eligibleGames(event, currentRoster(lib)).length)
     throw new CompetitionError('native.eventRoster');
+  if (commit && pending && event.votes) replaceEvent(lib, withoutVotes(event));
 }
 
-// Validate the tentative team/player tables before committing any changes, including
-// the implicit team edits that happen when several players are removed together.
-export function validateRosterChange(lib: Library) {
+// A preview uses the proposed lineups without touching the actual teams or ballots.
+export function rosterConflict(lib: Library, preview?: ReadonlyMap<string, readonly string[]>) {
   if (!lib.data.competitions?.length) return;
   const roster = currentRoster(lib);
-  const matches = index(lib);
+  if (preview) roster.teamMembers = (team) => preview.get(team.id) ?? teamMembers(team);
+  let matches: Map<string, MatchRecord> | undefined;
   for (const event of lib.data.competitions) {
-    if (
-      !event.closed &&
-      !eligibleGames(event, roster).length &&
-      !progress(lib, event, matches).finished
-    )
-      throw new CompetitionError('native.eventRoster');
+    if (event.closed) continue;
+    if (preview && (!event.teams || !event.members.some((team) => preview.has(team.id)))) continue;
+    const games: readonly string[] = eligibleGames(event, roster);
+    if (!games.length && !progress(lib, event, (matches ??= index(lib))).finished) return event;
+    if (!preview && event.votes?.some((game) => !games.includes(game)))
+      replaceEvent(lib, withoutVotes(event));
   }
+}
+
+// Validate the tentative team/player tables, including implicit edits during player deletion.
+export function validateRosterChange(lib: Library) {
+  if (rosterConflict(lib)) throw new CompetitionError('native.eventRoster');
 }
 export function newCompetition(
   lib: Library,
@@ -99,6 +100,7 @@ export function newCompetition(
   teams: boolean,
   members: string[],
   gameId: string,
+  firstDay?: number,
 ) {
   const events = lib.data.competitions ?? [];
   validateRecord(
@@ -107,6 +109,7 @@ export function newCompetition(
       !!name.trim() &&
       name.trim().length <= 60 &&
       formats.some((f) => f === format) &&
+      (format !== 'championship' || validFirstDay(firstDay)) &&
       Array.isArray(members) &&
       members.length >= minimumSeeds(format) &&
       (format !== 'melee' || !teams) &&
@@ -128,6 +131,8 @@ export function newCompetition(
     format: format as Competition['format'],
     teams,
     members: roster,
+    ...(format === 'championship' && { firstDay }),
+    ...(usesRoundRobin(format) && { balancedOpeners: true }),
     gameId: format === 'night' ? '' : gameId,
     matchIds: [],
     closed: false,
@@ -139,6 +144,65 @@ export function newCompetition(
 }
 function replaceEvent(lib: Library, event: Competition) {
   lib.data.competitions = lib.data.competitions!.map((row) => (row.id === event.id ? event : row));
+}
+function withoutVotes(event: Competition): Competition {
+  const updated = { ...event };
+  delete updated.votes;
+  return updated;
+}
+
+// Only the last fixture can be pending in a validated competition. Roster and
+// ballot changes do not need to replay the standings to check that condition.
+function requireIdleEvent(lib: Library, event: Competition) {
+  const last = event.matchIds.at(-1);
+  validateRecord(last === undefined || find(tables(lib).matches, last).status === 'finished');
+}
+
+function nightLineup(event: Competition) {
+  return event.active ?? event.members.map((p) => p.id);
+}
+
+export function voteNight(
+  lib: Library,
+  id: string,
+  gameId: string,
+  voter: string | undefined,
+  count: number | undefined,
+  expected: number | undefined,
+) {
+  const event = find(lib.data.competitions ?? [], id);
+  const votes = event.votes ?? [];
+  validateRecord(
+    event.format === 'night' &&
+      !event.closed &&
+      expected === event.matchIds.length &&
+      count === votes.length,
+  );
+  if (gameId === '') {
+    validateRecord(votes.length > 0);
+    replaceEvent(lib, withoutVotes(event));
+    return;
+  }
+  requireIdleEvent(lib, event);
+  validateRecord(
+    !!voter &&
+      nightLineup(event)[count] === voter &&
+      eligibleGames(event, currentRoster(lib)).some((game) => game === gameId),
+  );
+  // Only keep the tally. The ordered list of voters never accompanies individual ballots.
+  replaceEvent(lib, { ...event, votes: [...votes, gameId].sort() });
+}
+
+function ballot(event: Competition, ids: string[]) {
+  const votes = event.votes;
+  if (!votes) return;
+  const totals = new Map<string, number>();
+  const complete = votes.length === ids.length;
+  if (complete) for (const id of votes) totals.set(id, (totals.get(id) ?? 0) + 1);
+  return {
+    count: votes.length,
+    results: [...totals].map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count),
+  };
 }
 export function changeNight(
   lib: Library,
@@ -156,7 +220,9 @@ export function changeNight(
       members.length <= 16 &&
       new Set(members).size === members.length,
   );
-  validateRecord(!progress(lib, event, index(lib)).pending);
+  requireIdleEvent(lib, event);
+  const active = nightLineup(event);
+  if (active.length === members.length && active.every((id, i) => id === members[i])) return false;
   const current = currentRoster(lib);
   const names = new Map(event.members.map((p) => [p.id, p]));
   for (const key of members) {
@@ -164,10 +230,11 @@ export function changeNight(
     validateRecord(!!name);
     if (!names.has(key)) names.set(key, { id: key, name });
   }
-  const updated = { ...event, active: members, members: [...names.values()] };
+  const updated = { ...withoutVotes(event), active: members, members: [...names.values()] };
   if (names.size > 256 || !eligibleGames(updated, current).length)
     throw new CompetitionError('native.eventLineup');
   replaceEvent(lib, updated);
+  return true;
 }
 export function playFixture(
   lib: Library,
@@ -181,9 +248,16 @@ export function playFixture(
   validateRecord(
     !!next &&
       expected === event.matchIds.length &&
-      expected < 512 &&
+      expected < matchLimit(event) &&
       eligibleGames(event, currentRoster(lib)).some((id) => id === gameId),
   );
+  if (event.votes) {
+    const results = ballot(event, next.ids)!.results;
+    validateRecord(
+      !!results.length &&
+        results.some((item) => item.id === gameId && item.count === results[0]!.count),
+    );
+  }
   const ids =
     next.pairs?.map((members) => {
       const existing = tables(lib).teams.find((t) => {
@@ -200,14 +274,14 @@ export function playFixture(
       ).savedId;
     }) ?? next.ids;
   const match = create(lib, gameId, event.teams || !!next.pairs, ids, values);
-  replaceEvent(lib, { ...event, matchIds: [...event.matchIds, match.id] });
+  replaceEvent(lib, { ...withoutVotes(event), matchIds: [...event.matchIds, match.id] });
   return match;
 }
-export function finishNight(lib: Library, id: string) {
+export function finishNight(lib: Library, id: string, format: 'night' | 'championship' = 'night') {
   const event = find(lib.data.competitions ?? [], id);
-  const { pending } = progress(lib, event, index(lib));
-  validateRecord(!pending && event.format === 'night' && !event.closed && !!event.matchIds.length);
-  replaceEvent(lib, { ...event, closed: true });
+  validateRecord(event.format === format && !event.closed && !!event.matchIds.length);
+  requireIdleEvent(lib, event);
+  replaceEvent(lib, { ...withoutVotes(event), closed: true });
 }
 export function removeCompetition(lib: Library, id: string) {
   const events = lib.data.competitions ?? [];
@@ -218,14 +292,49 @@ export function removeCompetition(lib: Library, id: string) {
 export function detachMatch(lib: Library, id: string) {
   const event = lib.data.competitions?.find((e) => e.matchIds.includes(id));
   if (!event) return;
+  // Two-person championships repeat the same pair on every date. A lineup
+  // check alone would silently move every later result to an earlier date.
+  if (event.format === 'championship' && event.matchIds.at(-1) !== id) throw new BracketConflict();
   const updated = { ...event, matchIds: event.matchIds.filter((m) => m !== id) };
   if (updated.closed && !updated.matchIds.length)
-    throw new CompetitionError('native.lastNightResult');
+    throw new CompetitionError(
+      event.format === 'championship' ? 'native.lastChampionshipResult' : 'native.lastNightResult',
+    );
   const { finished } = progress(lib, updated, index(lib));
   if (!finished && !eligibleGames(updated, currentRoster(lib)).length)
     throw new CompetitionError('native.eventRoster');
   replaceEvent(lib, updated);
 }
+function championshipSchedule(
+  event: Competition,
+  roster: ReadonlyMap<string, string>,
+  summaries: ReadonlyMap<string, { summary: string }>,
+  pending: boolean,
+) {
+  // Send only the active cycle. The complete results remain accessible in the event history.
+  const ids = [...roster.keys()];
+  const perCycle = (ids.length * (ids.length - 1)) / 2;
+  const active = event.matchIds.length - Number(pending);
+  const cycle = Math.floor(active / perCycle);
+  let position = cycle * perCycle;
+  return [...championshipDays(ids, cycle, 1, event.balancedOpeners)].map(
+    ({ round, bye, pairs }) => ({
+      round,
+      day: event.firstDay! + 7 * (round - 1),
+      bye: bye && roster.get(bye),
+      fixtures: pairs.map((pair) => {
+        const current = position++;
+        const id = event.matchIds[current];
+        return {
+          names: pair.map((side) => roster.get(side)),
+          active: current === active,
+          summary: id && summaries.get(id)?.summary,
+        };
+      }),
+    }),
+  );
+}
+
 export function competitionViews(
   lib: Library,
   rows: readonly { id: string; name: string; summary: string }[],
@@ -247,12 +356,17 @@ export function competitionViews(
       champion,
       finished,
       pending,
+      schedule:
+        !finished && event.format === 'championship'
+          ? championshipSchedule(event, roster, summaries, !!pending)
+          : undefined,
       next: next && {
         stage: next.stage,
         ids: next.ids,
         round: next.round,
         bye: next.bye && roster.get(next.bye),
         pairs: next.pairs,
+        vote: ballot(event, next.ids),
         names:
           next.pairs?.map((pair) => pair.map((id) => roster.get(id)).join(' & ')) ??
           next.ids.map((id) => roster.get(id)),

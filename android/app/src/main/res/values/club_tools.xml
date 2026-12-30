@@ -15,7 +15,6 @@
     <string name="club_add">New group</string>
     <string name="club_group_name">Group name</string>
     <string name="club_remove">Delete group</string>
-    <string name="club_select">Choose a group</string>
     <string name="club_group_help">Save a playing order to pick everyone at once. Deleting a group keeps its players.</string>
     <string name="club_pick">Choose a game</string>
     <string name="club_duplicate">This name is taken.</string>

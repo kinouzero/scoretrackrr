@@ -15,18 +15,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.nio.file.Files
-import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.nio.file.NoSuchFileException
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import java.nio.file.attribute.BasicFileAttributes
-import java.util.UUID
 
-internal const val LIMIT = 20 * 1024 * 1024
-// The private envelope embeds an escaped copy of the portable JSON.
-private const val LIBRARY_LIMIT = 24 * 1024 * 1024
 internal fun JSONObject.list(key: String) = optJSONArray(key)?.let { data ->
     List(data.length()) { data.getJSONObject(it) }
 }.orEmpty()
@@ -45,6 +34,16 @@ internal fun payload(vararg entries: Pair<String, Any?>) = JSONObject().apply {
     }
 }
 
+internal fun JSONObject.resolvePrimaryPlayer(current: String?, savedId: String? = null, primary: Boolean = false): String? {
+    val candidate = when {
+        savedId.isNullOrBlank() -> current
+        primary -> savedId
+        savedId == current -> null
+        else -> current
+    } ?: return null
+    return candidate.takeIf { list("players").any { player -> player.id == candidate } }
+}
+
 internal fun migratedSetups(migration: JSONObject?): Map<String, JSONObject> {
     val setups = migration?.optJSONObject("setups") ?: return emptyMap()
     val orders = migration.optJSONObject("orders")
@@ -57,85 +56,33 @@ internal fun migratedSetups(migration: JSONObject?): Map<String, JSONObject> {
     }
 }
 
-// Save on the same volume. Keep the last validated copy and never rotate corrupt bytes into it.
-internal class LocalStore(private val directory: File, private val beforeRecovery: () -> Unit = {}) {
-    private val current = directory.resolve("library.json")
-    private val previous = directory.resolve("library.previous")
-    private val pending = directory.resolve("library.pending")
-    private var validated: File? = null
-
-    // A missing file is the only safe reason to treat a save slot as unused.
-    private fun File.hasSave(): Boolean = try {
-        val attributes = Files.readAttributes(toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-        check(attributes.isRegularFile) { "Invalid local save path" }
-        true
-    } catch (_: NoSuchFileException) {
-        false
-    }
-
-    // Both storage formats rotate the old file before promoting the pending write.
-    private fun candidates(main: File, backup: File, draft: File) = if (main.hasSave()) {
-        listOf(main) + listOf(backup, draft).filter { it.hasSave() }
-    } else listOf(draft, backup).filter { it.hasSave() }
-
-    suspend fun restore(init: suspend (String?) -> JSONObject): Pair<JSONObject, Boolean> {
-        suspend fun load(file: File): JSONObject? {
-            if (file.length() !in 1L..LIBRARY_LIMIT.toLong()) return null
-            val data = try {
-                java.io.InputStreamReader(file.inputStream(), Charsets.UTF_8.newDecoder()).use { it.readText() }
-            } catch (_: java.io.IOException) { return null }
-            val result = init(data)
-            if (!result.optBoolean("ok")) return null
-            validated = file
-            return result
-        }
-
-        validated = null
-        val native = candidates(current, previous, pending)
-        if (current in native) load(current)?.let { return it to false }
-
-        // A recovered library is not a local edit of the last synchronized file.
-        beforeRecovery()
-        val legacy = directory.resolve("scoretrackrr-recovery.json")
-        val remaining = if (current in native || previous in native) native - current else
-            native + candidates(legacy, directory.resolve("scoretrackrr-recovery.previous"),
-                directory.resolve("scoretrackrr-recovery.pending"))
-        if (native.isEmpty() && remaining.isEmpty()) return init(null) to false
-        for ((i, file) in remaining.withIndex()) {
-            load(file)?.let { return it to (file != legacy || i > 0) }
-        }
-        error("No valid local library")
-    }
-
-    fun save(state: String) {
-        val data = state.toByteArray()
-        require(data.size in 1..LIBRARY_LIMIT)
-        val rotate = current.hasSave()
-        if (pending.hasSave()) {
-            // Recover an interrupted first save before using the staging path again.
-            val safe = if (validated == pending) previous else directory.resolve("interrupted-${UUID.randomUUID()}")
-            Files.move(pending.toPath(), safe.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-            if (validated == pending) validated = safe
-        }
-        pending.outputStream().use { out -> out.write(data); out.fd.sync() }
-        if (rotate) {
-            val safe = if (validated == current) previous else directory.resolve("unreadable-${UUID.randomUUID()}")
-            Files.move(current.toPath(), safe.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-            validated = safe
-        }
-        Files.move(pending.toPath(), current.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        validated = current
-    }
-}
-
 // This cache belongs to one serialized worker. Preserve published snapshots
 // so Compose and the previous command still see the values they received.
 internal class ScorecardCache {
     private var lastView: JSONObject? = null
+    private var lastState: String? = null
     var base = 0
         private set
 
     fun applyTo(response: JSONObject): JSONObject {
+        response.optJSONObject("statePatch")?.let { delta ->
+            check(!response.has("state") && response.getInt("base") == base + 1)
+            val previous = checkNotNull(lastState)
+            val state = buildString {
+                var cursor = 0
+                for (span in delta.list("spans")) {
+                    val start = span.getInt("start")
+                    val end = span.getInt("end")
+                    check(start >= cursor && end > start && end <= previous.length)
+                    append(span.getString("text"))
+                    append(previous, start, end)
+                    cursor = end
+                }
+                append(delta.getString("tail"))
+            }
+            check(state.length == delta.getInt("length"))
+            response.put("state", state)
+        }
         val patch = response.optJSONObject("patch")
         if (patch != null) {
             val previous = checkNotNull(lastView)
@@ -144,10 +91,20 @@ internal class ScorecardCache {
             for (key in previous.keys()) updated.put(key, previous.get(key))
             updated.put("match", patch.getJSONObject("match"))
             patch.optJSONArray("matches")?.let { updated.put("matches", it) }
+            patch.optJSONObject("updatedMatch")?.let { row ->
+                val matches = previous.list("matches").toMutableList()
+                val position = patch.getInt("position")
+                val oldIndex = matches.indexOfFirst { it.id == row.id }
+                check(row.id == updated.getJSONObject("match").id && position in matches.indices && oldIndex >= 0)
+                matches.removeAt(oldIndex)
+                matches.add(position, row)
+                updated.put("matches", JSONArray(matches))
+            }
             patch.optJSONArray("competitions")?.let { updated.put("competitions", it) }
             response.put("view", updated)
         }
         response.optJSONObject("view")?.let {
+            if (response.has("state")) lastState = response.getString("state")
             lastView = it
             base = response.optInt("base")
         }
@@ -179,6 +136,8 @@ internal class Engine(application: Application, private val session: SavedStateH
     private var js: QuickJs? = null
     private var input = ""
     private var scorecards = ScorecardCache()
+    var primaryPlayerId by mutableStateOf(prefs.getString("primaryPlayerId", null))
+        private set
     var language by mutableStateOf("")
         private set
     var theme by mutableStateOf("")
@@ -187,11 +146,31 @@ internal class Engine(application: Application, private val session: SavedStateH
         private set
     var gameTheme by mutableStateOf("standard")
         private set
+    var leftHanded by mutableStateOf(prefs.getBoolean("leftHanded", false))
+        private set
+    fun toggleHand() {
+        leftHanded = !leftHanded
+        prefs.edit { putBoolean("leftHanded", leftHanded) }
+    }
+
+    fun matchGoal(id: String) = prefs.getInt("matchGoal.$id", 10).coerceIn(1,100)
+    fun setMatchGoal(id: String, goal: Int) {
+        prefs.edit { putInt("matchGoal.$id", goal.coerceIn(1,100)) }
+    }
+
     var haptics by mutableStateOf(true)
         private set
     val feedback = MutableSharedFlow<Feedback>(extraBufferCapacity = 1)
     var sound by mutableStateOf(true)
         private set
+    var soundStyle by mutableStateOf(DartSoundStyle.from(prefs.getString("soundStyle", null)))
+        private set
+    var speechStyle by mutableStateOf(SpeechStyle.from(prefs.getString("speechStyle", null)))
+        private set
+    var speechReactions by mutableStateOf(prefs.getBoolean("speechReactions", true))
+        private set
+    private val speechVoices = mutableStateMapOf<String, VoiceProfile>()
+    val speechVoice get() = speechVoices[locale] ?: VoiceProfile.from(prefs.getString("speechVoice.$locale", null))
     var liveOptions by mutableStateOf(LiveOption.entries.filter { prefs.getBoolean(it.key, false) }.toSet())
         private set
     val live = LiveFeatures(this)
@@ -211,7 +190,7 @@ internal class Engine(application: Application, private val session: SavedStateH
     val board = GranBoard(application) { id, frame ->
         run("board", "id" to id, "frame" to frame)
     }
-    private val tones = DartsTones()
+    private val tones = DartsTones { path -> application.assets.open(path) }
     private var draft: AvatarDraft? = null
     val drive by lazy { DriveSession(application, prefs, viewModelScope, this) }
 
@@ -231,11 +210,21 @@ internal class Engine(application: Application, private val session: SavedStateH
     }
 
     private fun present(updated: JSONObject) {
+        // Scorecard patches reuse the roster. A full refresh can remove a player, including after a Drive restore.
+        val rosterChanged = updated.optJSONArray("players") !== view.optJSONArray("players")
         view = updated
+        if (rosterChanged && primaryPlayerId != null) updatePrimaryPlayer()
         current?.let(drafts::expire)
         // Keep only navigation state in Android's saved bundle. Scores come from disk.
         session["openMatch"] = current?.id
         live.update()
+    }
+
+    fun updatePrimaryPlayer(savedId: String? = null, primary: Boolean = false) {
+        val next = view.resolvePrimaryPlayer(primaryPlayerId, savedId, primary)
+        if (next == primaryPlayerId) return
+        prefs.edit { putString("primaryPlayerId", next) }
+        primaryPlayerId = next
     }
 
     fun setLiveOption(option: LiveOption, enabled: Boolean) {
@@ -259,16 +248,28 @@ internal class Engine(application: Application, private val session: SavedStateH
     }
 
     fun preference(key: String, value: String) {
-        prefs.edit { putString(key, value) }
+        val preference = if (key == "speechVoice") "$key.$locale" else key
+        prefs.edit { putString(preference, value) }
         when (key) {
             "language" -> {
                 language = value
                 run("view", "matchId" to current?.id)
             }
+            "soundStyle" -> {
+                tones.stop()
+                soundStyle = DartSoundStyle.from(value)
+            }
+            "speechStyle" -> speechStyle = SpeechStyle.from(value)
+            "speechVoice" -> speechVoices[locale] = VoiceProfile.from(value)
             "theme" -> theme = value
             "accent" -> accent = value
             "gameTheme" -> gameTheme = value
         }
+    }
+
+    fun setReactions(enabled: Boolean) {
+        speechReactions = enabled
+        prefs.edit { putBoolean("speechReactions", enabled) }
     }
 
     fun toggleHaptics() {
@@ -280,6 +281,25 @@ internal class Engine(application: Application, private val session: SavedStateH
         JSONObject(prefs.getString("setup.$game", "{}") ?: "{}")
     }.getOrDefault(JSONObject())
 
+    private fun mergePreferences(source: String, keep: String) {
+        if (primaryPlayerId == source) updatePrimaryPlayer(keep, true)
+        prefs.edit {
+            if (prefs.contains("matchGoal.$source")) {
+                if (!prefs.contains("matchGoal.$keep")) putInt("matchGoal.$keep", matchGoal(source))
+                remove("matchGoal.$source")
+            }
+            for (game in view.list("games")) {
+                val options = configuration(game.id)
+                val order = options.strings("order")
+                if (!options.optBoolean("teams") && source in order) {
+                    val next = order.map { if (it == source) keep else it }.distinct()
+                    options.put("order", JSONArray(next))
+                    putString("setup.${game.id}", options.toString())
+                }
+            }
+        }
+    }
+
     fun clearOptions(game: String) {
         prefs.edit { remove("setup.$game") }
     }
@@ -290,17 +310,25 @@ internal class Engine(application: Application, private val session: SavedStateH
         message = R.string.options_saved
     }
 
-    fun previewTriple() {
-        if (sound) tones.play("triple")
+    fun playDartSound(response: JSONObject) {
+        soundStyle.cue(sound, response)?.let { tones.play(soundStyle, it) }
     }
+
+    fun playDartSound(cue: String) {
+        if (sound) tones.play(soundStyle, cue)
+    }
+
+    fun stopDartSound() = tones.stop()
 
     fun toggleSound() {
         sound = !sound
+        if (!sound) tones.stop()
         prefs.edit { putBoolean("sound", sound) }
     }
 
     private suspend fun call(request: JSONObject): JSONObject {
-        input = request.put("lang", locale).put("base", scorecards.base).toString()
+        input = request.put("lang", locale).put("base", scorecards.base)
+            .put("compactMatches", true).put("compactState", true).toString()
         return try {
             scorecards.applyTo(JSONObject(checkNotNull(js).evaluate<String>("scoretrackrr(getRequest())")))
         } finally {
@@ -383,34 +411,25 @@ internal class Engine(application: Application, private val session: SavedStateH
         withContext(worker) { compareLibraries(plan, ::call) }
     }
 
-    // Network requests never hold the scoring lock. Only install a download if
-    // this device still has exactly the library that the transfer was based on.
-    internal suspend fun driveTransfer(exchange: (String) -> DriveResult): String? {
-        val snapshot = driveSnapshot()
-        if (!drive.available || busy) return null
-        val result = runInterruptible(Dispatchers.IO) { exchange(snapshot) }
-        if (result.download == null) return result.checkpoint
-        return lock.withLock {
-            if (!drive.available || busy) return@withLock null
-            loading = true
-            try {
-                val (updated, checkpoint) = withContext(worker) {
-                    applyDriveDownload(result, snapshot, { portableSnapshot(::call) }, ::call, store::save)
-                }
-                drafts.clear()
-                present(updated)
-                checkpoint
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: DriveFailure) {
-                throw e
-            } catch (e: Exception) {
-                // Refuse to score against a replaced in-memory library that could not be saved.
-                failed = true
-                message = R.string.storage_failed
-                throw e
-            } finally { loading = false }
-        }
+    internal suspend fun installDriveDownload(result: DriveResult, snapshot: String): String? = lock.withLock {
+        if (!drive.available || busy) return@withLock null
+        loading = true
+        try {
+            val (updated, checkpoint) = withContext(worker) {
+                applyDriveDownload(result, snapshot, { portableSnapshot(::call) }, ::call, store::save, drafts::prune)
+            }
+            present(updated)
+            checkpoint
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DriveFailure) {
+            throw e
+        } catch (e: Exception) {
+            // Refuse to score against a replaced in-memory library that could not be saved.
+            failed = true
+            message = R.string.storage_failed
+            throw e
+        } finally { loading = false }
     }
 
     private suspend fun read(request: JSONObject, reportFailure: Boolean = true): JSONObject? = try {
@@ -471,7 +490,7 @@ internal class Engine(application: Application, private val session: SavedStateH
         }
         present(updated)
         if (current?.optInt("timer", -1) == 0) {
-            if (sound) tones.play("alarm")
+            playDartSound("alarm")
             live.expired()
         }
     }
@@ -480,6 +499,7 @@ internal class Engine(application: Application, private val session: SavedStateH
         if (failed || loading) return rejected()
         val request = payload(*data).put("op", op)
         val source = board.session
+        val interval = board.notifications.interval
         if (op == "board" && (!board.accepting || source?.matchId != request.optString("id"))) return
         if (op == "score" && source != null && source.matchId == request.optString("id")) {
             val action = request.optString("action")
@@ -492,7 +512,8 @@ internal class Engine(application: Application, private val session: SavedStateH
             lock.withLock {
                 if (failed) return@withLock rejected()
                 val previous = current
-                if (op == "board" && source?.accepts(board.session, previous) != true) return@withLock
+                if (op == "board" && (!board.notifications.accepts(interval) ||
+                        source?.accepts(board.session, previous) != true)) return@withLock
                 try {
                     val id = request.optString("id")
                     val response = withContext(worker) {
@@ -508,19 +529,12 @@ internal class Engine(application: Application, private val session: SavedStateH
                         return@withLock
                     }
                     if (op == "deleteMatch" || op == "cancel") drafts.write(id, null)
+                    if (op == "mergePlayers") mergePreferences(request.getString("owner"), id)
                     present(response.getJSONObject("view").also {
                         if (op == "pause" || op == "cancel") it.remove("match")
                     })
-                    val frames = response.optJSONArray("boardWrites")
-                    if (board.connected || board.connecting) {
-                        when {
-                            current?.id != previous?.id -> board.disconnect()
-                            current?.optString("status") == "finished" -> board.finish(frames)
-                            current?.optString("status") != "in_progress" -> board.disconnect()
-                            frames != null -> board.write(frames)
-                        }
-                    }
-                    if (sound && response.has("sound")) tones.play(response.getString("sound"))
+                    board.updateMatch(op, id, previous, current, response.optJSONArray("boardWrites"))
+                    playDartSound(response)
                     scoreFeedback(op, previous, current)?.let { feedback.tryEmit(it) }
                     live.announce(previous, op, request.optString("action"))
                     done(response)

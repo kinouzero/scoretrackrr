@@ -26,6 +26,15 @@ Use JDK 21, Android SDK platform 37 and build tools 37.0.0. Set `JAVA_HOME` and 
 
 For optional sync on Android, follow the [Google Drive setup guide](android/GOOGLE-DRIVE.md). Google sign-in grants access to the app’s private data in Drive. Local scoring works offline.
 
+### Test a score on a disposable device
+
+After `pnpm build`, run `bash scripts/test-mobile-ui.sh ios` or `bash scripts/test-mobile-ui.sh android` on a development machine. Each command creates its own device, scores a Mölkky throw, undoes it and checks pause and resume. It removes the test device on exit.
+
+- For iOS, install a simulator runtime compatible with iPhone 17e.
+- For Android, set `ANDROID_HOME`, install the emulator and the API 36 Google APIs system image for your CPU. Port 5580 must be free. Set `UI_EMULATOR_PORT` to choose another even port.
+
+These checks run in the existing validation jobs on version tags and manual builds. A failed check blocks publication.
+
 ### Upgrade and sync checks
 
 Use the same application ID and signing identity for upgrade tests. The 0.3.0 app uses `xyz.scoretrackrr.kinou` and has no access to the private files of the 0.2.0 beta. Use fixtures to exercise recovery from older files. Use a disposable simulator or emulator with synthetic profiles for failed writes, damaged files and migration tests.
@@ -82,7 +91,9 @@ Run `shasum -a 256 -c SHA256SUMS` inside the output directory. Verify the [APK c
 
 1. Restrict the `android-release` environment to protected release tags. Add `ANDROID_KEYSTORE_BASE64` as a single-line Base64 secret in place of `ANDROID_KEYSTORE_PATH`. Store the passwords and alias as environment secrets.
 2. Check that the workflow run number is higher than previously distributed build numbers. Set `ANDROID_SIGNING_CERT_SHA256` as a **repository variable** to enable the signing job. Leave it unset for verification only.
-3. On an approved version tag, check the APK and `APK-SHA256SUMS` on the release. Additional builds of the same version keep the previous files and include a checksum named `<apk-filename>.sha256`. Download the matching pair and run `sha256sum --check <checksum-file>`. The signed bundle is available as a workflow artifact for 30 days. GitHub delivery works with Google Play disabled.
+3. On an approved version tag, check the APK and `APK-SHA256SUMS` on the release. Additional builds of the same version keep the previous files and include a checksum named `<apk-filename>.sha256`. Download the matching pair and run `sha256sum --check <checksum-file>`. GitHub delivery works with Google Play disabled.
+
+The workflow summary shows each delivery channel separately. The signing job keeps the signed APK and app bundle together for 30 days. If GitHub received only one file, rerun **Publish the signed APK and checksum** in the same workflow run. It verifies the original signed artifact against the signing job’s SHA-256, checks existing release files and uploads only the missing file. A mismatch stops delivery and preserves the published files. Investigate the discrepancy before preparing another build.
 
 ### Google Play internal testing
 

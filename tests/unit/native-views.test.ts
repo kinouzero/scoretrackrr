@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { nativeClient, addPlayers } from '../fixtures/native';
 import { withinUtf8Limit } from '#lib/storage/backup';
 
@@ -53,6 +53,61 @@ it('reconstructs the same visible rows after scoring, switching tables and undoi
   expect(call('pause', { id }).view.matches).toBeDefined();
 });
 
+it('sends one moved match with the right position and refreshes the full view on a stale base', () => {
+  const { call, members } = harness();
+  const first = call('create', { gameId: 'darts', members: members.slice(0, 2), tableName: '1' })
+    .view.match;
+  const next = call('create', { gameId: 'darts', members: members.slice(2), tableName: '2' }).view;
+  const update = call('board', { id: first.id, frame: '3.4@', compactMatches: true }).patch;
+  expect(update.matches).toBeUndefined();
+  expect(update.updatedMatch).toMatchObject({ id: first.id, liveScores: [241, 301] });
+  const rows = next.matches.filter((row: { id: string }) => row.id !== first.id);
+  rows.splice(update.position, 0, update.updatedMatch);
+  expect(call('match', { id: first.id, base: -1 }).view.matches).toEqual(rows);
+  const stale = call('undo', { id: first.id, base: -1, compactMatches: true });
+  expect(stale.patch).toBeUndefined();
+  expect(stale.view.matches.find((row: { id: string }) => row.id === first.id).liveScores).toEqual([
+    301, 301,
+  ]);
+});
+
+it('preserves stable table order on equal timestamps in compact updates', () => {
+  vi.useFakeTimers({ now: new Date('2026-03-16T00:00:00.000Z') });
+  try {
+    const { call, members } = harness();
+    const create = (ids: string[], tableName: string) =>
+      call('create', { gameId: 'darts', members: ids, tableName }).view.match.id;
+    const one = create(members.slice(0, 2), 'One');
+    const two = create(members.slice(2), 'Two');
+    for (const [id, position] of [
+      [two, 1],
+      [one, 0],
+    ] as const) {
+      const row = call('board', { id, frame: '3.4@', compactMatches: true }).patch;
+      expect(row.position).toBe(position);
+      expect(row.updatedMatch).toEqual(call('view').view.matches[position]);
+    }
+    vi.advanceTimersByTime(1);
+    expect(call('undo', { id: two, compactMatches: true }).patch.position).toBe(0);
+    expect(call('undo', { id: one, compactMatches: true }).patch.position).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('carries rematch membership through a compact score and a full refresh', () => {
+  const { call, members } = harness();
+  const first = call('create', { gameId: 'petanque', members: members.slice(0, 2) }).view.match;
+  const score = (id: string, side: string, points: string) =>
+    call('score', { id, action: 'points', values: { side, points }, compactMatches: true });
+  for (const points of ['3', '3', '3', '3', '1']) score(first.id, members[0]!, points);
+  const second = call('rematch', { id: first.id }).view.match;
+  const update = score(second.id, members[1]!, '1').patch;
+  expect(update.updatedMatch.seriesId).toBe(first.id);
+  expect(update.match).toEqual(call('match', { id: second.id, base: -1 }).view.match);
+  expect(update.updatedMatch).toEqual(call('view').view.matches[update.position]);
+});
+
 it('does not save a different table when the board reconnects during a handoff', () => {
   const { call, members, check } = harness();
   const open = (tableName: string, ids: string[]) =>
@@ -80,12 +135,21 @@ it('refreshes event summaries and returns full standings at the finish', () => {
   }).savedId;
   const first = call('create', { gameId: 'petanque', competitionId, expected: 0 }).view.match;
   const id = first.id;
-  const add = (points: string) =>
-    call('score', { id, action: 'points', values: { side: first.players[0].id, points } });
+  const add = (points: string, compactMatches = false) =>
+    call('score', {
+      id,
+      compactMatches,
+      action: 'points',
+      values: { side: first.players[0].id, points },
+    });
   const scored = add('3');
   expect(scored.patch.competitions[0].played[0].summary).toContain('3');
   check(id);
-  for (const n of [3, 3, 3]) add(String(n));
+  const compact = add('3', true).patch;
+  expect(compact.competitions[0].played[0].summary).toContain('6');
+  expect(compact.updatedMatch).toEqual(call('view').view.matches[compact.position]);
+  add('3');
+  add('3');
   const finished = add('1');
   expect(finished.patch).toBeUndefined();
   expect(finished.view.competitions[0].table[0].points).toBe(3);

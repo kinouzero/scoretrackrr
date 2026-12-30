@@ -36,6 +36,14 @@ extension EngineTests {
         guard let night = room.competitions?.first, night.next?.ids == ids else {
             throw Check("Missing lineup for game night")
         }
+        for (index, voter) in ids.enumerated() {
+            let poll = try scenario.view("voteNight", [
+                "id": night.id, "expected": 0, "count": index, "owner": voter, "gameId": "qwixx",
+            ])
+            let vote = poll.competitions?.first?.next?.vote
+            try require(vote?.count == index + 1, "Missing game night ballot")
+            try require(vote?.results.isEmpty == (index == 0), "Unexpected voting result")
+        }
         let playing = try scenario.view("create", ["gameId": "qwixx", "competitionId": night.id, "expected": 0])
         guard let id = playing.match?.id, playing.competitions?.first?.pending == id else {
             throw Check("Missing pending match")
@@ -59,9 +67,40 @@ extension EngineTests {
         try require(
             game.quickStart(in: final, defaults: defaults)?["repeatId"] as? String == id,
             "The shortcut silently dropped a missing player")
+        let replay = try scenario.view("rematch", ["id": id])
+        try require(replay.match?.series?.standings.first?.wins == 1, "Missing series score")
+        let championship = try scenario.view("competition", [
+            "name": "Friends", "format": "championship", "members": ids, "firstDay": 20600, "gameId": "qwixx",
+        ])
+        let schedule = championship.competitions?.first?.schedule
+        try require(schedule?.first?.day == 20600, "The calendar day changed")
+        try require(schedule?.first?.fixtures.first?.active == true, "Missing active fixture")
+    }
+
+    private static func verifyLiteralTranslations() throws {
+        let app = URL(fileURLWithPath: "ios/App/App", isDirectory: true)
+        guard let files = FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil)
+        else { throw Check("Cannot read iOS app sources") }
+        var keys = Set<String>()
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            for call in source.matches(of: #/\bL\(\s*"([^"\\]+)"\s*\)/#) {
+                keys.insert(String(call.1))
+            }
+        }
+        try require(!keys.isEmpty, "No literal localization calls found")
+        for locale in ["en", "fr"] {
+            let url = app.appendingPathComponent("\(locale).lproj/Localizable.strings")
+            let data = try Data(contentsOf: url)
+            let table = try PropertyListSerialization.propertyList(from: data, format: nil)
+            guard let strings = table as? [String: String] else { throw Check("Invalid \(locale) catalog") }
+            let missing = keys.filter { strings[$0]?.isEmpty != false }
+            try require(missing.isEmpty, "Missing \(locale) translations: \(missing.sorted())")
+        }
     }
 
     static func verifySetup(_ games: [Game]) throws {
+        try verifyLiteralTranslations()
         for gameID in ["darts", "cricket"] {
             guard let game = games.first(where: { $0.id == gameID }) else {
                 throw Check("Missing darts game")
@@ -96,6 +135,9 @@ extension EngineTests {
             "Incompatible 6 nimmt! expansion or player limit")
         let invalid = timer.restoredOptions(["durationSeconds": "0", "cardCount": "1001", "unknown": "200"])
         try require(invalid.isEmpty, "Invalid values restored into timer fields")
+        let deck = PartyDeck(id: "party", name: "Friday", count: 42)
+        try require(!deck.exceedsDrawLimit("42"), "Drawing all 42 cards must be allowed")
+        try require(deck.exceedsDrawLimit("43"), "Drawing 43 cards from a 42-card deck must be blocked")
         var lineup = SetupLineup()
         lineup.apply(["missing", "b", "b", "a", "c"], available: ["a", "b", "c"], limit: 2)
         try require(lineup.adjusted && lineup.members == ["b", "a"], "Invalid favorite or lost order")

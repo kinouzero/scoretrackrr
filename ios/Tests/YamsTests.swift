@@ -19,6 +19,9 @@ extension EngineTests {
             scores["7"] == [0, 40] && scores["9"] == [0, 19] && scores["10"] == [0, 71],
             "Manual scores ignored configured Yams rules")
         var input = ["points": "4"]
+        manual.selectCategory("0", in: &input)
+        try require(input["category"] == "0" && input["points"] == "4",
+            "The first category should be selected only after the player taps it")
         manual.selectCategory("3", in: &input)
         try require(input["points"] == nil && !manual.isReady(input), "A new cell inherited a valid score")
         input["points"] = "11"
@@ -60,5 +63,15 @@ extension EngineTests {
             again.players[0].active && again.players.allSatisfy { $0.grid?[3] == 12 },
             "Manual and assisted scores differ")
         try require(!repeated.isReady(input), "A previously filled cell remained selectable")
+        guard var scan = CameraReading.merged([6, 6, 6, 6, 6], expected: 5, into: [:]),
+            let assistedAction = again.actions.first(where: { $0.id == "dice" })
+        else { throw Check("Cannot scan dice for the next turn") }
+        try require(scan["category"] == nil, "Scanning selected the first empty row")
+        assistedAction.selectCategory("5", in: &scan)
+        let scored = try scenario.view("score", [
+            "id": again.id, "entryRevision": again.entryRevision, "action": "dice", "values": scan,
+        ])
+        guard let cells = scored.match?.players.first?.grid else { throw Check("Missing score grid") }
+        try require(cells[0] == nil && cells[5] == 30, "The roll was entered in a different category")
     }
 }

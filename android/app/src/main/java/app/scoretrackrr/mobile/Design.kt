@@ -5,13 +5,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -20,9 +25,13 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -34,19 +43,52 @@ internal enum class Accent(val code: String, val label: Int, val light: Color, v
     Blue("blue", R.string.accent_blue, Color(0xFF2449CB), Color(0xFFADC1FF), Color(0xFFE9EFFF), Color(0xFF25345D)),
     Emerald("emerald", R.string.accent_emerald, Color(0xFF00664F), Color(0xFF66E3BC), Color(0xFFD8F6EC), Color(0xFF114A40)),
     Purple("purple", R.string.accent_purple, Color(0xFF6E36B8), Color(0xFFD5B7FF), Color(0xFFF0E8FF), Color(0xFF433061)),
-    Coral("coral", R.string.accent_coral, Color(0xFFAE392A), Color(0xFFFFB497), Color(0xFFFFEAE3), Color(0xFF5B302A))
+    Coral("coral", R.string.accent_coral, Color(0xFFAE392A), Color(0xFFFFB497), Color(0xFFFFEAE3), Color(0xFF5B302A)),
+    Cyan("cyan", R.string.accent_cyan, Color(0xFF006780), Color(0xFF79E5FF), Color(0xFFDAF6FF), Color(0xFF123D4F)),
+    Indigo("indigo", R.string.accent_indigo, Color(0xFF4544B0), Color(0xFFBAB7FF), Color(0xFFECEBFF), Color(0xFF312F60)),
+    Pink("pink", R.string.accent_pink, Color(0xFFA8206C), Color(0xFFFFADD9), Color(0xFFFFE8F4), Color(0xFF55243F)),
+    Gold("gold", R.string.accent_gold, Color(0xFF855900), Color(0xFFFFDA80), Color(0xFFFFF1CA), Color(0xFF49390D)),
+    Lime("lime", R.string.accent_lime, Color(0xFF467000), Color(0xFFC3EA76), Color(0xFFECF7D2), Color(0xFF304516)),
+    Red("red", R.string.accent_red, Color(0xFFBF1818), Color(0xFFFF4038), Color(0xFFFFE8E6), Color(0xFF450D0B))
+}
+
+internal enum class GameTheme(val code: String, val label: Int, val stops: List<Color>) {
+    Standard("standard", R.string.theme_standard, listOf(Color(0xFF172956), Color(0xFF213E83), Color(0xFF101D3C))),
+    Felt("felt", R.string.theme_felt, listOf(Color(0xFF0F4336), Color(0xFF135842), Color(0xFF092C25))),
+    Night("night", R.string.theme_night, listOf(Color(0xFF23234D), Color(0xFF2B2253), Color(0xFF10102A))),
+    Lagoon("lagoon", R.string.theme_lagoon, listOf(Color(0xFF052838), Color(0xFF006077), Color(0xFF08263C))),
+    Ember("ember", R.string.theme_ember, listOf(Color(0xFF421932), Color(0xFF893423), Color(0xFF3E1723))),
+    Graphite("graphite", R.string.theme_graphite, listOf(Color(0xFF15181D), Color(0xFF414C58), Color(0xFF101318)));
+
+    val gradient = Brush.linearGradient(stops)
+
+    companion object {
+        fun from(code: String) = entries.firstOrNull { it.code == code } ?: Standard
+    }
 }
 
 internal fun scoreColors(dark: Boolean, accent: String, gameTheme: String = "standard"): ColorScheme {
     val palette = Accent.entries.firstOrNull { it.code == accent } ?: Accent.Blue
-    val colors = when (gameTheme) {
-        "felt" -> baseColors(true).copy(background = Color(0xFF052820), surface = Color(0xFF0D382F),
+    val theme = GameTheme.from(gameTheme)
+    val colors = when (theme) {
+        GameTheme.Felt -> baseColors(true).copy(background = Color(0xFF052820), surface = Color(0xFF0D382F),
             surfaceContainer = Color(0xFF19473B), outlineVariant = Color(0xFF2C574B), onSurfaceVariant = Color(0xFFB6D7C8))
-        "night" -> baseColors(true).copy(background = Color(0xFF040413), surface = Color(0xFF16162F),
+        GameTheme.Night -> baseColors(true).copy(background = Color(0xFF040413), surface = Color(0xFF16162F),
             surfaceContainer = Color(0xFF23233F), outlineVariant = Color(0xFF383862))
-        else -> baseColors(dark)
+        GameTheme.Lagoon -> baseColors(true).copy(background = Color(0xFF051E29), surface = Color(0xFF0A313E),
+            surfaceContainer = Color(0xFF164351), outlineVariant = Color(0xFF235664))
+        GameTheme.Ember -> baseColors(true).copy(background = Color(0xFF210F18), surface = Color(0xFF361A23),
+            surfaceContainer = Color(0xFF48252A), outlineVariant = Color(0xFF61333B))
+        GameTheme.Graphite -> baseColors(true).copy(background = Color(0xFF0F1012), surface = Color(0xFF202326),
+            surfaceContainer = Color(0xFF303439), outlineVariant = Color(0xFF474B50))
+        GameTheme.Standard -> baseColors(dark)
     }
-    val primary = if (colors.night) palette.dark else palette.light
+    val primary = when {
+        !colors.night -> palette.light
+        // The brighter green and teal playing surfaces need a lighter red for small text.
+        palette == Accent.Red && (theme == GameTheme.Felt || theme == GameTheme.Lagoon) -> Color(0xFFFF675E)
+        else -> palette.dark
+    }
     val container = if (colors.night) palette.shade else palette.tint
     return colors.copy(primary = primary, onPrimary = if (colors.night) Color(0xFF101C2D) else Color.White,
         primaryContainer = container, onPrimaryContainer = primary,
@@ -109,21 +151,19 @@ internal fun Brand(compact: Boolean = false) {
 }
 
 @Composable
-internal fun Page(gap: Dp = 16.dp, content: LazyListScope.() -> Unit) {
-    val bottom = navigationLayout() == NavigationLayout.Bottom
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap), contentPadding = bottomGap) {
-        if (bottom) item("brand") { Brand(compact = true) }
-        content()
-    }
+internal fun Page(content: LazyListScope.() -> Unit) {
+    val gap = if (wideScreen()) 16.dp else 12.dp
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap),
+        contentPadding = bottomGap, content = content)
 }
 
 @Composable
 internal fun PageHeader(icon: ImageVector, title: String, action: (@Composable () -> Unit)? = null) {
-    val wide = wideScreen()
+    val wide = screenWidth() >= 680.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
             Symbol(icon, if (wide) 48 else 42)
-            Text(title, Modifier.weight(1f), fontSize = if (wide) 31.sp else 24.sp,
+            Text(title, Modifier.weight(1f).semantics { heading() }, fontSize = if (wide) 31.sp else 24.sp,
                 lineHeight = if (wide) 36.sp else 28.sp, fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.7).sp)
             if (wide && action != null) Box(Modifier.widthIn(max = 230.dp)) { action() }
@@ -144,8 +184,62 @@ internal fun Symbol(icon: ImageVector, size: Int = 32) {
 internal fun Section(icon: ImageVector, title: String, suffix: (@Composable () -> Unit)? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         Symbol(icon)
-        Title(title, Modifier.weight(1f))
+        Title(title, Modifier.weight(1f).semantics { heading() })
         suffix?.invoke()
+    }
+}
+
+internal class Shortcut(val label: String, val icon: ImageVector, val open: () -> Unit)
+
+internal fun shortcutColumns(width: Dp, fontScale: Float): Int {
+    val readableWidth = width / fontScale.coerceAtLeast(1f)
+    return when {
+        readableWidth >= 640.dp -> 4
+        readableWidth >= 288.dp -> 2
+        else -> 1
+    }
+}
+
+@Composable
+internal fun Shortcuts(actions: List<Shortcut>, captions: List<String> = emptyList()) {
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scale = LocalDensity.current.fontScale
+        val columns = shortcutColumns(maxWidth, scale)
+        if (actions.size == 4 && captions.size == 4 && columns == 2 && maxWidth >= 280.dp * scale) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                actions.forEachIndexed { index, action ->
+                    Surface(onClick = action.open, modifier = Modifier.weight(1f).fillMaxHeight()
+                        .semantics { role = Role.Button }, shape = controlShape, color = colors.surface,
+                        border = BorderStroke(1.dp, colors.outlineVariant)) {
+                        Column(Modifier.padding(vertical = 8.dp).heightIn(min = 40.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
+                            Icon(action.icon, null, Modifier.size(20.dp), tint = colors.primary)
+                            Text(captions[index], Modifier.clearAndSetSemantics {
+                                text = androidx.compose.ui.text.AnnotatedString(action.label)
+                            }, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+            return@BoxWithConstraints
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (group in actions.chunked(columns)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (action in group) Surface(onClick = action.open,
+                        modifier = Modifier.weight(1f).fillMaxHeight().semantics { role = Role.Button },
+                        shape = cardShape, color = colors.surface, border = BorderStroke(1.dp, colors.outlineVariant)) {
+                        Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Symbol(action.icon)
+                            Text(action.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -175,14 +269,14 @@ internal fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnSco
 @Composable
 internal fun Primary(label: String, icon: ImageVector = LineIcons.Check,
                      enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 46.dp), enabled = enabled, shape = controlShape,
+    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled, shape = controlShape,
         contentPadding = PaddingValues(12.dp)) { ButtonLabel(label, icon) }
 }
 
 @Composable
 internal fun SoftButton(label: String, icon: ImageVector, modifier: Modifier = Modifier,
                         enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick, modifier.heightIn(min = 44.dp), enabled = enabled, shape = controlShape,
+    Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = controlShape,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.primary)) { ButtonLabel(label, icon) }
@@ -191,7 +285,7 @@ internal fun SoftButton(label: String, icon: ImageVector, modifier: Modifier = M
 @Composable
 internal fun OutlineButton(label: String, icon: ImageVector, modifier: Modifier = Modifier,
                            enabled: Boolean = true, onClick: () -> Unit) {
-    OutlinedButton(onClick, modifier.heightIn(min = 44.dp), enabled = enabled, shape = controlShape,
+    OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = controlShape,
         colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) { ButtonLabel(label, icon) }
@@ -201,7 +295,7 @@ internal fun OutlineButton(label: String, icon: ImageVector, modifier: Modifier 
 internal fun ButtonLabel(label: String, icon: ImageVector) {
     Icon(icon, null, Modifier.size(19.dp))
     Spacer(Modifier.width(6.dp))
-    Text(label, fontWeight = FontWeight.Bold)
+    Text(label, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
 }
 
 @Composable
@@ -241,7 +335,7 @@ internal fun ChoiceButton(label: String, selected: String, choices: List<Pair<St
     var expanded by remember { mutableStateOf(false) }
     val value = choices.find { it.first == selected }?.second.orEmpty()
     Box {
-        OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .semantics {
                 if (label.isNotBlank()) {
                     contentDescription = label
@@ -266,7 +360,9 @@ internal fun ChoiceButton(label: String, selected: String, choices: List<Pair<St
 internal fun Search(value: String, modifier: Modifier = Modifier, label: Int = R.string.search,
                     showIcon: Boolean = true, onChange: (String) -> Unit) {
     val c = MaterialTheme.colorScheme
-    OutlinedTextField(value, onChange, modifier, placeholder = { Text(tr(label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    val hint = tr(label)
+    OutlinedTextField(value, onChange, modifier.semantics { contentDescription = hint },
+        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = if (!showIcon) null else { { Icon(LineIcons.Search, null, Modifier.size(20.dp)) } },
         trailingIcon = if (value.isEmpty()) null else {
             { IconButton(onClick = { onChange("") }) {
@@ -289,17 +385,19 @@ internal fun Toggle(text: String, value: Boolean, enabled: Boolean = true, chang
 @Composable
 internal fun RosterTabs(teams: Boolean, change: (Boolean) -> Unit) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(controlShape).background(c.surfaceContainer).padding(4.dp)) {
+    Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().selectableGroup()
+        .clip(controlShape).background(c.surfaceContainer).padding(4.dp)) {
         for (team in listOf(false, true)) {
             val active = team == teams
             val color = if (active) c.primary else c.onSurfaceVariant
-            Row(Modifier.weight(1f).heightIn(min = 43.dp).clip(controlShape)
-                .background(if (active) c.surface else Color.Transparent).clickable { change(team) },
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(controlShape)
+                .background(if (active) c.surface else Color.Transparent)
+                .selectable(active, role = Role.RadioButton, onClick = { change(team) }),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 Icon(if (team) LineIcons.Teams else LineIcons.Player, null, Modifier.size(18.dp), tint = color)
                 Spacer(Modifier.width(6.dp))
                 Text(tr(if (team) R.string.teams else R.string.players), color = color, fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp)
+                    fontSize = 14.sp, textAlign = TextAlign.Center)
             }
         }
     }

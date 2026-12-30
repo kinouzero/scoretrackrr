@@ -55,7 +55,12 @@ describe('catalog integrity after an update', () => {
     const catalog = new CatalogRepository(db);
     await catalog.initialize(timestamp);
     await db.games.add({ id: 'preview', slug: 'preview', name: 'Preview', state: 'coming_soon' });
-    const { items } = await catalog.list();
+    const first = await catalog.list();
+    expect(first.hasMore).toBe(true);
+    const second = await catalog.list({ page: 1 });
+    expect(second.hasMore).toBe(false);
+    const items = [...first.items, ...second.items];
+    expect(new Set(items.map((item) => item.id)).size).toBe(gameCatalog.length + 1);
     expect(items).toHaveLength(gameCatalog.length + 1);
     expect(items.find((game) => game.id === 'preview')?.versions).toEqual([]);
     const stored = await db.gameVersions.toArray();

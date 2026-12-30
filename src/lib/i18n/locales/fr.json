@@ -4008,6 +4008,282 @@
   "scoreSheet.beloteRoster": {
     "defaultMessage": "Choisissez deux équipes de deux joueurs."
   },
+  "games.kinds.punto": {
+    "defaultMessage": "Cartes"
+  },
+  "games.descriptions.punto": {
+    "defaultMessage": "Notez le gagnant de chaque manche."
+  },
+  "scoreSheet.punto.hint": {
+    "defaultMessage": "Choisissez le joueur qui a aligné cinq cartes à deux joueurs ou quatre cartes à trois ou quatre joueurs."
+  },
+  "scoreSheet.punto.scoring": {
+    "defaultMessage": "Chaque manche gagnée vaut un point. Deux manches gagnées donnent la victoire."
+  },
+  "ruleGuide.sources.sheet-punto": {
+    "defaultMessage": "Gamewright"
+  },
+  "games.kinds.cabo": {
+    "defaultMessage": "Cartes"
+  },
+  "games.descriptions.cabo": {
+    "defaultMessage": "Suivez les annonces, pénalités et retours à 50 points."
+  },
+  "scoreSheet.cabo.hint": {
+    "defaultMessage": "Saisissez les mains avant pénalité. Si la pioche est vide, laissez l’annonce à « Aucun ». La main spéciale comporte exactement deux 12 et deux 13."
+  },
+  "scoreSheet.cabo.scoring": {
+    "defaultMessage": "Le joueur qui annonce marque zéro si sa main est la plus basse, même à égalité. Sinon, il ajoute 10 à sa main. Une main spéciale marque zéro et donne 50 aux autres. À 100 pile, retour à 50 une fois par joueur. Au-delà de 100 la partie finit. En cas d’égalité, le plus petit score de la dernière manche gagne."
+  },
+  "ruleGuide.sources.sheet-cabo": {
+    "defaultMessage": "Bézier Games"
+  },
+  "games.kinds.trio": {
+    "defaultMessage": "Cartes"
+  },
+  "games.descriptions.trio": {
+    "defaultMessage": "Comptez les trios et la victoire immédiate avec les trois 7."
+  },
+  "scoreSheet.trio.hint": {
+    "defaultMessage": "En mode individuel classique, choisissez le joueur qui vient de révéler un trio."
+  },
+  "scoreSheet.trio.scoring": {
+    "defaultMessage": "Trois trios donnent la victoire. Révéler les trois 7 fait gagner immédiatement, même en cas de retard."
+  },
+  "ruleGuide.sources.sheet-trio": {
+    "defaultMessage": "Cocktail Games"
+  },
+  "games.kinds.carcassonne": {
+    "defaultMessage": "Tuiles"
+  },
+  "games.descriptions.carcassonne": {
+    "defaultMessage": "Ajoutez les constructions inachevées et les paysans au score de la piste."
+  },
+  "scoreSheet.carcassonne.hint": {
+    "defaultMessage": "Indiquez le score en comptant les tours de piste. Pour les constructions inachevées, comptez les tuiles des routes, les tuiles et blasons des villes, puis les abbayes et leurs voisines."
+  },
+  "scoreSheet.carcassonne.scoring": {
+    "defaultMessage": "Pour chaque pré contrôlé, comptez les villes terminées qui le bordent. Chacune vaut trois points. Comptez aussi les majorités partagées."
+  },
+  "ruleGuide.sources.sheet-carcassonne": {
+    "defaultMessage": "Z-Man Games"
+  },
+  "games.kinds.ticket-to-ride": {
+    "defaultMessage": "Plateau"
+  },
+  "games.descriptions.ticket-to-ride": {
+    "defaultMessage": "Ajoutez les destinations et le chemin le plus long aux points des routes."
+  },
+  "scoreSheet.ticket-to-ride.hint": {
+    "defaultMessage": "Carte États-Unis. Saisissez les points des routes, les valeurs des objectifs réussis et manqués, puis le nombre d’objectifs réussis. Cochez chaque détenteur du chemin le plus long."
+  },
+  "scoreSheet.ticket-to-ride.scoring": {
+    "defaultMessage": "Les objectifs manqués sont déduits. Le chemin le plus long rapporte 10 points. Départagez les égalités au nombre d’objectifs réussis puis au bonus du chemin le plus long."
+  },
+  "ruleGuide.sources.sheet-ticket-to-ride": {
+    "defaultMessage": "Days of Wonder"
+  },
+  "games.kinds.azul": {
+    "defaultMessage": "Tuiles"
+  },
+  "games.descriptions.azul": {
+    "defaultMessage": "Comptez les lignes, colonnes et couleurs complètes."
+  },
+  "scoreSheet.azul.hint": {
+    "defaultMessage": "Saisissez le score après les pénalités du plancher, avant les bonus. Comptez les lignes, colonnes et couleurs complètes."
+  },
+  "scoreSheet.azul.scoring": {
+    "defaultMessage": "Ajoutez 2 par ligne, 7 par colonne et 10 par couleur complète. En cas d’égalité, le plus de lignes complètes l’emporte."
+  },
+  "ruleGuide.sources.sheet-azul": {
+    "defaultMessage": "Next Move Games"
+  },
+  "games.kinds.splendor": {
+    "defaultMessage": "Plateau"
+  },
+  "games.descriptions.splendor": {
+    "defaultMessage": "Additionnez le prestige et les visites des nobles."
+  },
+  "scoreSheet.splendor.hint": {
+    "defaultMessage": "Terminez le tour dès que quelqu’un atteint 15 points de prestige. Saisissez les points des cartes, le nombre de nobles et celui des cartes achetées."
+  },
+  "scoreSheet.splendor.scoring": {
+    "defaultMessage": "Ajoutez 3 points par noble. À égalité, le joueur ayant acheté le moins de cartes gagne."
+  },
+  "ruleGuide.sources.sheet-splendor": {
+    "defaultMessage": "Space Cowboys"
+  },
+  "games.kinds.poker": {
+    "defaultMessage": "Cartes"
+  },
+  "games.descriptions.poker": {
+    "defaultMessage": "Équilibrez les caves, les recaves et les jetons restants."
+  },
+  "scoreSheet.poker.hint": {
+    "defaultMessage": "Notez chaque recave. À la fin, saisissez les jetons de chaque joueur. Le total doit correspondre aux jetons distribués."
+  },
+  "scoreSheet.poker.scoring": {
+    "defaultMessage": "Les caves et recaves sont déduites. Les jetons rendus sont ajoutés pour obtenir le solde net de chacun. Comptez en jetons entiers, sans frais."
+  },
+  "ruleGuide.sources.sheet-poker": {
+    "defaultMessage": "Bicycle"
+  },
+  "games.kinds.american-pool": {
+    "defaultMessage": "Billard"
+  },
+  "games.descriptions.american-pool": {
+    "defaultMessage": "Suivez les manches du jeu de la 8."
+  },
+  "scoreSheet.american-pool.hint": {
+    "defaultMessage": "Choisissez le gagnant de la manche. Indiquez la dernière manche avant de valider."
+  },
+  "scoreSheet.american-pool.scoring": {
+    "defaultMessage": "Après son groupe, le joueur doit empocher la 8 dans la poche annoncée sans faute. Une perte de manche donne un point à l’adversaire."
+  },
+  "ruleGuide.sources.sheet-american-pool": {
+    "defaultMessage": "WPA"
+  },
+  "games.kinds.english-pool": {
+    "defaultMessage": "Billard"
+  },
+  "games.descriptions.english-pool": {
+    "defaultMessage": "Comptez les manches de billard anglais."
+  },
+  "scoreSheet.english-pool.hint": {
+    "defaultMessage": "Choisissez le gagnant de chaque manche. Signalez la dernière avant de valider."
+  },
+  "scoreSheet.english-pool.scoring": {
+    "defaultMessage": "Après les rouges ou les jaunes, empochez la noire sans faute pour gagner la manche. Comptez un point par manche gagnée."
+  },
+  "ruleGuide.sources.sheet-english-pool": {
+    "defaultMessage": "WEPF"
+  },
+  "games.kinds.snooker": {
+    "defaultMessage": "Billard"
+  },
+  "games.descriptions.snooker": {
+    "defaultMessage": "Suivez les points et les manches concédées."
+  },
+  "scoreSheet.snooker.hint": {
+    "defaultMessage": "Indiquez les points de la manche, fautes comprises. En cas d’abandon, choisissez le joueur qui concède la manche."
+  },
+  "scoreSheet.snooker.scoring": {
+    "defaultMessage": "Le meilleur score gagne une manche sauf si ce joueur l’a concédée. Départagez une égalité à la noire avant de valider. Cochez la dernière manche pour terminer."
+  },
+  "ruleGuide.sources.sheet-snooker": {
+    "defaultMessage": "WPBSA"
+  },
+  "scoreSheet.track": {
+    "defaultMessage": "Score sur la piste"
+  },
+  "scoreSheet.roads": {
+    "defaultMessage": "Routes inachevées"
+  },
+  "scoreSheet.cities": {
+    "defaultMessage": "Tuiles des villes et blasons"
+  },
+  "scoreSheet.monasteries": {
+    "defaultMessage": "Abbayes et voisines"
+  },
+  "scoreSheet.farms": {
+    "defaultMessage": "Villes terminées des prés"
+  },
+  "scoreSheet.rows": {
+    "defaultMessage": "Lignes complètes"
+  },
+  "scoreSheet.columns": {
+    "defaultMessage": "Colonnes complètes"
+  },
+  "scoreSheet.colors": {
+    "defaultMessage": "Couleurs complètes"
+  },
+  "scoreSheet.routes": {
+    "defaultMessage": "Points des routes"
+  },
+  "scoreSheet.ticketsWon": {
+    "defaultMessage": "Points des objectifs réussis"
+  },
+  "scoreSheet.ticketsLost": {
+    "defaultMessage": "Points des objectifs manqués"
+  },
+  "scoreSheet.completed": {
+    "defaultMessage": "Nombre d’objectifs réussis"
+  },
+  "scoreSheet.pathFlag": {
+    "defaultMessage": "Chemin le plus long (0 ou 1)"
+  },
+  "scoreSheet.netChips": {
+    "defaultMessage": "Solde net en jetons"
+  },
+  "scoreSheet.trio.goal": {
+    "defaultMessage": "Trouvez trois trios ou le trio de 7."
+  },
+  "scoreSheet.longest": {
+    "defaultMessage": "Chemin le plus long"
+  },
+  "scoreSheet.prestige": {
+    "defaultMessage": "Prestige des cartes"
+  },
+  "scoreSheet.nobles": {
+    "defaultMessage": "Nobles"
+  },
+  "scoreSheet.developments": {
+    "defaultMessage": "Cartes achetées"
+  },
+  "scoreSheet.resetUsed": {
+    "defaultMessage": "Retour à 50 utilisé"
+  },
+  "scoreSheet.caller": {
+    "defaultMessage": "A annoncé CABO"
+  },
+  "scoreSheet.special": {
+    "defaultMessage": "Main spéciale"
+  },
+  "scoreSheet.tableChips": {
+    "defaultMessage": "Jetons distribués · {total}"
+  },
+  "scoreSheet.buyInHint": {
+    "defaultMessage": "Saisissez la cave de chaque joueur en jetons."
+  },
+  "scoreSheet.buyIn": {
+    "defaultMessage": "Enregistrer les caves"
+  },
+  "scoreSheet.rebuy": {
+    "defaultMessage": "Ajouter une recave"
+  },
+  "scoreSheet.buyer": {
+    "defaultMessage": "Joueur qui se recave"
+  },
+  "scoreSheet.chips": {
+    "defaultMessage": "Jetons ajoutés"
+  },
+  "scoreSheet.cashOut": {
+    "defaultMessage": "Compter les jetons et terminer"
+  },
+  "scoreSheet.conceded": {
+    "defaultMessage": "A concédé la manche"
+  },
+  "scoreSheet.saveFrame": {
+    "defaultMessage": "Valider la manche"
+  },
+  "scoreSheet.trioWinner": {
+    "defaultMessage": "Trio trouvé par"
+  },
+  "scoreSheet.seven": {
+    "defaultMessage": "Trio de 7"
+  },
+  "scoreSheet.frameHistory": {
+    "defaultMessage": "Manche {round} · {scores} · Victoire de {winner}"
+  },
+  "scoreSheet.buyIns": {
+    "defaultMessage": "Caves"
+  },
+  "scoreSheet.rebuys": {
+    "defaultMessage": "Recaves"
+  },
+  "scoreSheet.cashOuts": {
+    "defaultMessage": "Jetons rendus"
+  },
   "games.kinds.skyjo": {
     "defaultMessage": "Cartes"
   },
@@ -4215,6 +4491,9 @@
   "native.rematchRosterChanged": {
     "defaultMessage": "Les participants ont changé. Créez une nouvelle partie pour choisir les joueurs ou les équipes."
   },
+  "native.mergeConflict": {
+    "defaultMessage": "Ces joueurs partagent une partie ou un événement, ou la fiche à retirer est encore en jeu. Vérifiez les parties et les tables."
+  },
   "native.bracketConflict": {
     "defaultMessage": "Cette modification changerait les participants d’un tour déjà lancé. Vérifiez le tableau du tournoi."
   },
@@ -4223,6 +4502,9 @@
   },
   "native.eventRoster": {
     "defaultMessage": "Ce changement empêcherait de lancer une partie. Vérifiez la composition des équipes ou terminez d’abord la compétition."
+  },
+  "native.lastChampionshipResult": {
+    "defaultMessage": "C’est le seul résultat d’un championnat terminé. Supprimez le championnat avant de supprimer la partie."
   },
   "native.lastNightResult": {
     "defaultMessage": "C’est le seul résultat d’une soirée terminée. Supprimez la soirée avant de supprimer la partie."

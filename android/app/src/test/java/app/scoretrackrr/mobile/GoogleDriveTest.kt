@@ -42,7 +42,7 @@ class GoogleDriveTest {
     private val calls = mutableListOf<Request>()
     private val replies = ArrayDeque<Reply>()
     private fun request(url: URL) = Request(url, replies.removeFirst()).also { calls += it }
-    private val drive = GoogleDrive(open = ::request)
+    private val drive = GoogleDrive(allowEarlyCleanup = true, open = ::request)
 
     private fun queueIndex(body: String) {
         replies.add(Reply(200, account))
@@ -107,27 +107,185 @@ class GoogleDriveTest {
         revision("f$index", parent = if (index == 0) null else "f${index - 1}")
     }
 
-    @Test fun previouslyStrandedChainsCanBeVerifiedAndRetiredAfterUpload() {
-        for (size in listOf(24, 25)) {
-            val files = chain(size)
-            val previous = readFiles(*files)
-            val next = uploaded(parent = "f${size - 1}")
-            queueUpload(next)
-            queueFiles(*files, next)
-            repeat(size) { replies.add(Reply(204)) }
-            assertEquals("new", drive.publish("test", data, previous).id)
-            assertEquals(List(size) { "/drive/v3/files/f$it" }, calls.takeLast(size).map { it.url.path })
+    private fun queueCleanup(files: List<String>, next: String) {
+        queueFiles(*files.toTypedArray(), next)
+        files.indices.forEach { index ->
+            if (index > 0) queueFiles(*files.drop(index).toTypedArray(), next)
+            replies.add(Reply(204))
         }
     }
 
-    @Test fun fullIndexesAndTooManyBranchesStayReadableWithoutAnUnverifiableUpload() {
-        for (files in listOf(chain(31), chain(32), Array(25) { revision("branch$it") })) {
+    @Test fun previouslyStrandedChainsCanBeVerifiedAndRetiredAfterUpload() {
+        for (size in listOf(24, 25, 31, 32, 33, 34)) {
+            val files = chain(size)
+            val offset = calls.size
             val previous = readFiles(*files)
-            assertEquals(files.size, previous.files.size)
-            failed(DriveProblem.INVALID) { drive.publish("test", data, previous) }
-            assertTrue(calls.all { it.requestMethod == "GET" })
+            val next = uploaded(parent = "f${size - 1}")
+            val excess = (size - 30).coerceAtLeast(0)
+            repeat(excess) { index ->
+                queueFiles(*files.drop(index).reversed().toTypedArray())
+                replies.add(Reply(204))
+            }
+            if (excess > 0) queueFiles(*files.drop(excess).toTypedArray())
+            queueUpload(next)
+            queueCleanup(files.drop(excess), next)
+            assertEquals("new", drive.publish("test", data, previous).id)
+            val operations = calls.drop(offset)
+            val beforeUpload = operations.takeWhile { it.requestMethod != "POST" }
+            assertEquals(excess, beforeUpload.count { it.requestMethod == "DELETE" })
+            assertEquals(List(size) { "/drive/v3/files/f$it" },
+                operations.filter { it.requestMethod == "DELETE" }.map { it.url.path })
         }
-        failed(DriveProblem.INVALID) { readFiles(*chain(33)) }
+    }
+
+    @Test fun interruptedEarlyCleanupCanResumeWithTheLastGoodHead() {
+        val files = chain(32)
+        val before = readFiles(*files)
+        queueFiles(*files)
+        replies.add(Reply(204))
+        val remaining = files.drop(1).toTypedArray()
+        queueFiles(*remaining)
+        replies.add(Reply(503))
+        failed(DriveProblem.UNAVAILABLE) { drive.publish("test", data, before) }
+        assertFalse(calls.any { it.requestMethod == "POST" || it.url.path.endsWith("/f31") })
+        val retry = readFiles(*remaining)
+        assertEquals("f31", retry.latest?.id)
+        queueFiles(*remaining)
+        replies.add(Reply(204))
+        val baseline = remaining.drop(1).toTypedArray()
+        queueFiles(*baseline)
+        val next = uploaded(parent = "f31")
+        queueUpload(next)
+        queueFiles(*baseline, next)
+        replies.add(Reply(503))
+        assertEquals("new", drive.publish("test", data, retry).id)
+        assertEquals("/drive/v3/files/f2", calls.last().url.path)
+    }
+
+    @Test fun fullIndexesPreserveUnverifiedHeadsAndConcurrentBranches() {
+        val files = chain(31)
+        val previous = readFiles(*files)
+        val damaged = GoogleDrive(open = ::request)
+        failed(DriveProblem.INVALID) { damaged.publish("test", data, previous) }
+        val branch = revision("branch", parent = "f29")
+        val diverged = readFiles(*files, branch)
+        failed(DriveProblem.DIVERGED) { drive.publish("test", data, diverged) }
+        queueFiles(*files, branch)
+        failed(DriveProblem.CHANGED) { drive.publish("test", data, previous) }
+        queueFiles(revision("f0", version = "3"), *files.drop(1).toTypedArray())
+        failed(DriveProblem.CHANGED) { drive.publish("test", data, previous) }
+        val many = readFiles(*Array(25) { revision("branch$it") })
+        failed(DriveProblem.CAPACITY) { drive.publish("test", data, many) }
+        failed(DriveProblem.CAPACITY) { readFiles(*chain(35)) }
+        assertTrue(calls.all { it.requestMethod == "GET" })
+    }
+
+    private fun fork(size: Int) = chain(size - 1) + revision("branch", parent = "f${size - 3}")
+
+    private fun replacement(plan: DrivePlan, hash: String = checksum): String {
+        val parents = JSONObject()
+        plan.library.heads.forEachIndexed { index, file -> parents.put("previous_$index", file.id) }
+        return JSONObject(uploaded(hash = hash)).put("appProperties", parents).toString()
+    }
+
+    @Test fun explicitRepairAtCapacityVerifiesTheReplacementBeforeDeletingEitherBranch() {
+        val sync = DriveSync(GoogleDrive(open = ::request))
+        for (size in listOf(31, 32)) for (diverged in listOf(false, true)) {
+            val files = if (diverged) fork(size) else chain(size).apply {
+                this[lastIndex] = revision("f$lastIndex", parent = "f${lastIndex - 1}", hash = checksum)
+            }
+            val offset = calls.size
+            queueFiles(*files)
+            if (!diverged) replies.add(Reply(200, "damaged"))
+            val plan = sync.prepare("test", data, null, sending = true)
+            assertTrue(plan.repair)
+            assertEquals(diverged, plan.diverged)
+            queueFiles(*files.reversedArray())
+            val next = replacement(plan)
+            queueUpload(next)
+            queueCleanup(files.toList(), next)
+            val result = sync.transfer("test", data, null, plan)
+            assertEquals("new:1", JSONObject(result.checkpoint).getString("remote"))
+            val operations = calls.drop(offset).dropWhile { it.requestMethod == "GET" }
+            assertEquals(listOf("POST", "PUT", "GET", "GET", "DELETE"), operations.take(5).map { it.requestMethod })
+            val parents = JSONObject(operations.first().sent.toString("UTF-8")).getJSONObject("appProperties")
+            assertEquals(plan.library.heads.map { it.id }.toSet(), parents.keys().asSequence().map(parents::getString).toSet())
+            assertEquals(files.map { JSONObject(it).getString("id") },
+                operations.filter { it.requestMethod == "DELETE" }.map { it.url.path.substringAfterLast('/') })
+        }
+    }
+
+    @Test fun failedOrConcurrentRepairsNeverRetirePreviousCopies() {
+        val files = fork(32)
+        val sync = DriveSync(drive)
+        queueFiles(*files)
+        val plan = sync.prepare("test", data, null, sending = true)
+        fun confirm() = sync.transfer("test", data, null, plan)
+        queueFiles(revision("f0", version = "3"), *files.drop(1).toTypedArray())
+        failed(DriveProblem.CHANGED) { confirm() }
+        assertTrue(calls.all { it.requestMethod == "GET" })
+
+        val corrupted = replacement(plan, digest("corrupted".toByteArray()))
+        queueFiles(*files)
+        queueUpload(corrupted)
+        queueFiles(*files, corrupted)
+        failed(DriveProblem.INVALID) { confirm() }
+
+        val next = replacement(plan)
+        queueFiles(*files)
+        queueUpload(next)
+        queueFiles(*files, next, uploaded("concurrent", parent = "branch"))
+        failed(DriveProblem.CHANGED) { confirm() }
+        assertFalse(calls.any { it.requestMethod == "DELETE" })
+    }
+
+    @Test fun impossibleRepairsStopAtPreviewWithoutWriting() {
+        val sync = DriveSync(drive)
+        fun preview() = sync.prepare("test", data, null, sending = true)
+        queueFiles(*Array(25) { revision("branch$it") })
+        failed(DriveProblem.CAPACITY) { preview() }
+        queueFiles(*fork(33))
+        failed(DriveProblem.CAPACITY) { preview() }
+        queueFiles(*fork(33))
+        failed(DriveProblem.CAPACITY) { sync.prepare("test", data, null, sending = false) }
+        queueFiles(*chain(32), revision("broken", parent = "f31", hash = checksum))
+        replies.add(Reply(200, "damaged"))
+        failed(DriveProblem.CAPACITY) { preview() }
+        assertTrue(calls.all { it.requestMethod == "GET" })
+    }
+
+    @Test fun earlyCleanupRequiresTheSameAccountAndAnActiveSession() {
+        val files = chain(31)
+        val before = readFiles(*files)
+        replies.add(Reply(200, account.replace("synthetic-user", "another-user")))
+        replies.add(Reply(200, """{"files":[${files.joinToString()}]}"""))
+        failed(DriveProblem.ACCOUNT) { drive.publish("test", data, before) }
+        val paused = GoogleDrive(canWrite = { false }, allowEarlyCleanup = true, open = ::request)
+        queueFiles(*files)
+        assertThrows(CancellationException::class.java) { paused.publish("test", data, before) }
+        assertTrue(calls.all { it.closed && it.requestMethod == "GET" })
+    }
+
+    @Test fun aNewBranchDuringCleanupProtectsRemainingFiles() {
+        val files = chain(32)
+        val previous = readFiles(*files)
+        queueFiles(*files)
+        replies.add(Reply(204))
+        queueFiles(*files.drop(1).toTypedArray(), revision("another", parent = "f31"))
+        failed(DriveProblem.CHANGED) { drive.publish("test", data, previous) }
+        assertEquals(listOf("/drive/v3/files/f0"), calls.filter { it.requestMethod != "GET" }.map { it.url.path })
+    }
+
+    @Test fun postUploadCleanupRechecksVersionsBeforeDeletingTheNextAncestor() {
+        val older = revision("older")
+        val prior = revision(parent = "older")
+        val before = readFiles(prior, older)
+        queueUpload()
+        queueFiles(older, prior, updated)
+        replies.add(Reply(204))
+        queueFiles(revision(version = "3", parent = "older"), updated)
+        failed(DriveProblem.CHANGED) { drive.publish("test", data, before) }
+        assertEquals("/drive/v3/files/older", calls.single { it.requestMethod == "DELETE" }.url.path)
     }
 
     @Test fun externalUploadSessionIsRejectedBeforeSendingCredentialsOrPlayerData() {

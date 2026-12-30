@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import pkg from '../package.json' with { type: 'json' };
 import releaseNotes from '../ios/AppStore/whats-new.json' with { type: 'json' };
@@ -296,5 +297,7 @@ if (import.meta.main) {
     undefined,
     process.env.IPA_USES_NON_EXEMPT_ENCRYPTION === 'false',
   );
+  if (process.env.GITHUB_OUTPUT && result.startsWith('::warning::'))
+    appendFileSync(process.env.GITHUB_OUTPUT, 'deferred=true\n');
   console.log(`${result} — Scoretrackrr ${pkg.version} (${number})`);
 }

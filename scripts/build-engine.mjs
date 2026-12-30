@@ -26,7 +26,7 @@ function call(op, payload = {}) {
   if (!result.ok) throw new Error('Offline engine operation failed: ' + op);
   return result;
 }
-if (call('init').view.games.length !== 21) throw new Error('Invalid offline catalog');
+if (call('init').view.games.length !== 32) throw new Error('Invalid offline catalog');
 call('player', { name: 'Alice' });
 const members = call('player', { name: 'Zoé' }).view.players.map((player) => player.id);
 const { id } = call('create', { gameId: 'darts', members }).view.match;

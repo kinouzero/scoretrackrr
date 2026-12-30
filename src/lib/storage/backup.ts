@@ -44,6 +44,7 @@ export const backupTables = [
 type TableName = (typeof backupTables)[number];
 export type Row = Record<string, unknown>;
 export interface Backup {
+  rematchSeries?: string[][];
   competitions?: Competition[];
   friendGroups?: FriendGroup[];
   playTables?: PlayTable[];
@@ -182,8 +183,9 @@ export function validateBackup(data: Backup) {
       typeof data === 'object' &&
       Object.keys(data).length ===
         5 +
-          ['competitions', 'friendGroups', 'playTables'].filter((key) => Object.hasOwn(data, key))
-            .length &&
+          ['competitions', 'friendGroups', 'playTables', 'rematchSeries'].filter((key) =>
+            Object.hasOwn(data, key),
+          ).length &&
       data.format === 'scoretrackrr-backup' &&
       data.formatVersion === 2 &&
       [4, 5, 6, 7].includes(data.schemaVersion) &&

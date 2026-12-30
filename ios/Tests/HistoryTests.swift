@@ -1,7 +1,27 @@
 import Foundation
 
 extension EngineTests {
+    private static func verifyMatchDays() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+        func match(_ id: String, _ date: String, series: String? = nil) -> MatchRecord {
+            MatchRecord(id: id, name: "Darts", gameId: "x01", status: "finished", summary: "",
+                seriesId: series, rematchIssue: nil, playerNames: "Ada, Ben", participants: "",
+                tags: [], updatedAt: date, options: "")
+        }
+        let newest = match("c", "2026-12-30T01:00:00.000Z", series: "a")
+        let sameDay = match("b", "2026-12-29T23:30:00Z")
+        let previous = match("a", "2026-12-29T21:00:00.000Z", series: "a")
+        let days = MatchDay.sections([newest, sameDay, previous], calendar: calendar)
+        try require(days.count == 1 && days[0].groups.map { $0.map(\.id) } == [["c", "a"], ["b"]],
+            "Keep only explicit rematches together on the latest local day")
+        let filtered = MatchDay.sections([sameDay, previous], calendar: calendar)
+        try require(filtered.count == 2 && filtered.map { calendar.component(.day, from: $0.id) } == [30, 29],
+            "A filtered match must not move its series across midnight")
+    }
+
     @MainActor static func verifyHistory(root: URL, script: URL) async throws {
+        try verifyMatchDays()
         func time(_ value: String, _ language: String) -> String? {
             let item = HistoryEntry(sequence: 1, kind: "start", label: "", timestamp: value, superseded: false)
             return item.localTime(

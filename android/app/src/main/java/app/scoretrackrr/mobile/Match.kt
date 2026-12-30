@@ -53,7 +53,7 @@ internal fun MatchScreen(store: Engine, match: JSONObject, tables: () -> Unit, s
     val actions = match.list("actions").filterNot { usingBoard && it.id.manualBoardAction() }
     val history = rememberHistory(match, store.locale)
     val list = rememberLazyListState()
-    val players = match.list("players")
+    val players = match.scoreRows()
     val active = players.firstOrNull { it.optBoolean("active") }
     val complete = state == "finished"
     val deadline = match.optLong("deadline")
@@ -66,110 +66,148 @@ internal fun MatchScreen(store: Engine, match: JSONObject, tables: () -> Unit, s
         }
     }
     val wide = wideScreen()
-    LazyColumn(state = list, contentPadding = bottomGap, verticalArrangement = spacing) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!live) IconButton({ store.run("view") }) { Icon(LineIcons.ArrowLeft, tr(R.string.back)) }
-                    GameArt(gameId, 38)
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(match.name, Modifier.weight(1f, fill = false), fontWeight = FontWeight.ExtraBold,
-                            fontSize = 23.sp, lineHeight = 27.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        StatusBadge(state)
+    val connected = usingBoard && board.connected
+    val manualDarts = live && darts && actions.any { it.id == "dart" || it.id == "visit" }
+    val splitDarts = manualDarts && wide && LocalDensity.current.fontScale <= 1.3f
+    val turn = if (darts) dartsTurn(match, players, connected) else null
+    val liveGrid = live && gameId == "yams"
+    val countdown = live && gameId == "times-up" && match.optInt("timer") > 0
+    LaunchedEffect(countdown) { if (countdown) list.scrollToItem(0) }
+    Column(Modifier.fillMaxSize()) {
+        if (manualDarts && turn != null) DartEntryHeader(match, turn, store.gameTheme)
+        if (liveGrid) YamsTotals(match)
+        LazyColumn(state = list, contentPadding = bottomGap, verticalArrangement = spacing) {
+            if (!countdown) item("match-head") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!live) IconButton({ store.run("view") }) { Icon(LineIcons.ArrowLeft, tr(R.string.back)) }
+                        GameArt(gameId, 38)
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(match.name, Modifier.weight(1f, fill = false), fontWeight = FontWeight.ExtraBold,
+                                fontSize = 23.sp, lineHeight = 27.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            StatusBadge(state)
+                        }
+                        if (live) {
+                            VoiceButton(store, match, usingBoard)
+                            FilledTonalIconToggleButton(awake, { awake = it }, shape = controlShape) {
+                                Icon(LineIcons.Screen, tr(R.string.awake))
+                            }
+                        }
+                    }
+                    store.view.list("playTables").firstOrNull { it.optString("matchId") == match.id }?.let {
+                        OutlineButton(tr(R.string.club_tables) + " · " + it.name, LineIcons.Tables,
+                            Modifier.fillMaxWidth()) {
+                            if (complete && usingBoard) board.disconnect()
+                            tables()
+                        }
+                    }
+                    match.optJSONObject("series")?.let { series ->
+                        val wins = series.list("standings").joinToString(" · ") { it.name + " " + it.getInt("wins") }
+                        val ties = series.getInt("draws")
+                        val draws = if (ties > 0) " · " + tr(R.string.draws) + " " + ties else ""
+                        Text(tr(R.string.event_series_wins) + " · " + wins + draws,
+                            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                    }
+                    if (!darts) {
+                        val options = match.optString("options")
+                        if (options.isNotBlank()) Muted(options)
                     }
                     if (live) {
-                        VoiceButton(store, match, usingBoard)
-                        FilledTonalIconToggleButton(awake, { awake = it }, shape = controlShape) {
-                            Icon(LineIcons.Screen, tr(R.string.awake))
+                        val split = darts && screenWidth() < 360.dp * LocalDensity.current.fontScale
+                        val finish: @Composable RowScope.() -> Unit = {
+                            MatchTool(tr(R.string.cancel), LineIcons.Cancel, !store.busy) {
+                                cancelRevision = match.getString("revision")
+                            }
+                            if (darts) BoardControl(store, match.id)
                         }
-                    }
-                }
-                store.view.list("playTables").firstOrNull { it.optString("matchId") == match.id }?.let {
-                    TablesButton(store, tables, it.name)
-                }
-                if (!darts) {
-                    val options = match.optString("options")
-                    if (options.isNotBlank()) Muted(options)
-                }
-                if (live) {
-                    val split = darts && screenWidth() < 360.dp * LocalDensity.current.fontScale
-                    val finish: @Composable RowScope.() -> Unit = {
-                        MatchTool(tr(R.string.cancel), LineIcons.Cancel, !store.busy) {
-                            cancelRevision = match.getString("revision")
+                        val tools = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                        Row(tools, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MatchTool(tr(R.string.undo), LineIcons.Undo, !store.busy && match.optBoolean("canUndo")) {
+                                store.run("undo", "id" to match.id, "revision" to match.getString("revision"))
+                            }
+                            MatchTool(tr(R.string.pause), LineIcons.Pause, !store.busy) { store.run("pause", "id" to match.id) }
+                            if (!split) finish()
                         }
-                        if (darts) BoardControl(store, match.id)
-                    }
-                    val tools = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
-                    Row(tools, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MatchTool(tr(R.string.undo), LineIcons.Undo, !store.busy && match.optBoolean("canUndo")) {
-                            store.run("undo", "id" to match.id, "revision" to match.getString("revision"))
+                        if (split) Row(tools, horizontalArrangement = Arrangement.spacedBy(6.dp), content = finish)
+                    } else if (complete) {
+                        FinalPodium(match)
+                        val event = remember(store.view) {
+                            store.view.list("competitions").find { it.list("played").any { game -> game.id == match.id } }
                         }
-                        MatchTool(tr(R.string.pause), LineIcons.Pause, !store.busy) { store.run("pause", "id" to match.id) }
-                        if (!split) finish()
-                    }
-                    if (split) Row(tools, horizontalArrangement = Arrangement.spacedBy(6.dp), content = finish)
-                } else if (complete) {
-                    val event = remember(store.view) {
-                        store.view.list("competitions").find { it.list("played").any { game -> game.id == match.id } }
-                    }
-                    if (event != null) {
-                        Primary(tr(R.string.stats_ranking) + " · " + event.name, LineIcons.Flag, !store.busy) {
-                            standings(event.id)
+                        if (event != null) {
+                            Primary(tr(R.string.stats_ranking) + " · " + event.name, LineIcons.Flag, !store.busy) {
+                                if (usingBoard) board.disconnect()
+                                standings(event.id)
+                            }
                         }
-                    }
-                    val issue = match.optString("rematchIssue")
-                    if (issue.isNotBlank()) Muted(issue)
-                    else if (event != null) {
-                        OutlineButton(tr(R.string.rematch), LineIcons.Replay, Modifier.fillMaxWidth(), !store.busy) {
+                        val issue = match.optString("rematchIssue")
+                        if (issue.isNotBlank()) Muted(issue)
+                        else if (event != null) {
+                            OutlineButton(tr(R.string.rematch), LineIcons.Replay, Modifier.fillMaxWidth(), !store.busy) {
+                                store.run("rematch", "id" to match.id)
+                            }
+                        } else Primary(tr(R.string.rematch), LineIcons.Replay, !store.busy) {
                             store.run("rematch", "id" to match.id)
                         }
-                    } else Primary(tr(R.string.rematch), LineIcons.Replay, !store.busy) {
-                        store.run("rematch", "id" to match.id)
+                        ShareResults(store, match)
+                    } else if (state == "paused") {
+                        Primary(tr(R.string.resume), LineIcons.Play, !store.busy) { store.run("resume", "id" to match.id) }
                     }
-                    ShareResults(store, match)
-                } else if (state == "paused") {
-                    Primary(tr(R.string.resume), LineIcons.Play, !store.busy) { store.run("resume", "id" to match.id) }
                 }
             }
-        }
-        if (darts) {
-            val turn = dartsTurn(match, players, usingBoard && board.connected)
-            item { DartBoard(match, players, turn, store.gameTheme) }
-            if (live && !turn.completed && match.optInt("checkoutTotal") > 0) item {
-                CheckoutRoutes(match, !store.busy) { page ->
-                    store.run("match", "id" to match.id, "checkoutPage" to page)
+            if (darts && turn != null) {
+                item("darts") {
+                    val boardPanel: @Composable () -> Unit = {
+                        DartBoard(match, players, turn, store.gameTheme, manualDarts, connected)
+                        if (live && !turn.completed && match.optInt("checkoutTotal") > 1) {
+                            CheckoutRoutes(match, !store.busy) { page ->
+                                store.run("match", "id" to match.id, "checkoutPage" to page)
+                            }
+                        }
+                    }
+                    if (splitDarts) Row(Modifier.fillMaxWidth(), horizontalArrangement = spacing) {
+                        Column(Modifier.weight(1f), verticalArrangement = spacing) { boardPanel() }
+                        Box(Modifier.weight(1f)) {
+                            key(match.getString("entryRevision")) { ScoreEntry(store, match, actions) }
+                        }
+                    } else Column(Modifier.fillMaxWidth(), verticalArrangement = spacing) { boardPanel() }
+                }
+            } else {
+                if (!complete && !liveGrid && !countdown) item {
+                    MatchGrid(players, if (wide) 4 else 2, sameHeight = true) { row ->
+                        ScoreCard(row, row.id == active?.id, gameId == "yams")
+                    }
+                }
+                val dealer = match.optString("dealer")
+                if (!countdown && dealer.isNotBlank()) item {
+                    Section(LineIcons.Matches, tr(R.string.play_dealer) + " · " + dealer)
+                }
+                if (live && gameId == "times-up") {
+                    item("turn-clock") { TurnClock(match, active) }
+                } else if (live && !liveGrid) {
+                    item { TurnInfo(match, active) }
                 }
             }
-        } else {
-            if (complete) item { Title(tr(R.string.match_ranking)) }
-            item {
-                MatchGrid(players, if (wide) 4 else 2, sameHeight = true) { row ->
-                    ScoreCard(row, row.id == active?.id, gameId == "yams")
+            if (live && actions.isNotEmpty() && !splitDarts) item(key = "entry-" + match.id + "-" + match.getString("entryRevision")) {
+                ScoreEntry(store, match, actions)
+            } else if (!live && gameId == "yams") {
+                item { YamsGrid(match, null, emptyList()) {} }
+            }
+            if (countdown) return@LazyColumn
+            if (complete) store.primaryPlayerId?.let { id ->
+                item("personal") { PersonalResult(store, id, match.id) }
+            }
+            item(key = "chart") { TimelineButton(store, match) }
+            if (history.total > 0) item(key = "history") {
+                MatchHistory(store, history) {
+                    list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "history" }?.let {
+                        list.requestScrollToItem(it.index)
+                    }
                 }
             }
-            val dealer = match.optString("dealer")
-            if (dealer.isNotBlank()) item { Section(LineIcons.Matches, tr(R.string.play_dealer) + " · " + dealer) }
-            if (live && gameId == "times-up") {
-                item { TurnClock(match, active) }
-            } else if (live) {
-                item { TurnInfo(match, active) }
-            }
+            if (game != null) item { Rules(game.optString("rules")) }
         }
-        if (live && actions.isNotEmpty()) item(key = "entry-" + match.id + "-" + match.getString("entryRevision")) {
-            ScoreEntry(store, match, actions)
-        } else if (!live && gameId == "yams") {
-            item { YamsGrid(match, null, emptyList()) {} }
-        }
-        item(key = "chart") { TimelineButton(store, match) }
-        if (history.total > 0) item(key = "history") {
-            MatchHistory(store, history) {
-                list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "history" }?.let {
-                    list.requestScrollToItem(it.index)
-                }
-            }
-        }
-        if (game != null) item { Rules(game.optString("rules")) }
     }
     cancelRevision?.let { revision ->
         Confirm(tr(R.string.cancel_warning), { cancelRevision = null }) {
@@ -270,7 +308,7 @@ private fun ScoreCard(row: JSONObject, active: Boolean, grid: Boolean) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MatchAvatar(row, 26)
-                Text(row.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp,
+                Text(row.rankedName, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp,
                     lineHeight = 17.sp, fontWeight = FontWeight.Bold)
                 Text(row.getString("score"), color = if (active || winner) accent else colors.onSurface,
                     fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)

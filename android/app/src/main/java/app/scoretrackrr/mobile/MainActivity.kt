@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(
                 LocalConfiguration provides configuration,
+                LocalLeftHanded provides engine.leftHanded,
                 LocalResources provides local.resources,
             ) {
                 MaterialTheme(colorScheme = colors) {
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
                                 drive.foreground = false
                             }
                         }
+                        BoardLifecycle(engine.board)
                         GameFeedback(engine)
                         ExternalScores(this@MainActivity, lifecycle, engine)
                         App(engine, resumePending) { resumePending = false }
@@ -131,6 +133,8 @@ private fun App(store: Engine, resumePending: Boolean, resumeHandled: () -> Unit
     val wide = wideScreen()
     val layout = navigationLayout()
     val browser = rememberSaveableStateHolder()
+    // Keep manual Stats filters across tab switches, but reset them when the device owner changes.
+    val statsBrowser = key(store.primaryPlayerId) { rememberSaveableStateHolder() }
     var tab by rememberSaveable { mutableStateOf(if (store.current == null) Tab.Games else Tab.Matches) }
     var setup by rememberSaveable { mutableStateOf<String?>(null) }
     var club by rememberSaveable { mutableStateOf("") }
@@ -222,7 +226,7 @@ private fun App(store: Engine, resumePending: Boolean, resumeHandled: () -> Unit
             Column(Modifier.widthIn(max = 1280.dp).fillMaxSize()
                 .padding(horizontal = if (wide) 24.dp else 14.dp).padding(top = 12.dp)) {
                 val rail = layout.railWidth > 0.dp
-                if (rail && match == null) {
+                if (rail && match == null && !(events && layout == NavigationLayout.Icons)) {
                     Brand(compact = layout == NavigationLayout.Icons)
                     Spacer(Modifier.height(if (layout == NavigationLayout.Icons) 8.dp else 16.dp))
                 }
@@ -236,7 +240,6 @@ private fun App(store: Engine, resumePending: Boolean, resumeHandled: () -> Unit
                     }
                     Column(Modifier.weight(1f)) {
                         when {
-                            club == "groups" -> FriendsScreen(store) { club = "" }
                             club == "tables" -> TablesScreen(store, { club = "" }, ::openMatch) {
                                 club = ""
                                 tab = Tab.Matches
@@ -257,11 +260,11 @@ private fun App(store: Engine, resumePending: Boolean, resumeHandled: () -> Unit
                                         GamesScreen(store, history, { club = "tables" }, { navigate(Tab.Matches, fullHistory = true) },
                                             ::openMatch, { eventId = ""; events = true }, { setup = null; tab = Tab.Matches }) { setup = it }
                                     }
-                                    Tab.Players -> RosterScreen(store) { club = "groups" }
+                                    Tab.Players -> RosterScreen(store)
                                     Tab.Matches -> browser.SaveableStateProvider(tab.name) {
                                         MatchesScreen(store, { club = "tables" }, { navigate(Tab.Games) }, ::openMatch, { eventId = ""; events = true })
                                     }
-                                    Tab.Stats -> browser.SaveableStateProvider(tab.name) { StatsScreen(view, store) }
+                                    Tab.Stats -> statsBrowser.SaveableStateProvider(tab.name) { StatsScreen(view, store) }
                                     Tab.Settings -> SettingsScreen(store)
                                 }
                             }

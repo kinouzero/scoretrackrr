@@ -1,5 +1,8 @@
+import { statePatch } from './state-patch';
+import { mergePlayers, MergeConflict } from './merge';
 import { BackupLimitError } from '#lib/storage/backup';
 import { dartsLab } from './darts-lab';
+import { dartAudience } from './board';
 export { createCameraAnalyzer } from './optics';
 import { remoteScore } from './remote';
 import { dealCards, manageDeck, playCard, pruneDeals, reconcileCards } from './party';
@@ -8,6 +11,7 @@ import { BracketConflict } from '#lib/storage/competitions';
 import {
   CompetitionError,
   changeNight,
+  voteNight,
   newCompetition,
   playFixture,
   removeCompetition,
@@ -52,17 +56,29 @@ import {
   libraryOverview,
   preview,
   rematch,
+  unlinkSeries,
   removeMatch,
   resume,
   revisions,
   undo,
 } from './matches';
-import { diagnose, receive, releaseVisit, resetVisit, restoreVisit, rememberVisit } from './ble';
+import {
+  diagnose,
+  receive,
+  releaseVisit,
+  resetVisit,
+  completedVisit,
+  restoreVisits,
+  rememberVisit,
+} from './ble';
 import { saveGroup, removeGroup, unlinkTable } from './club';
 import type { Lang, Values } from './types';
 
 interface Request {
+  firstDay?: number;
   base?: number;
+  compactMatches?: boolean;
+  compactState?: boolean;
   tableName?: string;
   owner?: string;
   from?: number;
@@ -104,6 +120,7 @@ export function createSession() {
   const matchList = createMatchList();
   let current: Library | undefined;
   let revision = 0;
+  let savedState: string | undefined;
   let language: Lang | undefined;
   let lastVisit = resetVisit();
   return function scoretrackrr(input: string): string {
@@ -143,16 +160,15 @@ export function createSession() {
       const t = tables(lib);
       switch (op) {
         case 'init':
-          lib.tableChanges = lib.tableChanges?.filter(
-            (pendingChange) => restoreVisit({ ...lib, pendingChange }).locked,
-          );
-          nextVisit = restoreVisit(lib);
+          restoreVisits(lib);
+          nextVisit = resetVisit();
           break;
         case 'export':
         case 'view':
           break;
         case 'replace':
           lib = replaceFromCloud(lib, req.data);
+          restoreVisits(lib, current);
           nextVisit = resetVisit();
           break;
         case 'partyDeck':
@@ -175,6 +191,12 @@ export function createSession() {
             saveTeam(lib, { name, members, color }, at);
           break;
         }
+        case 'mergePlayers':
+          lib = mergePlayers(lib, id, req.owner ?? '');
+          savedId = id;
+          restoreVisits(lib);
+          nextVisit = resetVisit();
+          break;
         case 'deletePlayers':
         case 'deletePlayer':
           changed = deletePlayers(lib, op === 'deletePlayer' ? [id] : req.members, at);
@@ -215,13 +237,20 @@ export function createSession() {
             req.teams === true,
             req.members,
             req.gameId,
+            req.firstDay,
           );
+          break;
+        case 'voteNight':
+          voteNight(lib, id, req.gameId, req.owner, req.count, req.expected);
+          break;
+        case 'finishChampionship':
+          finishNight(lib, id, 'championship');
           break;
         case 'finishNight':
           finishNight(lib, id);
           break;
         case 'changeNight':
-          changeNight(lib, id, req.members, req.expected);
+          changed = changeNight(lib, id, req.members, req.expected);
           break;
         case 'deleteCompetition':
           removeCompetition(lib, id);
@@ -266,7 +295,10 @@ export function createSession() {
               break;
             case 'pause':
             case 'cancel':
-              if (op === 'cancel') detachMatch(lib, id);
+              if (op === 'cancel') {
+                detachMatch(lib, id);
+                unlinkSeries(lib, id);
+              }
               match = append(lib, m, [{ type: op }]);
               if (visit.id === id && op === 'cancel') nextVisit = resetVisit();
               break;
@@ -310,6 +342,7 @@ export function createSession() {
             case 'deleteMatch':
               detachMatch(lib, id);
               removeMatch(lib, m);
+              lib.handoffs.delete(id);
               if (visit.id === id) nextVisit = resetVisit();
               break;
             case 'preview': {
@@ -330,14 +363,12 @@ export function createSession() {
               validateRecord(req.revision !== undefined && req.sequence !== undefined);
               const changes = corrections(m, journal(lib, m), req.sequence, values);
               match = append(lib, m, changes);
-              validateCompetitionEdit(lib, match);
+              validateCompetitionEdit(lib, match, true);
               if (m.rulesSnapshot.gameId === 'darts') {
                 // A revised dart can both create and reverse a bust. Keep the
                 // physical thrower until the button releases the visit.
                 if (visit.id === id && visit.owner) {
-                  const pendingChange = { id, owner: visit.owner };
-                  const { locked } = restoreVisit({ ...lib, pendingChange });
-                  nextVisit = { ...visit, locked };
+                  nextVisit = { ...visit, locked: completedVisit(lib, match, visit.owner) };
                 }
                 if (match.status === 'in_progress')
                   boardWrites = receive(lib, match, 'READY', nextVisit).boardWrites;
@@ -383,12 +414,23 @@ export function createSession() {
         if (op === 'cancel' || op === 'deleteMatch' || op === 'replace')
           pruneDeals(lib, op === 'replace' ? current : undefined);
         if (match?.id === nextVisit.id && match.status === 'finished') nextVisit = resetVisit();
-        rememberVisit(lib, nextVisit, match);
+        if (match) rememberVisit(lib, nextVisit, match);
       } else lib = current!;
       if (!match && req.matchId) match = tables(lib).matches.find((m) => m.id === req.matchId);
+      const state = changed ? localFile(lib) : undefined;
+      const delta =
+        state && savedState && req.compactState && req.base === revision && original
+          ? statePatch(savedState, state)
+          : undefined;
+      // The board button may record synthetic misses. Only react to an actual score.
+      const throwRecorded =
+        (op === 'board' && sound && sound !== 'next') ||
+        (op === 'remote' && req.action === 'score') ||
+        (op === 'score' && req.action !== 'handoff');
       const output = JSON.stringify({
         ok: true,
-        state: changed ? localFile(lib) : undefined,
+        state: delta ? undefined : state,
+        statePatch: delta,
         savedId,
         migration: op === 'init' ? lib.migration : undefined,
         export: op === 'export' ? portable(lib) : undefined,
@@ -401,11 +443,17 @@ export function createSession() {
           op,
           req.checkoutPage,
           req.base === revision && language === lang ? original : undefined,
+          req.compactMatches === true,
         ),
         boardWrites,
         sound,
+        audienceSound:
+          throwRecorded && match?.rulesSnapshot.gameId === 'darts'
+            ? dartAudience(match, journal(lib, match))
+            : undefined,
       });
       // Commit only after the entire transaction, including all score rows, validates.
+      if (state) savedState = req.compactState ? state : undefined;
       revision++;
       language = lang;
       current = lib;
@@ -418,15 +466,17 @@ export function createSession() {
           : error instanceof TeamValidationError
             ? teamErrorMessage(error)
             : translate(
-                error instanceof CompetitionError
-                  ? error.key
-                  : error instanceof BracketConflict
-                    ? 'native.bracketConflict'
-                    : error instanceof BackupLimitError
-                      ? 'native.libraryLimit'
-                      : error instanceof StorageError && error.code === 'conflict'
-                        ? 'native.conflict'
-                        : 'native.invalid',
+                error instanceof MergeConflict
+                  ? 'native.mergeConflict'
+                  : error instanceof CompetitionError
+                    ? error.key
+                    : error instanceof BracketConflict
+                      ? 'native.bracketConflict'
+                      : error instanceof BackupLimitError
+                        ? 'native.libraryLimit'
+                        : error instanceof StorageError && error.code === 'conflict'
+                          ? 'native.conflict'
+                          : 'native.invalid',
                 {},
                 lang,
               );

@@ -9,7 +9,10 @@ import { createX01Game } from './darts';
 
 type Totals = { visits: number; points: number; best: number; busts: number; marks: number };
 type Visit = {
+  revisionId: string;
   number: number;
+  marks: number;
+  finish: boolean;
   value: number;
   bust: boolean;
   darts: CheckoutDart[];
@@ -58,8 +61,10 @@ export function dartsScorecard(
   let visitPoints = 0;
   let visitMarks = 0;
   let darts: CheckoutDart[] = [];
-  for (const { command } of scoreSlots(audit)) {
+  let completedVisit: Visit | undefined;
+  for (const { command, revisionId } of scoreSlots(audit)) {
     if (!command) continue;
+    completedVisit = undefined;
     for (const event of engine.decide(state, command, config)) {
       state = engine.evolve(state, event, config);
     }
@@ -106,7 +111,17 @@ export function dartsScorecard(
         const value = cricket && definition.points !== true ? visitMarks : visitPoints;
         side.count++;
         side.scored += value;
-        side.recent.push({ number: side.count, value, bust, darts, total });
+        completedVisit = {
+          revisionId,
+          number: side.count,
+          marks: visitMarks,
+          finish: next.status === 'finished',
+          value,
+          bust,
+          darts,
+          total,
+        };
+        side.recent.push(completedVisit);
         if (side.recent.length > 3) side.recent.shift();
         stats.visits++;
         stats.points += visitPoints;
@@ -119,5 +134,11 @@ export function dartsScorecard(
     }
     previous = next;
   }
-  return { sides, darts, visitMarks, stats: [...totals].map(([id, stats]) => ({ id, ...stats })) };
+  return {
+    sides,
+    darts,
+    visitMarks,
+    completedVisit,
+    stats: [...totals].map(([id, stats]) => ({ id, ...stats })),
+  };
 }

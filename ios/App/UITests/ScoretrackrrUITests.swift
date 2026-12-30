@@ -46,10 +46,11 @@ final class ScoretrackrrUITests: XCTestCase {
   func testCatalogOpensEveryGameWithoutStartingAMatch() {
     launch()
     let names = [
-      "421", "5000 / 10000", "6 nimmt!", "7 Wonders", "Belote / Coinche", "Cricket",
-      "Dominoes", "Flip 7", "Mölkky", "Pétanque", "Qwixx", "Rummy", "Scrabble",
-      "Skull King", "Skyjo", "Tarot", "That’s Pretty Clever!", "Time’s Up!", "UNO / UNO Flip",
-      "X01", "Yams",
+      "421", "5000 / 10000", "6 nimmt!", "7 Wonders", "American pool", "Azul",
+      "Belote / Coinche", "CABO", "Carcassonne", "Cricket", "Dominoes", "English pool",
+      "Flip 7", "Mölkky", "Pétanque", "Poker", "Punto", "Qwixx", "Rummy", "Scrabble",
+      "Skull King", "Skyjo", "Snooker", "Splendor", "Tarot", "That’s Pretty Clever!",
+      "Ticket to Ride", "Time’s Up!", "Trio", "UNO / UNO Flip", "X01", "Yams",
     ]
     for name in names {
       let play = app.buttons["Play " + name]
@@ -65,6 +66,28 @@ final class ScoretrackrrUITests: XCTestCase {
       tap("Cancel")
     }
     check(app.buttons["Play Yams"])
+  }
+
+  func testSettingsFoldWithoutLosingSelection() {
+    launch()
+    enter("Yams\n", in: "Games, players, matches")
+    tap("Play Yams")
+    check(app.buttons["Match settings"].firstMatch)
+    XCTAssertFalse(app.switches["Joker"].exists)
+    capture("Setup summary")
+    tap("Match settings")
+    let row = app.switches["Joker"].firstMatch
+    check(row)
+    let toggle = row.switches.firstMatch.exists ? row.switches.firstMatch : row
+    let before = toggle.value as? String
+    toggle.tap()
+    tap("Match settings")
+    XCTAssertFalse(row.exists)
+    XCTAssertTrue(app.buttons["Create match"].isHittable)
+    tap("Match settings")
+    check(row)
+    XCTAssertNotEqual(toggle.value as? String, before)
+    tap("Cancel")
   }
 
   func testLastGameRemainsReachableWhenRotating() {
@@ -88,27 +111,241 @@ final class ScoretrackrrUITests: XCTestCase {
     }
   }
 
-  func testNavigation() {
+  private func openPracticeSetup() {
     launch()
+    tap("Darts lab")
+    check(app.navigationBars["Darts practice"])
+    if app.buttons["New session"].exists {
+      tap("New session")
+      let replace = app.alerts.buttons["New session"]
+      if replace.waitForExistence(timeout: 1) { replace.tap() }
+    }
+  }
+
+  func testShanghaiRecordsPracticeHistory() {
+    openPracticeSetup()
+    tap("Challenge")
+    tap("Shanghai")
+    tap("Start practice")
+    tap("1")
+    tap("Double")
+    tap("1")
+    tap("Triple")
+    tap("1")
+    check(app.staticTexts["Finished"])
+    check(app.staticTexts["Practice history"])
+    capture("Completed Shanghai")
+    tap("Undo")
+    check(app.segmentedControls.buttons["Triple"].firstMatch)
+    XCTAssertFalse(app.staticTexts["Practice history"].exists)
+    tap("Triple")
+    tap("1")
+    check(app.staticTexts["Finished"])
+    tap("New session")
+    check(app.buttons["Start practice"])
+    check(app.staticTexts["Practice history"])
+    tap("Done")
+  }
+
+  func testPracticeSurvivesOpeningDartsStatistics() {
+    openPracticeSetup()
+    tap("Challenge")
+    tap("Bob’s 27")
+    capture("Darts setup")
+    tap("Start practice")
+    check(app.staticTexts["27"])
+    tap("1")
+    check(app.staticTexts["29"])
+    capture("Bob’s 27")
+    tap("Done")
+    tap("Stats")
+    tap("Darts")
+    check(app.navigationBars["Darts statistics"])
+    capture("Darts statistics")
+    tap("Close")
+    tap("Games")
+    tap("Darts lab")
+    check(app.staticTexts["29"])
+    tap("Undo")
+    check(app.staticTexts["27"])
+    tap("Done")
+  }
+
+  // Large layouts keep the sections side by side. Compact ones push a detail page.
+  private func settingsSection(_ name: String, french: Bool = false) {
+    let index = app.buttons[french ? "Apparence" : "Appearance"].firstMatch
+    if !index.exists, app.navigationBars.firstMatch.buttons.firstMatch.exists {
+      app.navigationBars.firstMatch.buttons.firstMatch.tap()
+      check(index)
+    }
+    if index.exists { tap(name) }
+  }
+
+  func testAppearanceAndAudioSettingsPersist() {
+    launch()
+    defer { XCUIDevice.shared.orientation = .portrait }
+    let tablet = UIDevice.current.userInterfaceIdiom == .pad
+    if tablet { XCUIDevice.shared.orientation = .landscapeLeft }
+    tap("Settings")
+    settingsSection("Darts")
+    tap("Sound style")
+    tap("Crystal")
+    settingsSection("Appearance")
+    let color = app.buttons["Gold"].isSelected ? "Cyan" : "Gold"
+    tap(color)
+    tap("Game theme")
+    tap("Lagoon")
+    settingsSection("Live scores")
+    tap("Male")
+    tap("Personality")
+    tap("Enthusiastic")
+    let spoken = app.switches["Spoken scores"].firstMatch
+    check(spoken)
+    let control = spoken.switches.firstMatch.exists ? spoken.switches.firstMatch : spoken
+    let wasEnabled = control.value as? String == "1"
+    if !wasEnabled { control.tap() }
+    check(app.buttons["Preview announcement"])
+    XCTAssertTrue(app.buttons["Preview announcement"].isEnabled)
+    if tablet { capture("Settings landscape") }
+    XCTAssertTrue(app.buttons["Male"].isSelected)
+    if !wasEnabled { control.tap() }
+    app.terminate()
+    XCUIDevice.shared.orientation = .portrait
+    launch()
+    tap("Settings")
+    settingsSection("Appearance")
+    check(app.buttons[color])
+    XCTAssertTrue(app.buttons[color].isSelected)
+    for (section, menu, value) in [
+      ("Appearance", "Game theme", "Lagoon"), ("Darts", "Sound style", "Crystal"),
+      ("Live scores", "Personality", "Enthusiastic"),
+    ] {
+      if section != "Appearance" { settingsSection(section) }
+      let choice = app.buttons[menu].firstMatch
+      check(choice)
+      XCTAssertEqual(choice.value as? String, value)
+    }
+    check(app.buttons["Male"])
+    XCTAssertTrue(app.buttons["Male"].isSelected)
+    capture("Settings portrait")
+    if tablet {
+      app.terminate()
+      launch(language: "fr")
+      XCUIDevice.shared.orientation = .landscapeLeft
+      tap("Réglages")
+      check(app.buttons["Personnalité"].firstMatch)
+      XCTAssertEqual(app.buttons["Personnalité"].firstMatch.value as? String, "Enthousiaste")
+      XCTAssertEqual(app.buttons["Thème de jeu"].firstMatch.value as? String, "Lagon")
+      let sample = app.buttons["Écouter un exemple"].firstMatch
+      check(sample)
+      XCTAssertEqual(sample.isEnabled, wasEnabled)
+      let french = app.switches["Annonces vocales"].firstMatch
+      let toggle = french.switches.firstMatch.exists ? french.switches.firstMatch : french
+      if !wasEnabled { toggle.tap() }
+      XCTAssertTrue(sample.isEnabled)
+      capture("Réglages")
+      if !wasEnabled { toggle.tap() }
+    }
+  }
+
+  func testAnnouncementPersonalities() {
+    launch(language: "fr")
+    let tablet = UIDevice.current.userInterfaceIdiom == .pad
+    defer { XCUIDevice.shared.orientation = .portrait }
+    if tablet { XCUIDevice.shared.orientation = .landscapeLeft }
+    tap("Réglages")
+    settingsSection("Scores en direct", french: true)
+    func toggle(_ key: String) -> XCUIElement {
+      let element = app.switches[key].firstMatch
+      check(element)
+      return element.switches.firstMatch.exists ? element.switches.firstMatch : element
+    }
+    let speech = toggle("Annonces vocales")
+    let original = speech.value as? String == "1"
+    if !original { speech.tap() }
+    tap("Masculine")
+    XCTAssertTrue(app.buttons["Masculine"].isSelected)
+    tap("Féminine")
+    XCTAssertTrue(app.buttons["Féminine"].isSelected)
+    tap("Personnalité")
+    for option in ["Naturelle", "Posée", "Enthousiaste", "Taquine"] {
+      check(app.buttons[option].firstMatch)
+    }
+    capture("Personnalités")
+    tap("Taquine")
+    let replies = toggle("Répliques")
+    if replies.value as? String != "1" { replies.tap() }
+    tap("Écouter un exemple")
+    capture("Répliques")
+    replies.tap()
+    app.terminate()
+    XCUIDevice.shared.orientation = .portrait
+    launch()
+    tap("Settings")
+    settingsSection("Live scores")
+    check(app.buttons["Personality"].firstMatch)
+    XCTAssertEqual(app.buttons["Personality"].firstMatch.value as? String, "Playful")
+    let saved = toggle("Reactions")
+    XCTAssertEqual(saved.value as? String, "0")
+    saved.tap()
+    tap("Personality")
+    tap("Natural")
+    XCTAssertFalse(app.switches["Reactions"].firstMatch.exists)
+    if !original { toggle("Spoken scores").tap() }
+    tap("Male")
+    app.terminate()
+    launch(language: "fr")
+    tap("Réglages")
+    settingsSection("Scores en direct", french: true)
+    check(app.buttons["Féminine"])
+    XCTAssertTrue(app.buttons["Féminine"].isSelected)
+  }
+
+  func testNavigation() {
+    func openTablesAndReturn() {
+      check(app.buttons["Game nights & tournaments"])
+      tap("Game tables")
+      check(app.navigationBars["Game tables"])
+      tap("Close")
+      check(app.buttons["Game tables"])
+    }
+
+    launch()
+    check(app.buttons["What shall we play?"])
+    check(app.buttons["Darts lab"])
+    capture("Games")
+    openTablesAndReturn()
     tap("Players")
+    check(app.buttons["Friend groups"])
+    capture("Players")
+    enter("Zzzzzz\n", in: "Name or email")
+    tap("Reset filters")
+    check(app.buttons["Add player"])
     tap("Teams")
     check(app.buttons["Create team"])
     tap("Matches")
     check(app.staticTexts["Search matches"])
+    capture("Matches")
+    openTablesAndReturn()
+    check(app.staticTexts["Search matches"])
     tap("Stats")
     check(app.staticTexts["Statistics"])
+    check(app.buttons["Seasons and awards"])
+    capture("Statistics")
     tap("Settings")
-    check(app.staticTexts["General"])
+    check(app.descendants(matching: .any)["General"].firstMatch)
+    capture("Settings")
     tap("Games")
     check(app.buttons["Favorites"])
   }
 
   func testFrenchCatalogAndSavedFavorite() {
     launch(language: "fr")
-    enter("Zzzzzz\n", in: "Rechercher un jeu")
+    capture("Jeux")
+    enter("Zzzzzz\n", in: "Jeux, joueurs, parties")
     check(app.staticTexts["Aucun jeu trouvé"])
     tap("Réinitialiser les filtres")
-    enter("Yams\n", in: "Rechercher un jeu")
+    enter("Yams\n", in: "Jeux, joueurs, parties")
     let star = app.buttons["Favori · Yams"]
     check(star)
     if star.value as? String == "Activé" { star.tap() }
@@ -151,7 +388,7 @@ final class ScoretrackrrUITests: XCTestCase {
   private func startMatch(_ game: String, search: String? = nil) {
     openRoster()
     tap("Games")
-    enter((search ?? game) + "\n", in: "Search games")
+    enter((search ?? game) + "\n", in: "Games, players, matches")
     tap("Play " + game)
     let start = app.buttons["Create match"]
     check(start)
@@ -161,6 +398,78 @@ final class ScoretrackrrUITests: XCTestCase {
     tap("Create match")
     check(app.buttons["Undo"])
     XCTAssertFalse(app.buttons["Undo"].isEnabled)
+  }
+
+  func testPrimaryProfileDefaultsToMyStats() {
+    openRoster()
+    func setPrimary(_ label: String, _ enabled: Bool) {
+      let option = app.switches[label].firstMatch
+      check(option)
+      let toggle = option.switches.firstMatch.exists ? option.switches.firstMatch : option
+      if (toggle.value as? String == "1") != enabled { toggle.tap() }
+    }
+    func checkSelection(_ label: String, _ expected: String) {
+      let filter = app.buttons[label].firstMatch
+      check(filter)
+      XCTAssertEqual(filter.value as? String, expected)
+    }
+
+    tap("Edit player · Ada")
+    setPrimary("Primary profile", true)
+    capture("Primary profile")
+    tap("Save profile")
+    check(app.buttons["Edit player · Ada"])
+    capture("Primary player list")
+    tap("Edit player · Ben")
+    setPrimary("Primary profile", true)
+    tap("Cancel")
+    tap("Stats")
+    checkSelection("Player", "Ada")
+    check(app.staticTexts["Daily challenge"])
+    tap("My progress")
+    check(app.staticTexts["Previous 30 days"])
+    capture("Primary stats")
+    tap("Games")
+    tap("Play 421")
+    let create = app.buttons["Create match"]
+    check(create)
+    XCTAssertFalse(create.isEnabled)
+    tap("Ben")
+    XCTAssertTrue(create.isEnabled, "Ada should already be in the playing order")
+    tap("Cancel")
+    tap("Stats")
+    tap("Player")
+    tap("All players")
+    tap("Games")
+    tap("Stats")
+    checkSelection("Player", "All players")
+    app.terminate()
+    launch(language: "fr")
+    tap("Stats")
+    checkSelection("Joueur", "Ada")
+    tap("Jeux")
+    tap("Joueurs")
+    tap("Modifier le joueur · Ben")
+    setPrimary("Profil principal", true)
+    capture("Profil principal")
+    tap("Enregistrer le profil")
+    check(app.buttons["Modifier le joueur · Ben"])
+    capture("Liste de joueurs")
+    tap("Stats")
+    checkSelection("Joueur", "Ben")
+    tap("Jeux")
+    tap("Joueurs")
+    tap("Modifier le joueur · Ben")
+    setPrimary("Profil principal", false)
+    tap("Enregistrer le profil")
+    check(app.buttons["Modifier le joueur · Ben"])
+    tap("Stats")
+    check(app.staticTexts["Statistiques"])
+    if app.buttons["Joueur"].firstMatch.exists {
+      checkSelection("Joueur", "Tous")
+    } else {
+      check(app.staticTexts["Terminez une partie pour consulter vos statistiques."])
+    }
   }
 
   func testOptionalProfileEmailCanBeAddedLater() {
@@ -173,7 +482,7 @@ final class ScoretrackrrUITests: XCTestCase {
     check(app.buttons[edit])
     app.terminate()
     launch()
-    tap("Players")
+    enter("Ada\n", in: "Games, players, matches")
     tap(edit)
     check(app.textFields[email])
     XCTAssertEqual(app.textFields[email].value as? String, "ada@example.org")
@@ -210,6 +519,135 @@ final class ScoretrackrrUITests: XCTestCase {
     check(app.staticTexts["4"])
     tap("Pause")
     check(app.buttons["Resume"].firstMatch)
+    tap("Games")
+    tap("Recent matches")
+    tap("Full history")
+    check(app.staticTexts["Search matches"])
+    check(app.buttons["Resume"].firstMatch)
+  }
+
+  func testResultsRematchAndMonthlyProgress() {
+    startMatch("Mölkky", search: "Molkky")
+    for score in [12, 1, 12, 1, 12, 1, 12, 1, 2] {
+      tap("+ " + String(score))
+      tap("Record throw")
+    }
+    check(app.staticTexts["Score entries · 9"].firstMatch)
+    capture("Results")
+    tap("Rematch")
+    check(app.staticTexts["Throw 1"])
+    tap("Pause")
+    tap("Match series · 2")
+    check(app.buttons["View"].firstMatch)
+    check(app.buttons["Resume"].firstMatch)
+    capture("Match series")
+
+    tap("Stats")
+    if !app.buttons["Progress"].exists { tap("General") }
+    tap("Progress")
+    tap("12 months")
+    let month = app.buttons.matching(NSPredicate(format: "value == %@", "Matches · 1")).firstMatch
+    check(month)
+    month.tap()
+    XCTAssertTrue(month.isSelected)
+    capture("Monthly progress")
+    let game = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Mölkky")).firstMatch
+    check(game)
+    game.tap()
+    check(app.buttons["All months"])
+    XCTAssertTrue(month.isSelected)
+    tap("3 months")
+    XCTAssertTrue(app.buttons["3 months"].isSelected)
+  }
+
+  func testCompetitionSetup() {
+    openRoster()
+    app.terminate()
+    launch(language: "fr")
+    tap("Soirées et tournois")
+    // Repeat runs on the same simulator can already have saved events.
+    if app.buttons["Nouvel événement"].exists { tap("Nouvel événement") }
+    let save = app.buttons["Enregistrer"]
+    check(save)
+    XCTAssertFalse(save.isEnabled)
+    XCTAssertFalse(app.buttons["Jeu"].exists)
+    capture("Game night setup")
+
+    let name = app.textFields["Nom"]
+    check(name)
+    XCUIDevice.shared.orientation = .landscapeLeft
+    defer { XCUIDevice.shared.orientation = .portrait }
+    name.tap()
+    name.typeText("Samedi")
+    if app.keyboards.keys.firstMatch.waitForExistence(timeout: 3) {
+      let bar = app.navigationBars["Nouvel événement"]
+      XCTAssertGreaterThanOrEqual(name.frame.minY, bar.frame.maxY)
+      XCTAssertLessThanOrEqual(name.frame.maxY, app.keyboards.firstMatch.frame.minY)
+    }
+    capture("Event keyboard in landscape")
+    name.typeText("\n")
+    XCUIDevice.shared.orientation = .portrait
+
+    func saveEvent(_ title: String) {
+      for player in players {
+        let candidate = app.buttons[player].firstMatch
+        for _ in 0..<4 {
+          if candidate.isHittable { break }
+          app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(candidate.isHittable)
+        candidate.tap()
+      }
+      XCTAssertTrue(save.isEnabled && save.isHittable)
+      save.tap()
+      check(app.navigationBars[title])
+    }
+
+    tap("Format")
+    tap("Championnat permanent")
+    check(app.staticTexts["Première journée"])
+    tap("Format")
+    tap("Championnat")
+    XCTAssertFalse(app.staticTexts["Première journée"].exists)
+    tap("Jeu")
+    // On iPad the menu's collection frame extends outside its popover.
+    // Start the gesture on a visible row so it cannot dismiss the menu.
+    let x01 = app.buttons["X01"].firstMatch
+    if !x01.exists || !x01.isHittable {
+      let row = app.buttons["CABO"].firstMatch
+      check(row)
+      XCTAssertTrue(row.isHittable)
+      // XCTest can report a partially clipped row as hittable. Scroll from a fixed
+      // point inside the menu until X01 stops moving at the end of the list.
+      let point = row.frame
+      let start = app.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: point.midX, dy: point.midY))
+      var lastY: CGFloat?
+      for _ in 0..<6 {
+        start.press(
+          forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -210)),
+          withVelocity: .fast, thenHoldForDuration: 0.2)
+        guard x01.exists && x01.isHittable else { continue }
+        let currentY = x01.frame.midY
+        if let lastY, abs(currentY - lastY) < 1 { break }
+        lastY = currentY
+      }
+    }
+    XCTAssertTrue(x01.isHittable)
+    x01.tap()
+    XCTAssertEqual(app.buttons["Jeu"].value as? String, "X01")
+    capture("Tournament setup")
+    saveEvent("Samedi")
+    check(app.buttons["Jouer à · X01"])
+    tap("Retour")
+    check(app.buttons["Nouvel événement"])
+    capture("Saved events")
+    tap("Nouvel événement")
+    check(name)
+    XCTAssertFalse(app.buttons["Jeu"].exists)
+    enter("Dimanche\n", in: "Nom")
+    saveEvent("Dimanche")
+    check(app.buttons["Jeu"])
   }
 
   func testTeamRequiresANameAndMembers() {
@@ -230,6 +668,7 @@ final class ScoretrackrrUITests: XCTestCase {
 
   private func liveActivitiesSwitch() -> XCUIElement {
     tap("Settings")
+    settingsSection("Live scores")
     let activity = app.switches["Live Activities"].firstMatch
     for _ in 0..<4 {
       if activity.isHittable { break }
@@ -277,19 +716,25 @@ final class ScoretrackrrUITests: XCTestCase {
     check(app.staticTexts["241"].firstMatch)
     check(app.staticTexts["T20"].firstMatch)
     capture("X01")
+    tap("Games")
+    if app.buttons["Clear search"].exists { tap("Clear search") }
+    let resume = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Resume")).firstMatch
+    check(resume)
+    XCTAssertTrue(resume.isHittable)
+    capture("Current match in Games")
+    resume.tap()
+    check(app.staticTexts["241"].firstMatch)
     tap("Pause")
     check(app.buttons["Resume"].firstMatch)
   }
 
   func testYamsPermitsOnlyLegalScoresForTheCurrentPlayer() {
     startMatch("Yams")
+    XCTAssertFalse(app.buttons["Ada · Ones"].isSelected)
     tap("Ada · Twos")
     XCTAssertFalse(app.buttons["Ben · Twos"].exists)
-    // The points grid is lazy and sits below the full score sheet on smaller displays.
-    for _ in 0..<4 {
-      if app.buttons["yams.points.4"].isHittable { break }
-      app.swipeUp()
-    }
+    check(app.buttons["yams.points.4"])
+    XCTAssertTrue(app.buttons["yams.points.4"].isHittable)
     for points in [0, 2, 4, 6, 8, 10] {
       check(app.buttons["yams.points.\(points)"])
     }

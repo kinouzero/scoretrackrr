@@ -13,7 +13,15 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.text.TextPaint
 import android.text.TextUtils
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -29,17 +37,76 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
+@Composable
+internal fun FinalPodium(match: JSONObject) {
+    val rows = match.scoreRows()
+    val game = match.optString("gameId")
+    val darts = game == "darts" || game == "cricket"
+    fun detail(player: JSONObject) = if (darts || game == "yams" || game == "times-up") ""
+        else player.optString("detail").replace("🏆", "").trim()
+    val leaders = rows.filter { it.optInt("rank", Int.MAX_VALUE) in 1..3 }
+    val stacked = leaders.size > 3 || LocalDensity.current.fontScale > 1.3f
+    val colors = MaterialTheme.colorScheme
+    val block: @Composable (JSONObject, Modifier) -> Unit = { player, modifier ->
+        val rank = player.getInt("rank")
+        val color = if (rank == 1) colors.primary else colors.onSurfaceVariant
+        Column(modifier.background(color.copy(alpha = if (rank == 1) .16f else .08f), controlShape)
+            .padding(horizontal = 4.dp).padding(top = (if (stacked) 10 else 10 + (3 - rank) * 9).dp, bottom = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                androidx.compose.material3.Icon(if (rank == 1) LineIcons.Matches else LineIcons.Star,
+                    null, Modifier.size(18.dp), tint = color)
+                Text("#$rank", color = color, fontWeight = FontWeight.Bold)
+            }
+            Text(player.name, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
+            Text(player.getString("score"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            val extra = detail(player)
+            if (extra.isNotEmpty()) Text(extra, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (stacked) leaders.forEach { block(it, Modifier.fillMaxWidth()) }
+    else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        leaders.forEach { block(it, Modifier.weight(1f)) }
+    }
+    if (!darts) {
+        for (player in rows.filter { it.optInt("rank", Int.MAX_VALUE) > 3 }) {
+            val extra = detail(player)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(player.rankedName, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                if (extra.isNotEmpty()) Text(extra, Modifier.weight(1f), color = colors.onSurfaceVariant)
+                Text(player.getString("score"), fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+    match.optJSONObject("highlights")?.let { highlights ->
+        val seconds = highlights.getInt("seconds")
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+            if (seconds > 0) Tag(tr(R.string.play_total) + " · " + playingTime(seconds))
+            Tag(tr(R.string.result_entries) + " · " + highlights.getInt("entries"))
+        }
+    }
+}
+
 internal data class ResultRow(val name: String, val score: String, val winner: Boolean, val legs: Int?, val sets: Int?)
+
+internal val JSONObject.rankedName: String
+    get() = if (isNull("rank")) name else "#${getInt("rank")} $name"
+
+internal fun JSONObject.scoreRows(): List<JSONObject> {
+    val seats = list("players")
+    if (optString("status") != "finished") return seats
+    return seats.sortedBy { it.optInt("rank", if (it.optBoolean("winner")) 1 else Int.MAX_VALUE) }
+}
 
 internal fun resultRows(match: JSONObject): List<ResultRow> {
     require(match.optString("status") == "finished")
     val darts = match.optString("gameId") in listOf("darts", "cricket")
-    // Keep the original order within each group. Low scores can win and ties are legitimate.
-    return match.list("players").map { row ->
-        ResultRow(row.name, row.getString("score"), row.optBoolean("winner"),
+    return match.scoreRows().map { row ->
+        ResultRow(row.rankedName, row.getString("score"), row.optBoolean("winner"),
             row.optInt("legs").takeIf { darts && !row.isNull("legs") },
             row.optInt("sets").takeIf { darts && !row.isNull("sets") })
-    }.sortedByDescending { it.winner }
+    }
 }
 
 private fun shareCard(context: Context, game: String, date: String, rows: List<ResultRow>, accent: Int): Uri {

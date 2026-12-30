@@ -105,6 +105,8 @@ describe('restored GranBoard feedback', () => {
     expect(frames).toEqual([readyLight(), checkoutLight(25), readyLight()]);
     expect(frames[0]).not.toEqual(frames[1]);
     expect(new Set(frames[1])).toEqual(new Set([color === 'yellow' ? 4 : 3]));
+    const pulses = impactLights({ sector: 20, multiplier: 3 }, 'hit');
+    expect(pulses.map((frame) => frame[0])).toEqual([frames[0]![0], 0, frames[1]![0], 0, 1, 0]);
   });
 
   it.each([

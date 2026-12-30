@@ -8,7 +8,7 @@ import { priorSetups } from '../../src/native/migration';
 import { commands, controls } from '../../src/native/games';
 import { gameOptions, configuredRules, setup } from '../../src/native/options';
 import { select, labels } from '../../src/native/fields';
-import { restoreVisit } from '../../src/native/ble';
+import { restoreVisits } from '../../src/native/ble';
 import { dartsPanel } from '../../src/native/board';
 import { copyBoundedJson, parseConfig } from '#lib/domain/engine/validation';
 import type { JsonObject } from '#lib/domain/records';
@@ -190,9 +190,9 @@ it('keeps handoff local and safely handles unknown tables and invalid checkout o
   );
   const match = storage.tables(lib).matches[0]!;
   const view = journal(lib, match);
-  expect(restoreVisit({ ...lib, pendingChange: { id: 'gone', owner: members[0]! } }).locked).toBe(
-    false,
-  );
+  lib.handoffs.set('gone', { id: 'gone', owner: members[0]! });
+  restoreVisits(lib);
+  expect(lib.handoffs.size).toBe(0);
   const ctx = {
     match,
     view,

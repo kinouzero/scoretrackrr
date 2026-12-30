@@ -12,6 +12,7 @@ private let translations = ["fr", "en"].reduce(into: [String: Bundle]()) { resul
   }
 }
 
+// swift-format-ignore: AlwaysUseLowerCamelCase
 func L(_ key: String) -> String {
   (translations[appLanguage] ?? .main).localizedString(forKey: key, value: key, table: nil)
 }
@@ -23,7 +24,7 @@ extension Color {
       red: Double(n >> 16 & 255) / 255, green: Double(n >> 8 & 255) / 255,
       blue: Double(n & 255) / 255)
   }
-  private static func pair(_ light: String, _ dark: String) -> Color {
+  fileprivate static func pair(_ light: String, _ dark: String) -> Color {
     let day = UIColor(Color(hex: light))
     let night = UIColor(Color(hex: dark))
     return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? night : day })
@@ -43,24 +44,9 @@ extension Color {
   static let paper = pair("ffffff", "171c29")
   static let ink = pair("151e37", "f1f4ff")
   static let muted = pair("58637c", "aab4ca")
-  static var ocean: Color { accent(UserDefaults.standard.string(forKey: "accent") ?? "blue") }
-  static func accent(_ value: String) -> Color {
-    switch value {
-    case "emerald": return pair("006d55", "79e9c2")
-    case "violet": return pair("7034be", "d5b3ff")
-    case "coral": return pair("b53527", "ffb9aa")
-    default: return pair("2449cb", "adc1ff")
-    }
-  }
+  static var ocean: Color { AccentPalette.current.tint }
   static let onOcean = pair("ffffff", "101c43")
-  static var selected: Color {
-    switch UserDefaults.standard.string(forKey: "accent") {
-    case "emerald": return pair("ddf7ee", "113e38")
-    case "violet": return pair("f2eaff", "3d295d")
-    case "coral": return pair("ffebe7", "542c31")
-    default: return pair("e9efff", "25345d")
-    }
-  }
+  static var selected: Color { AccentPalette.current.selected }
   static let mist = pair("eff2f8", "222b3e")
   static let edge = pair("e0e5ef", "2c3548")
   static let inputEdge = pair("828ea8", "72809c")
@@ -69,14 +55,51 @@ extension Color {
   static let amber = pair("995000", "ffca7b")
 }
 
+struct AccentPalette: Identifiable {
+  let id: String
+  let name: String
+  let tint: Color
+  let selected: Color
+
+  private init(
+    _ id: String, _ name: String, _ light: String, _ dark: String, _ day: String, _ night: String
+  ) {
+    self.id = id
+    self.name = name
+    tint = .pair(light, dark)
+    selected = .pair(day, night)
+  }
+
+  static let choices = [
+    AccentPalette("blue", "Blue", "2449cb", "adc1ff", "e9efff", "25345d"),
+    AccentPalette("cyan", "Cyan", "006780", "79e5ff", "daf6ff", "123d4f"),
+    AccentPalette("emerald", "Emerald", "006d55", "79e9c2", "ddf7ee", "113e38"),
+    AccentPalette("lime", "Lime", "467000", "c3ea76", "ecf7d2", "304516"),
+    AccentPalette("gold", "Gold", "855900", "ffda80", "fff1ca", "49390d"),
+    AccentPalette("indigo", "Indigo", "4544b0", "bab7ff", "ecebff", "312f60"),
+    AccentPalette("violet", "Purple", "7034be", "d5b3ff", "f2eaff", "3d295d"),
+    AccentPalette("pink", "Pink", "a8206c", "ffadd9", "ffe8f4", "55243f"),
+    AccentPalette("red", "Red", "bf1818", "ff4038", "ffe8e6", "450d0b"),
+    AccentPalette("coral", "Coral", "b53527", "ffb9aa", "ffebe7", "542c31"),
+  ]
+
+  static var current: Self {
+    let code = UserDefaults.standard.string(forKey: "accent")
+    return choices.first { $0.id == code } ?? choices[0]
+  }
+}
+
 enum GameTheme: String, CaseIterable {
-  case standard, felt, night
+  case standard, felt, night, lagoon, ember, graphite
 
   var title: String {
     switch self {
     case .standard: return L("Standard")
     case .felt: return L("Green felt")
     case .night: return L("Night")
+    case .lagoon: return L("Lagoon")
+    case .ember: return L("Ember")
+    case .graphite: return L("Graphite")
     }
   }
 
@@ -86,6 +109,9 @@ enum GameTheme: String, CaseIterable {
     case .standard: colors = ["0e1b3d", "1c3878", "0e1b3d"]
     case .felt: colors = ["073a33", "0d6246", "043832"]
     case .night: colors = ["13132c", "382560", "101329"]
+    case .lagoon: colors = ["052838", "006077", "08263c"]
+    case .ember: colors = ["421932", "893423", "3e1723"]
+    case .graphite: colors = ["15181d", "414c58", "101318"]
     }
     return LinearGradient(
       colors: colors.map(Color.init(hex:)), startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -186,6 +212,12 @@ struct GameIcon: View {
   let id: String
   var size: CGFloat = 48
 
+  private static let piece = [
+    "punto": "🔴", "cabo": "🦄", "trio": "7️⃣", "carcassonne": "🏰",
+    "ticket-to-ride": "🚂", "azul": "🔷", "splendor": "💎", "poker": "♠️",
+    "american-pool": "🎱", "english-pool": "🟡", "snooker": "🟢",
+  ]
+
   private static let artwork: [String: UIImage] = {
     var assets: [String: UIImage] = [:]
     let boards = [
@@ -213,7 +245,9 @@ struct GameIcon: View {
 
   var body: some View {
     Group {
-      if let image = Self.artwork[id] {
+      if let symbol = Self.piece[id] {
+        Text(verbatim: symbol).font(.system(size: size * 0.72))
+      } else if let image = Self.artwork[id] {
         Image(uiImage: image).resizable().scaledToFit()
       } else {
         Image(systemName: "dice.fill").resizable().scaledToFit().padding(6).foregroundStyle(.tint)
@@ -226,10 +260,10 @@ struct EmptyCard: View {
   let icon: String
   let title: String
   var body: some View {
-    VStack(spacing: 12) {
-      Image(systemName: icon).font(.largeTitle).foregroundStyle(.tint)
-      Text(title).multilineTextAlignment(.center).foregroundStyle(.secondary)
-    }.padding(16).frame(maxWidth: .infinity).card()
+    HStack(spacing: 12) {
+      SectionSymbol(icon: icon)
+      Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+    }.card()
   }
 }
 
@@ -260,7 +294,7 @@ struct StatusBadge: View {
     HStack(spacing: 5) {
       Circle().frame(width: 6, height: 6)
       Text(Self.title(status))
-    }.font(.caption.bold()).fixedSize()
+    }.font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, 10).padding(.vertical, 5)
       .foregroundStyle(color).background(color.opacity(0.13), in: Capsule())
   }
@@ -268,20 +302,95 @@ struct StatusBadge: View {
 
 struct ActionStyle: ButtonStyle {
   @Environment(\.isEnabled) private var enabled
+  private let palette = AccentPalette.current
   var primary = false
   var expand = true
   var outline = false
 
   func makeBody(configuration: Configuration) -> some View {
-    let fill: Color = primary ? .ocean : (outline ? .paper : .selected)
-    let tint: Color? = primary ? .ocean : (outline ? nil : Color.ocean.opacity(0.11))
+    let fill: Color = primary ? palette.tint : (outline ? .paper : palette.selected)
+    let tint: Color? = primary ? palette.tint : (outline ? nil : palette.tint.opacity(0.11))
     configuration.label.font(.subheadline.bold()).multilineTextAlignment(.center)
       .padding(.horizontal, 14).padding(.vertical, 7)
       .frame(maxWidth: expand ? .infinity : nil, minHeight: 44)
-      .foregroundStyle(!enabled ? Color.muted : primary ? Color.onOcean : Color.ocean)
+      .foregroundStyle(!enabled ? Color.muted : primary ? Color.onOcean : palette.tint)
       .contentShape(Capsule())
       .controlSurface(in: Capsule(), tint: tint, fill: fill, interactive: true)
       .opacity(configuration.isPressed ? 0.76 : 1)
+  }
+}
+
+enum PageLayout {
+  static func wide(_ width: CGFloat, _ type: DynamicTypeSize) -> Bool {
+    width >= 680 && type <= .xLarge
+  }
+}
+
+struct TitleWithDetail<Detail: View>: View {
+  let title: String
+  var font: Font = .title2.bold()
+  @ViewBuilder let detail: () -> Detail
+
+  private var heading: some View {
+    Text(title).font(font).accessibilityAddTraits(.isHeader)
+  }
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 8) {
+        heading.fixedSize()
+        Spacer(minLength: 0)
+        detail().fixedSize()
+      }
+      VStack(alignment: .leading, spacing: 5) {
+        heading.fixedSize(horizontal: false, vertical: true)
+        detail()
+      }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}
+
+struct SectionSymbol: View {
+  let icon: String
+  var size: CGFloat = 34
+
+  var body: some View {
+    Image(systemName: icon).resizable().scaledToFit()
+      .fontWeight(.semibold).frame(width: size * 0.6, height: size * 0.53)
+      .foregroundStyle(Color.ocean).frame(width: size, height: size)
+      .background(Color.selected, in: RoundedRectangle(cornerRadius: size * 0.32))
+      .accessibilityHidden(true)
+  }
+}
+
+struct SectionHeading: View {
+  let title: String
+  let icon: String
+
+  var body: some View {
+    HStack(spacing: 10) {
+      SectionSymbol(icon: icon)
+      Text(title).font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+    }
+  }
+}
+
+struct PageActionHeading: View {
+  let icon: String
+  let title: String
+  let actionTitle: String
+  let wide: Bool
+  var enabled = true
+  let action: () -> Void
+
+  var body: some View {
+    let layout = wide ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 12))
+    layout {
+      PageHeading(icon: icon, title: title)
+      Button(action: action) {
+        Label(actionTitle, systemImage: "plus")
+      }.buttonStyle(ActionStyle(primary: true, expand: !wide)).disabled(!enabled)
+    }
   }
 }
 
@@ -290,26 +399,106 @@ struct PageHeading: View {
   let title: String
   var body: some View {
     HStack(spacing: 11) {
-      Image(systemName: icon).font(.title3).foregroundStyle(Color.ocean)
-        .frame(width: 40, height: 40).background(
-          Color.selected, in: RoundedRectangle(cornerRadius: 12)
-        )
-        .accessibilityHidden(true)
+      SectionSymbol(icon: icon, size: 40)
       Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
     }.frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+struct Shortcut: View {
+  let title: String
+  let icon: String
+  var caption: String?
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Group {
+        if let caption {
+          VStack(spacing: 5) {
+            Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(Color.ocean)
+            Text(caption).font(.caption.weight(.semibold))
+              .lineLimit(1).minimumScaleFactor(0.82)
+          }
+          .padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 54, maxHeight: .infinity)
+        } else {
+          HStack(spacing: 9) {
+            SectionSymbol(icon: icon, size: 32)
+            Text(title).font(.subheadline.weight(.semibold))
+              .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+          }
+          .padding(10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+      }
+      .accessibilityElement(children: .ignore).accessibilityLabel(title)
+      .foregroundStyle(Color.ink)
+      .background(Color.paper, in: RoundedRectangle(cornerRadius: 16))
+      .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.edge))
+      .contentShape(Rectangle())
+    }.buttonStyle(.plain)
+  }
+}
+
+struct ShortcutGrid<Content: View>: View {
+  var compact = false
+  @ScaledMetric(relativeTo: .subheadline) private var minimum: CGFloat = 154
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    ShortcutLayout(minimum: compact ? 60 : minimum) { content() }
+  }
+}
+
+// Keep shortcuts the same height when one of the translated titles wraps.
+private struct ShortcutLayout: Layout {
+  let minimum: CGFloat
+  private let gap: CGFloat = 10
+
+  private func columns(_ width: CGFloat, count: Int) -> Int {
+    if width < minimum * 2 + gap { return 1 }
+    return min(count, width >= minimum * 4 + gap * 3 ? 4 : 2)
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard !subviews.isEmpty else { return .zero }
+    let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? minimum * 2 + gap
+    let count = columns(width, count: subviews.count)
+    let cell = (width + gap) / CGFloat(count) - gap
+    let height = subviews.map { $0.sizeThatFits(.init(width: cell, height: nil)).height }.max() ?? 0
+    let rows = (subviews.count + count - 1) / count
+    return CGSize(width: width, height: (height + gap) * CGFloat(rows) - gap)
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    guard !subviews.isEmpty else { return }
+    let count = columns(bounds.width, count: subviews.count)
+    let rows = (subviews.count + count - 1) / count
+    let dx = (bounds.width + gap) / CGFloat(count)
+    let dy = (bounds.height + gap) / CGFloat(rows)
+    for (index, item) in subviews.enumerated() {
+      item.place(
+        at: CGPoint(
+          x: bounds.minX + CGFloat(index % count) * dx,
+          y: bounds.minY + CGFloat(index / count) * dy),
+        proposal: .init(width: dx - gap, height: dy - gap))
+    }
   }
 }
 
 struct SearchBox: View {
   @Binding var text: String
   let hint: String
+  var showsIcon = true
   var body: some View {
     HStack(spacing: 9) {
-      Image(systemName: "magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
-      TextField(hint, text: $text).textFieldStyle(.plain).autocorrectionDisabled().submitLabel(
-        .search
-      )
-      .font(.subheadline).frame(minWidth: 60)
+      if showsIcon {
+        Image(systemName: "magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
+      }
+      TextField(hint, text: $text, prompt: Text(hint).foregroundColor(Color.muted))
+        .textFieldStyle(.plain).autocorrectionDisabled().submitLabel(.search)
+        .font(.subheadline).frame(minWidth: 60)
       if !text.isEmpty {
         Button {
           text = ""
@@ -327,6 +516,12 @@ struct ChoiceMenu: View {
   let choices: [Choice]
   @Binding var selected: String
   var showsTitle = true
+  var fallback: String?
+
+  private var current: String {
+    choices.first { $0.id == selected }?.name ?? fallback ?? title
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 7) {
       if showsTitle { Text(title).font(.footnote.bold()) }
@@ -336,12 +531,13 @@ struct ChoiceMenu: View {
         }
       } label: {
         HStack {
-          Text(choices.first { $0.id == selected }?.name ?? title).lineLimit(2)
-          Spacer()
+          Text(current).multilineTextAlignment(.leading).fixedSize(
+            horizontal: false, vertical: true)
+          Spacer(minLength: 0)
           Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(Color.muted)
         }.font(.subheadline.weight(.medium)).frame(maxWidth: .infinity).fieldBox()
       }.buttonStyle(.plain).accessibilityLabel(title)
-        .accessibilityValue(choices.first { $0.id == selected }?.name ?? title)
+        .accessibilityValue(current)
     }
   }
 }

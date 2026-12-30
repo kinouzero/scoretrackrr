@@ -9,9 +9,17 @@ import { gameLineup } from '#lib/domain/games/lineup';
 import { matchEngineConfig } from '#lib/domain/games/engine';
 import { validateRecord } from './errors';
 import type { Backup } from './backup';
-import { partnerRounds, swissRound } from './pairings';
+import { championshipDays, meleeRounds, partnerRounds, swissRound } from './pairings';
 
-export const formats = ['night', 'league', 'groups', 'knockout', 'melee', 'swiss'] as const;
+export const formats = [
+  'night',
+  'league',
+  'championship',
+  'groups',
+  'knockout',
+  'melee',
+  'swiss',
+] as const;
 export type Competition = {
   id: string;
   name: string;
@@ -19,6 +27,10 @@ export type Competition = {
   teams: boolean;
   members: { id: string; name: string }[];
   active?: string[];
+  votes?: string[];
+  firstDay?: number;
+  // Absent in older saves, whose original opening order must survive replay.
+  balancedOpeners?: true;
   gameId: string;
   matchIds: string[];
   closed: boolean;
@@ -30,11 +42,27 @@ type Standing = Competition['members'][number] & {
   group: string;
   rank: number;
 };
-type Stage = 'swiss' | 'melee' | 'night' | 'league' | 'A' | 'B' | 'round' | 'semi' | 'final';
+type Stage =
+  'swiss' | 'melee' | 'night' | 'league' | 'championship' | 'A' | 'B' | 'round' | 'semi' | 'final';
 type RoundInfo = { round?: number; bye?: string; pairs?: string[][] };
 type Fixture = { stage: Stage; ids: string[] } & RoundInfo;
 export function minimumSeeds(format: string) {
   return ['groups', 'swiss', 'melee'].includes(format) ? 4 : 2;
+}
+export function usesRoundRobin(format: string) {
+  return ['league', 'championship', 'groups', 'melee'].includes(format);
+}
+export function validFirstDay(day: number | undefined) {
+  // Calendar days since 1970-01-01. Dates never move when the device changes time zones.
+  return (
+    day !== undefined &&
+    Number.isSafeInteger(day) &&
+    day >= 0 &&
+    day < Date.UTC(2200, 0, 1) / 86_400_000
+  );
+}
+export function matchLimit(event: Competition) {
+  return event.format === 'championship' ? 50_000 : 512;
 }
 export type CompetitionResult = {
   match: MatchRecord;
@@ -122,7 +150,7 @@ export function competitionProgress(event: Competition, results: CompetitionResu
         if (stage === 'night') {
           const rank = result.ranks?.get(id);
           if (rank !== undefined) row.points += Math.max(0, pair.length - rank);
-        } else if (['league', 'A', 'B', 'swiss', 'melee'].includes(stage)) {
+        } else if (['league', 'championship', 'A', 'B', 'swiss', 'melee'].includes(stage)) {
           row.points += win ? 3 : winners.includes(side) || !winners.length ? 1 : 0;
         } else if (win) row.points += 3;
       }
@@ -130,7 +158,7 @@ export function competitionProgress(event: Competition, results: CompetitionResu
     return winners.length === 1 ? winners[0] : '';
   };
   const roundRobin = (sides: string[], stage: Stage) => {
-    for (const { pairs } of partnerRounds(sides)) {
+    for (const { pairs } of partnerRounds(sides, event.balancedOpeners)) {
       for (const pair of pairs) if (take(pair, stage) === undefined) return false;
     }
     return true;
@@ -161,7 +189,7 @@ export function competitionProgress(event: Competition, results: CompetitionResu
     if (champion) reached.set(champion, round);
   };
   if (event.format === 'melee') {
-    for (const info of partnerRounds(ids)) {
+    for (const info of meleeRounds(ids, event.balancedOpeners)) {
       if (
         take(
           info.pairs.map((pair) => pair[0]!),
@@ -195,6 +223,17 @@ export function competitionProgress(event: Competition, results: CompetitionResu
       if (take(pair, 'night') === undefined) break;
     }
     if (!pending && !event.closed) next = { stage: 'night', ids: event.active ?? ids };
+  } else if (event.format === 'championship') {
+    // Repeat the same schedule with home and away reversed on each pass.
+    requireFixture(ids.length >= 2);
+    const cycles = Math.floor((2 * results.length) / (ids.length * (ids.length - 1))) + 1;
+    for (const { pairs, round, bye } of championshipDays(ids, 0, cycles, event.balancedOpeners)) {
+      for (const pair of pairs) {
+        if (event.closed && cursor >= results.length) break;
+        if (take(pair, 'championship', { round, bye }) === undefined) break;
+      }
+      if (next || pending || (event.closed && cursor === results.length)) break;
+    }
   } else if (event.format === 'league') roundRobin(ids, 'league');
   else if (event.format === 'knockout') bracket(ids);
   else {
@@ -211,7 +250,8 @@ export function competitionProgress(event: Competition, results: CompetitionResu
     }
   }
   requireFixture(
-    played.length === results.length && (!event.closed || (event.format === 'night' && !pending)),
+    played.length === results.length &&
+      (!event.closed || (['night', 'championship'].includes(event.format) && !pending)),
   );
   const table = ordered(
     [...standings.values()].filter(
@@ -290,12 +330,21 @@ export function validateCompetitions(
   for (const event of events) {
     validateRecord(
       !!event &&
-        Object.keys(event).length === (Object.hasOwn(event, 'active') ? 9 : 8) &&
+        Object.keys(event).length ===
+          8 +
+            ['active', 'votes', 'firstDay', 'balancedOpeners'].filter((key) =>
+              Object.hasOwn(event, key),
+            ).length &&
         key(event.id) &&
         !seen.has(event.id) &&
         key(event.name) &&
         event.name.length <= 60 &&
         formats.includes(event.format) &&
+        (event.balancedOpeners === undefined ||
+          (event.balancedOpeners === true && usesRoundRobin(event.format))) &&
+        (event.format === 'championship'
+          ? validFirstDay(event.firstDay)
+          : event.firstDay === undefined) &&
         typeof event.teams === 'boolean' &&
         typeof event.closed === 'boolean' &&
         (event.format === 'night'
@@ -322,7 +371,7 @@ export function validateCompetitions(
             new Set(event.active).size === event.active.length &&
             event.active.every((id) => event.members.some((p) => p.id === id)))) &&
         Array.isArray(event.matchIds) &&
-        event.matchIds.length <= 512 &&
+        event.matchIds.length <= matchLimit(event) &&
         (!event.closed || event.matchIds.length > 0),
     );
     seen.add(event.id);
@@ -332,7 +381,18 @@ export function validateCompetitions(
       return { match: matches.get(id)!, projection: byId.get(id)! };
     });
     // Completed fixtures rely on snapshots, including when a profile has since been deleted.
-    const { finished } = competitionProgress(event, results);
+    const { finished, next } = competitionProgress(event, results);
+    if (event.votes !== undefined) {
+      const games: readonly string[] = eligibleGames(event, roster);
+      validateRecord(
+        event.format === 'night' &&
+          !!next &&
+          Array.isArray(event.votes) &&
+          event.votes.length > 0 &&
+          event.votes.length <= next.ids.length &&
+          event.votes.every((id) => games.includes(id)),
+      );
+    }
     validateRecord(finished || eligibleGames(event, roster).length > 0);
   }
 }

@@ -69,6 +69,7 @@
     <string name="drive">Google Drive</string>
     <string name="drive_synced">Synced with Google Drive.</string>
     <string name="drive_diverged">Two devices sent different copies at the same time. On the device with the library you want to keep, choose Send to Google Drive.</string>
+    <string name="drive_capacity">There are too many copies to replace safely. Your data is still on this device. To use another Google account, turn Drive sync off and back on.</string>
     <string name="drive_recovered">Automatic sync is paused after recovery. Choose which copy to keep.</string>
     <string name="drive_confirm_send">Send</string>
     <string name="drive_confirm_get">Retrieve</string>
@@ -111,4 +112,22 @@
     <string name="license">GranBoard protocol license</string>
     <string name="draws">Draws</string>
     <string name="loading_library">Opening your matches…</string>
+    <string name="directory_groups">Groups</string>
+    <string name="stats_overview">General</string>
+    <string name="stats_opponents">Head-to-head</string>
+    <string name="stats_progress">Progress</string>
+    <plurals name="stats_month_span">
+        <item quantity="one">%d month</item>
+        <item quantity="other">%d months</item>
+    </plurals>
+    <string name="stats_all_months">All months</string>
+    <string name="stats_activity">Activity</string>
+    <string name="stats_months_in_view">Months shown</string>
+    <string name="sync_last_sent">Last sent · %1$s</string>
+    <string name="sync_last_received">Last received · %1$s</string>
+    <string name="sync_attention">Sync needs attention</string>
+    <string name="sync_off">Sync off</string>
+    <string name="sync_automatic">Automatic sync</string>
+    <string name="sync_choose_copy">Choose a copy</string>
+    <string name="stats_select_opponents">Choose a profile to see its opponents.</string>
 </resources>

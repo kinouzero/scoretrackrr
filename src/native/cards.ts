@@ -254,6 +254,7 @@ const dealt = new Set([
   'flip-7',
   '6-qui-prend',
   'skyjo',
+  'cabo',
   'rummy',
   'uno',
   'belote',

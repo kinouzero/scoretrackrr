@@ -88,6 +88,7 @@ export interface Panel {
   duration?: number;
   grid?: Readonly<Record<string, readonly (number | null)[]>>;
   categories?: string[];
+  bestCheckout?: string[];
   checkouts?: string[][];
   dartsThrown?: string[];
   lastThrower?: string;

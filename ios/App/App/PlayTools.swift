@@ -1,12 +1,12 @@
 import Charts
 import SwiftUI
 
-private func playingTime(_ seconds: Int) -> String {
+func playingTime(_ seconds: Int) -> String {
   Duration.seconds(seconds).formatted(
     .time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
 }
 
-private struct PlaySheet<Content: View>: View {
+struct PlaySheet<Content: View>: View {
   @Environment(\.dismiss) private var dismiss
   let title: String
   @ViewBuilder let content: () -> Content
@@ -32,25 +32,22 @@ struct PlayTools: View {
   @EnvironmentObject private var store: ScoreStore
   @State private var suggest = false
   @State private var darts = false
-  @Environment(\.dynamicTypeSize) private var size
+  var includeGames = true
+  @Environment(\.horizontalSizeClass) private var size
+  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
-    layout {
-      Button {
-        suggest = true
-      } label: {
-        Label(L("What shall we play?"), systemImage: "dice")
+    let compact = includeGames && size == .compact && type <= .xLarge
+    ShortcutGrid(compact: compact) {
+      CompetitionButton(compact: compact)
+      TablesButton(compact: compact)
+      if includeGames {
+        Shortcut(title: L("What shall we play?"), icon: "dice", caption: compact ? L("Ideas") : nil) { suggest = true }
+        Shortcut(title: L("Darts lab"), icon: "scope", caption: compact ? L("Lab") : nil) { darts = true }
       }
-      Button {
-        darts = true
-      } label: {
-        Label(L("Darts lab"), systemImage: "scope").lineLimit(size > .large ? 2 : 1)
-          .minimumScaleFactor(0.82)
-      }
-    }.buttonStyle(ActionStyle(outline: true))
-      .sheet(isPresented: $suggest) { PlayPicker().editor(store) }
-      .sheet(isPresented: $darts) { DartsLab().editor(store) }
+    }
+    .sheet(isPresented: $suggest) { PlayPicker().editor(store) }
+    .sheet(isPresented: $darts) { DartsLab().editor(store) }
   }
 }
 
@@ -352,18 +349,14 @@ struct SeasonsButton: View {
   @EnvironmentObject private var store: ScoreStore
   @State private var open = false
   var body: some View {
-    Button {
-      open = true
-    } label: {
-      Label(L("Seasons and awards"), systemImage: "medal")
-    }
-    .buttonStyle(ActionStyle(outline: true))
-    .sheet(isPresented: $open) {
-      let start =
-        filters.game.isEmpty
-        ? store.library.results.first?.gameId ?? store.library.games.first?.id ?? "" : filters.game
-      Seasons(game: start, teams: filters.teams).editor(store)
-    }
+    Shortcut(title: L("Seasons and awards"), icon: "medal") { open = true }
+      .sheet(isPresented: $open) {
+        let start =
+          filters.game.isEmpty
+          ? store.library.results.first?.gameId ?? store.library.games.first?.id ?? ""
+          : filters.game
+        Seasons(game: start, teams: filters.teams).editor(store)
+      }
   }
 }
 

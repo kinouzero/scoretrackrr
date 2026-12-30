@@ -1,5 +1,5 @@
 import type { MatchRecord, ScoreEventRecord } from '#lib/domain/records';
-import { journal } from './matches';
+import { journal } from './match-actions';
 import { catalogGameId, gameCatalog } from '#lib/domain/games/catalog';
 import { gameLineup } from '#lib/domain/games/lineup';
 import { teamMembers, tables, type Library } from './library';
@@ -8,7 +8,17 @@ import { teamMembers, tables, type Library } from './library';
 const baseline: Partial<Record<string, number>> = {
   '421': 15,
   'seven-wonders': 40,
+  'american-pool': 20,
+  'english-pool': 20,
+  'ticket-to-ride': 60,
+  azul: 35,
   belote: 45,
+  cabo: 20,
+  carcassonne: 45,
+  punto: 15,
+  poker: 90,
+  snooker: 45,
+  trio: 15,
   cricket: 25,
   darts: 20,
   dominoes: 25,

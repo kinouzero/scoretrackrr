@@ -3,8 +3,11 @@ package app.scoretrackrr.mobile
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -28,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import java.text.Collator
 import java.text.Normalizer
@@ -55,8 +59,22 @@ private fun pieces(resources: Resources, resource: Int, wide: Boolean): Map<Stri
     }.toMap()
 }
 
+private val sheetPieces = mapOf(
+    "punto" to "🔴", "cabo" to "🦄", "trio" to "7️⃣", "carcassonne" to "🏰",
+    "ticket-to-ride" to "🚂", "azul" to "🔷", "splendor" to "💎", "poker" to "♠️",
+    "american-pool" to "🎱", "english-pool" to "🟡", "snooker" to "🟢",
+)
+
 @Composable
 internal fun GameArt(id: String, size: Int = 60) {
+    val symbol = sheetPieces[id]
+    if (symbol != null) {
+        Box(Modifier.size(size.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+            val fontSize = with(LocalDensity.current) { (size * .72f).dp.toSp() }
+            Text(symbol, fontSize = fontSize, lineHeight = fontSize)
+        }
+        return
+    }
     val resources = LocalResources.current
     val wide = id in widePieces
     val resource = if (wide) R.drawable.pieces_four else R.drawable.pieces_three
@@ -102,15 +120,19 @@ internal fun sortedByName(view: JSONObject, field: String): List<JSONObject> {
 }
 
 @Composable
-internal fun displayDate(date: String?, compact: Boolean = false): String? {
+internal fun displayDate(date: String?, compact: Boolean = false, timeOnly: Boolean = false): String? {
     if (date == null) return null
     // A dialog can inherit the system configuration while the app uses another language.
     val locale = LocalResources.current.configuration.locales[0]
-    return remember(date, locale, compact) {
+    val zone = ZoneId.systemDefault()
+    return remember(date, locale, zone, compact, timeOnly) {
         runCatching {
-            val format = if (compact) DateTimeFormatter.ofPattern(if (locale.language == "fr") "d MMM" else "MMM d")
-            else DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-            format.withLocale(locale).withZone(ZoneId.systemDefault()).format(Instant.parse(date))
+            val format = when {
+                compact -> DateTimeFormatter.ofPattern(if (locale.language == "fr") "d MMM" else "MMM d")
+                timeOnly -> DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+                else -> DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            }
+            format.withLocale(locale).withZone(zone).format(Instant.parse(date))
         }.getOrNull()
     }
 }
@@ -123,24 +145,31 @@ internal class GameHistory(matches: List<JSONObject>) {
 }
 
 @Composable
-private fun MatchShortcut(row: JSONObject, enabled: Boolean, open: (JSONObject) -> Unit) {
+private fun MatchShortcut(row: JSONObject, enabled: Boolean, open: (JSONObject) -> Unit, theme: String = "") {
     val status = row.getString("status")
     val active = status == "in_progress"
     val review = status == "finished" || status == "cancelled"
     val action = tr(if (review) R.string.view else R.string.resume)
     val color = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clickable(enabled, onClickLabel = action, role = Role.Button) { open(row) }
+    val backdrop = if (active) Modifier.background(GameTheme.from(theme).gradient) else Modifier
+    Row(Modifier.fillMaxWidth().then(backdrop).clickable(enabled, onClickLabel = action, role = Role.Button) { open(row) }
         .padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = spacing,
         verticalAlignment = Alignment.CenterVertically) {
         Piece(row.optString("gameId"), 42)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(row.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
+            Text(row.name, color = if (active) Color.White else color.onSurface,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
                 lineHeight = 20.sp, fontWeight = FontWeight.Bold)
             Text(row.optString("summary").ifBlank { row.optString("participants") },
-                color = color.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp,
+                color = if (active) Color.White.copy(alpha = .88f) else color.onSurfaceVariant,
+                fontSize = 13.sp, lineHeight = 17.sp,
                 maxLines = if (active) 2 else 1, overflow = TextOverflow.Ellipsis)
         }
-        if (active) Symbol(LineIcons.Play, 36) else {
+        if (active) {
+            Box(Modifier.size(36.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(LineIcons.Play, null, Modifier.size(20.dp), tint = GameTheme.from(theme).stops.first())
+            }
+        } else {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 StatusBadge(status)
                 displayDate(row.optString("updatedAt"), true)?.let {
@@ -180,9 +209,9 @@ private fun FavoriteIcon(on: Boolean, label: String, enabled: Boolean = true, ch
 }
 
 @Composable
-private fun NoResults(message: String, reset: () -> Unit) {
+internal fun NoResults(message: String, reset: () -> Unit) {
     Panel {
-        Muted(message)
+        Section(LineIcons.Search, message)
         OutlineButton(tr(R.string.reset_filters), LineIcons.Replay, onClick = reset)
     }
 }
@@ -193,6 +222,21 @@ internal fun matchingGames(games: List<JSONObject>, search: String, favorites: B
         (!favorites || game.optBoolean("favorite")) && (term.isEmpty() || game.name.searchKey().contains(term) ||
             game.optString("kind").searchKey().contains(term) || game.optString("description").searchKey().contains(term))
     }
+}
+
+@Composable
+private fun ActivityShortcuts(store: Engine, events: () -> Unit, tables: () -> Unit, tool: ((String) -> Unit)? = null) {
+    val count = store.view.list("playTables").size
+    val tableLabel = tr(R.string.club_tables) + if (count > 0) " · $count" else ""
+    Shortcuts(buildList {
+        add(Shortcut(tr(R.string.event_all), LineIcons.Matches, events))
+        add(Shortcut(tableLabel, LineIcons.Tables, tables))
+        if (tool != null) {
+            add(Shortcut(tr(R.string.play_ask), LineIcons.Dice) { tool("suggest") })
+            add(Shortcut(tr(R.string.play_lab), LineIcons.Darts) { tool("lab") })
+        }
+    }, captions = listOf(tr(R.string.quick_events), tr(R.string.quick_tables) + if (count > 0) " · $count" else "",
+        tr(R.string.quick_ideas), tr(R.string.quick_lab)))
 }
 
 @Composable
@@ -210,6 +254,19 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
     val games = remember(all, search, favorites) { matchingGames(all, search, favorites) }
     val players = remember(store.view) { store.view.list("players").associateBy { it.id } }
     val teams = remember(store.view) { store.view.list("teams").associateBy { it.id } }
+    val term = search.searchKey()
+    val people = remember(players, term) {
+        if (term.isEmpty()) emptyList() else players.values.filter { term in it.name.searchKey() }
+    }
+    val matches = remember(store.view, term) {
+        if (term.isEmpty()) emptyList() else matchingMatches(store.view, search, "")
+    }
+    var limit by rememberSaveable(search) { mutableIntStateOf(4) }
+    var profile by rememberSaveable { mutableStateOf<String?>(null) }
+    players[profile]?.let { player ->
+        BlockDriveEdits(store.drive)
+        Editor(store, player, false, emptyList(), { profile = null }) { profile = null }
+    }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(pending, store.busy) {
         if (pending != null && !store.busy) {
@@ -219,24 +276,18 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
     }
     val width = screenWidth()
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val columns = if (navigationLayout() == NavigationLayout.Bottom) 1
+    val compact = navigationLayout() == NavigationLayout.Bottom
+    val columns = if (compact) 1
         else (width.value / (235 * scale)).toInt().coerceIn(1, 4)
     val enabled = !store.busy
-    Page(gap = 10.dp) {
+    Page {
+        if (compact) item("brand") { Brand(compact = true) }
         history.active?.let { active ->
-            item("resume") { CardFrame(Modifier.fillMaxWidth()) { MatchShortcut(active, enabled, open) } }
-        }
-        item("events") { CompetitionButton(events) }
-        item("tables") { TablesButton(store, tables) }
-        item("play-tools") {
-            Row(horizontalArrangement = spacing) {
-                OutlineButton(tr(R.string.play_ask), LineIcons.Dice, Modifier.weight(1f)) { tool = "suggest" }
-                OutlineButton(tr(R.string.play_lab), LineIcons.Darts, Modifier.weight(1f)) { tool = "lab" }
-            }
+            item("resume") { CardFrame(Modifier.fillMaxWidth()) { MatchShortcut(active, enabled, open, store.gameTheme) } }
         }
         item("search") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Search(search, Modifier.weight(1f), R.string.games_search,
+                Search(search, Modifier.weight(1f), R.string.me_search,
                     showIcon = width >= (if (history.hasMatches) 352.dp else 304.dp) * scale) { search = it }
                 Spacer(Modifier.width(4.dp))
                 FavoriteIcon(favorites, tr(R.string.favorites)) { favorites = it }
@@ -256,7 +307,9 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
         if (expanded && history.recent.isNotEmpty()) item("recent") {
             RecentMatches(history.recent, enabled, open, allMatches)
         }
-        if (games.isEmpty()) item {
+        item("shortcuts") { ActivityShortcuts(store, events, tables) { tool = it } }
+        if (games.isNotEmpty() && (matches.isNotEmpty() || people.isNotEmpty())) item { Title(tr(R.string.me_games)) }
+        if (games.isEmpty() && matches.isEmpty() && people.isEmpty()) item {
             NoResults(tr(R.string.games_empty)) { search = ""; favorites = false }
         }
         rows(games, columns) { game, modifier ->
@@ -287,6 +340,17 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
                 }
             }
         }
+        if (people.isNotEmpty()) item { Title(tr(R.string.me_players)) }
+        for (person in people.take(limit)) item("search-player." + person.id) {
+            OutlineButton(person.name, LineIcons.Edit, Modifier.fillMaxWidth(), enabled) { profile = person.id }
+        }
+        if (matches.isNotEmpty()) item { Title(tr(R.string.me_matches)) }
+        for (row in matches.take(limit)) item("search-match." + row.id) {
+            CardFrame(Modifier.fillMaxWidth()) { MatchShortcut(row, enabled, open, store.gameTheme) }
+        }
+        if (matches.size > limit || people.size > limit) item {
+            OutlineButton(tr(R.string.me_more), LineIcons.ChevronDown, Modifier.fillMaxWidth()) { limit += 10 }
+        }
     }
 }
 
@@ -298,6 +362,42 @@ internal fun matchingMatches(view: JSONObject, search: String, status: String): 
     }
 }
 
+// Input is already filtered and sorted by last activity. Group before labeling local days.
+internal fun historyDays(matches: List<JSONObject>, zone: ZoneId): Map<java.time.LocalDate?, List<List<JSONObject>>> {
+    val groups = matches.groupBy { it.optString("seriesId").ifEmpty { it.id } }
+    return groups.values.groupBy { group ->
+        runCatching { Instant.parse(group.first().getString("updatedAt")).atZone(zone).toLocalDate() }.getOrNull()
+    }
+}
+
+@Composable
+private fun HistoryActions(row: JSONObject, busy: Boolean, open: () -> Unit, cancel: () -> Unit,
+                           remove: () -> Unit, rematch: () -> Unit) {
+    var menu by remember(row.id) { mutableStateOf(false) }
+    val state = row.optString("status")
+    val review = state == "finished" || state == "cancelled"
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SoftButton(tr(if (review) R.string.view else R.string.resume),
+            if (review) LineIcons.Eye else LineIcons.Play, Modifier.weight(1f), !busy, open)
+        Box {
+            OutlinedIconButton({ menu = true }, enabled = !busy, shape = controlShape) {
+                Icon(Icons.Default.MoreVert, tr(R.string.history_actions))
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (!review) DropdownMenuItem(
+                    text = { Text(tr(R.string.cancel_match)) },
+                    leadingIcon = { Icon(LineIcons.Cancel, null) }, onClick = { menu = false; cancel() })
+                if (state == "finished" && !row.has("rematchIssue")) DropdownMenuItem(
+                    text = { Text(tr(R.string.rematch)) },
+                    leadingIcon = { Icon(LineIcons.Replay, null) }, onClick = { menu = false; rematch() })
+                DropdownMenuItem(text = { Text(tr(R.string.score_delete, row.name), color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Icon(LineIcons.Trash, null, tint = MaterialTheme.colorScheme.error) },
+                    onClick = { menu = false; remove() })
+            }
+        }
+    }
+}
+
 @Composable
 internal fun MatchesScreen(store: Engine, tables: () -> Unit, start: () -> Unit, open: (JSONObject) -> Unit, events: () -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
@@ -305,7 +405,16 @@ internal fun MatchesScreen(store: Engine, tables: () -> Unit, start: () -> Unit,
     var remove by remember { mutableStateOf<JSONObject?>(null) }
     var cancel by remember { mutableStateOf<JSONObject?>(null) }
     val matches = remember(store.view, search, status) { matchingMatches(store.view, search, status) }
-    val wide = wideScreen()
+    val zone = ZoneId.systemDefault()
+    val days = remember(matches, zone) { historyDays(matches, zone) }
+    val locale = LocalResources.current.configuration.locales[0]
+    val dayFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
+    val expanded = remember { mutableStateMapOf<String, Boolean>() }
+    // Keep the first match's actions in view. Stack the tools when larger text needs more room.
+    val width = screenWidth()
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val paired = width >= 360.dp * scale
+    val wide = width >= 560.dp * scale
     val filters = @Composable {
         Choice(tr(R.string.history_status), status,
             listOf("" to tr(R.string.history_all)) + states.entries.map { it.key to tr(it.value) }) { status = it }
@@ -313,19 +422,20 @@ internal fun MatchesScreen(store: Engine, tables: () -> Unit, start: () -> Unit,
     val searchBox = @Composable {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FieldLabel(tr(R.string.history_search))
-            Search(search, Modifier.fillMaxWidth(), R.string.search_matches) { search = it }
+            Search(search, Modifier.fillMaxWidth(), R.string.search_matches, showIcon = !paired || wide) { search = it }
         }
     }
     Page {
         item { PageHeader(LineIcons.Matches, tr(R.string.matches)) {
             Primary(tr(R.string.new_match), LineIcons.Plus, onClick = start)
         } }
-        item { CompetitionButton(events) }
-        item { TablesButton(store, tables) }
-        if (wide) item {
-            Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(2f)) { searchBox() }
-                Box(Modifier.weight(1f)) { filters() }
+        item { ActivityShortcuts(store, events, tables) }
+        if (paired) {
+            item {
+                Row(horizontalArrangement = spacing, verticalAlignment = Alignment.Bottom) {
+                    Box(Modifier.weight(if (wide) 2f else 1.3f)) { searchBox() }
+                    Box(Modifier.weight(1f)) { filters() }
+                }
             }
         } else {
             item { searchBox() }
@@ -334,54 +444,58 @@ internal fun MatchesScreen(store: Engine, tables: () -> Unit, start: () -> Unit,
         if (matches.isEmpty()) item {
             if (search.isNotBlank() || status.isNotEmpty()) {
                 NoResults(tr(R.string.none_found)) { search = ""; status = "" }
-            } else Muted(tr(R.string.no_matches))
+            } else Panel { Section(LineIcons.Matches, tr(R.string.no_matches)) }
         }
-        items(matches, key = { it.id }) { row ->
-            val state = row.optString("status")
-            val review = state == "finished" || state == "cancelled"
-            val actions = @Composable {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SoftButton(tr(if (review) R.string.view else R.string.resume),
-                        if (review) LineIcons.Eye else LineIcons.Play, Modifier.weight(1f)) { open(row) }
-                    if (!review) OutlinedIconButton({ cancel = row }, shape = controlShape,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                        Icon(LineIcons.Cancel, tr(R.string.cancel_match), tint = MaterialTheme.colorScheme.primary)
-                    }
-                    if (state == "finished" && !row.has("rematchIssue")) OutlinedIconButton(
-                        { store.run("rematch", "id" to row.id) },
-                        enabled = !store.busy, shape = controlShape,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                        Icon(LineIcons.Replay, tr(R.string.rematch), tint = MaterialTheme.colorScheme.primary)
-                    }
-                    OutlinedIconButton({ remove = row }, shape = controlShape,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                        Icon(LineIcons.Trash, tr(R.string.score_delete, row.name), tint = MaterialTheme.colorScheme.error)
+        days.forEach { (day, groups) ->
+            if (day != null) item("day-$day") { Section(LineIcons.Clock, dayFormat.format(day)) }
+            groups.forEach { group ->
+                val key = group.first().optString("seriesId")
+                val showAll = expanded[key] == true
+                if (group.size > 1) item("series-$key") {
+                    TextButton({ expanded[key] = !showAll }, Modifier.fillMaxWidth()) {
+                        Icon(LineIcons.Replay, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr(R.string.history_series) + " · " + group.size, Modifier.weight(1f))
+                        Icon(if (showAll) LineIcons.ChevronUp else LineIcons.ChevronDown, null)
                     }
                 }
-            }
-            val alongside = screenWidth() >= 970.dp
-            Panel {
-                Row(horizontalArrangement = spacing) {
-                    Piece(row.optString("gameId"), 44)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Title(row.name, Modifier.weight(1f))
-                            StatusBadge(state)
-                        }
-                        Muted(row.optString("participants", row.optString("summary")))
-                        val tags = row.strings("tags")
-                        if (tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            tags.forEach { Tag(it) }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(LineIcons.Clock, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(displayDate(row.optString("updatedAt")).orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                        }
+                items(if (showAll) group else group.take(1), key = { "match-" + it.id }) { row ->
+                    val state = row.optString("status")
+                    val actions = @Composable {
+                        HistoryActions(row, store.busy, { open(row) }, { cancel = row }, { remove = row },
+                            { store.run("rematch", "id" to row.id) })
                     }
-                    if (alongside) Box(Modifier.width(262.dp).align(Alignment.CenterVertically)) { actions() }
+                    val alongside = width >= 920.dp * scale
+                    Panel {
+                        Row(horizontalArrangement = spacing) {
+                            Piece(row.optString("gameId"), 40)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Title(row.name, Modifier.weight(1f))
+                                    StatusBadge(state)
+                                }
+                                if (state == "finished") {
+                                    val winners = row.strings("winnerNames")
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(LineIcons.Matches, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Text(winners.joinToString(" · ").ifBlank { tr(R.string.result_draw) },
+                                            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(row.optString("summary"))
+                                } else Muted(row.optString("participants"))
+                                val tags = row.strings("tags")
+                                if (tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    tags.forEach { Tag(it) }
+                                }
+                                Text(displayDate(row.optString("updatedAt"), timeOnly = key.isEmpty()).orEmpty(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                            }
+                            if (alongside) Box(Modifier.width(232.dp).align(Alignment.CenterVertically)) { actions() }
+                        }
+                        if (!alongside) actions()
+                    }
                 }
-                if (!alongside) actions()
             }
         }
     }

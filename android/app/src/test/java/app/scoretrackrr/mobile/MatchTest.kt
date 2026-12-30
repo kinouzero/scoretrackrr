@@ -92,6 +92,20 @@ class MatchTest {
         assertEquals(0, secondsLeft(15_000, 15_000, 10))
         assertEquals(0, secondsLeft(15_000, 16_600, 10))
         assertEquals(10, secondsLeft(15_000, 0, 10))
+        assertEquals(900L, nextTickMillis(15_000, 8_100, 7))
+        assertEquals(1L, nextTickMillis(15_000, 14_999, 1))
+        assertEquals(1000L, nextTickMillis(15_000, 0, 10))
+    }
+
+    @Test fun countdownWakesOncePerDisplayedSecondFromAnArbitraryOrigin() {
+        var now = 4321L
+        val deadline = now + 30_000L
+        for (expected in 30 downTo 1) {
+            val visible = secondsLeft(deadline, now, 30)
+            assertEquals(expected, visible)
+            now += nextTickMillis(deadline, now, visible)
+        }
+        assertEquals(deadline, now)
     }
 
     @Test fun partialDartsAndButtonsCanShareNotifications() {
@@ -142,6 +156,26 @@ class MatchTest {
         assertEquals("3.4@", source.accept("BTN@3.4@", 1260))
     }
 
+    @Test fun backgroundNotificationsAndQueuedHitsCannotCrossForegroundIntervals() {
+        val session = BoardSession("match")
+        val gate = BoardInput()
+        assertFalse(gate.accepts(gate.interval))
+        gate.resume()
+        val queued = gate.interval
+        assertTrue(gate.accepts(queued))
+        assertEquals("BTN@", session.frames.accept("BTN@11.", 100))
+        gate.pause(session)
+        val background = gate.interval
+        assertFalse(gate.accepts(queued))
+        assertFalse(gate.accepts(background))
+        gate.resume()
+        assertFalse(gate.accepts(queued))
+        assertFalse(gate.accepts(background))
+        assertTrue(gate.accepts(gate.interval))
+        assertEquals("OUT@", session.frames.accept("3@BTN@OUT@", 200))
+        assertEquals("BTN@", session.frames.accept("BTN@", 600))
+    }
+
     @Test fun queuedHitsBelongToOneMatchAndSurviveOnlyAutomaticReconnection() {
         val session = BoardSession("match")
         for (game in listOf("darts", "cricket")) {
@@ -156,6 +190,63 @@ class MatchTest {
         }
         assertFalse(session.accepts(session,
             payload("id" to "match", "status" to "in_progress", "gameId" to "times-up")))
+    }
+
+    @Test fun rematchIgnoresOldNotificationsAndCountsTheFirstDartForBothDartsGames() {
+        for (game in listOf("darts", "cricket")) {
+            fun match(id: String, status: String) = payload("id" to id, "status" to status, "gameId" to game)
+            val live = match("one", "in_progress")
+            val result = match("one", "finished")
+            val rematch = match("two", "in_progress")
+            val first = BoardSession("one")
+            val gate = BoardInput()
+            gate.resume()
+            assertSame(first, first.after("score", "one", live, live))
+            assertEquals("", first.frames.accept("11.", 100))
+            val held = checkNotNull(first.after("board", "one", live, result))
+            assertTrue(held.awaitingRematch)
+            assertFalse(held.accepts(held, result))
+            assertSame(held, held.after("match", "one", result, result))
+            val queued = gate.interval
+            val next = checkNotNull(held.after("rematch", "one", result, rematch))
+            gate.changeSession()
+            assertFalse(gate.accepts(queued))
+            assertTrue(gate.accepts(gate.interval))
+            assertFalse(first.accepts(next, live))
+            assertFalse(held.accepts(next, rematch))
+            assertTrue(next.accepts(next, rematch))
+            assertEquals("3.4@", next.frames.accept("3.4@", 101))
+            assertSame(next, next.after("board", "two", rematch, rematch))
+        }
+    }
+
+    @Test fun leavingResultsOrStartingAnUnrelatedTableReleasesTheBoard() {
+        fun match(id: String, status: String, game: String = "darts") =
+            payload("id" to id, "status" to status, "gameId" to game)
+        val source = BoardSession("one")
+        val live = match("one", "in_progress")
+        val result = match("one", "finished")
+        val other = match("other", "in_progress")
+        val held = checkNotNull(source.after("board", "one", live, result))
+        assertNull(source.after("pause", "one", live, match("one", "paused")))
+        assertNull(source.after("cancel", "one", live, null))
+        assertNull(source.after("closeTable", "one", live, null))
+        assertNull(source.after("rematch", "one", live, other))
+        assertNull(held.after("view", "", result, null))
+        assertNull(held.after("match", "other", result, other))
+        assertNull(held.after("create", "", result, other))
+        assertNull(held.after("rematch", "other", result, other))
+        assertNull(held.after("rematch", "one", other, live))
+        assertNull(held.after("rematch", "one", result, match("two", "paused")))
+        assertNull(held.after("rematch", "one", result, match("two", "in_progress", "cricket")))
+        val corrected = checkNotNull(held.after("undo", "one", result, live))
+        assertTrue(corrected.accepts(corrected, live))
+        assertFalse(source.accepts(corrected, live))
+        val gate = BoardInput()
+        gate.resume()
+        gate.pause(held)
+        gate.changeSession()
+        assertNull(gate.interval)
     }
 
     @Test fun boardHandoffsKeepTheLastThrowerAndRespectTheNextLegStarter() {

@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+import org.json.JSONArray
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -43,6 +44,11 @@ import kotlin.math.*
 private val drills = mapOf(
     "clock" to (R.string.lab_clock to R.string.lab_clock_help),
     "doubles" to (R.string.lab_doubles to R.string.lab_doubles_help),
+    "bobs27" to (R.string.lab_bobs27 to R.string.lab_bobs27_help),
+    "shanghai" to (R.string.lab_shanghai to R.string.lab_shanghai_help),
+    "killer" to (R.string.lab_killer to R.string.lab_killer_help),
+    "halveIt" to (R.string.lab_halve_it to R.string.lab_halve_it_help),
+    "baseball" to (R.string.lab_baseball to R.string.lab_baseball_help),
     "triples" to (R.string.lab_triples to R.string.lab_triples_help),
     "checkout" to (R.string.lab_checkout to R.string.lab_checkout_help),
     "sprint" to (R.string.lab_sprint to R.string.lab_sprint_help),
@@ -56,37 +62,51 @@ private val drills = mapOf(
 // Serialize hardware frames, manual inputs and the clock against the latest saved session.
 private class Practice(context: Context, private val store: Engine, private val scope: CoroutineScope) {
     private val saved = context.getSharedPreferences("dartsPractice", Context.MODE_PRIVATE)
-    private val tones = DartsTones()
     private val queue = Mutex()
     val board = GranBoard(context) { _, frame -> send("board", mapOf("frame" to frame)) }
     var mode by mutableStateOf("clock")
     var session by mutableStateOf<JSONObject?>(null)
         private set
-    var reports by mutableStateOf<List<JSONObject>>(emptyList())
-        private set
     var ghosts by mutableStateOf<List<JSONObject>>(emptyList())
         private set
     var coaches by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+    var history by mutableStateOf<JSONObject?>(null)
+        private set
+    var historyFailed by mutableStateOf(false)
         private set
     var failed by mutableStateOf(false)
         private set
     var loading by mutableStateOf(true)
         private set
 
-    fun load(stats: Boolean) {
-        if (stats) {
-            board.disconnect()
-            send("stats")
-        } else if (saved.contains("v1")) send("resume")
+    fun load() {
+        if (saved.contains("v1")) send("resume")
         else loading = false
+    }
+
+    private fun records(id: String) = saved.getString("history.$id", "").orEmpty()
+
+    private suspend fun loadHistory(data: String = "") {
+        val id = mode
+        val args = mapOf("mode" to id, "history" to records(id))
+        val chart = store.dartsLab("history", args, data)?.optJSONObject("history")
+        if (data.isNotEmpty() && chart != null) {
+            saved.edit { putString("history.$id", chart.getString("records")) }
+        }
+        if (id == mode) {
+            history = chart
+            historyFailed = chart == null
+        }
     }
 
     fun send(action: String, values: Map<String, String> = emptyMap()) {
         val source = board.session
+        val interval = board.notifications.interval
         scope.launch {
             queue.withLock {
                 if (action == "board" && (!store.canDiagnose || !board.accepting || source !== board.session ||
-                        !store.drive.foreground || session?.optString("status") != "active")) return@withLock
+                        !board.notifications.accepts(interval) || session?.optString("status") != "active")) return@withLock
                 if (action == "reset") {
                     saved.edit { remove("v1") }
                     session = null
@@ -94,14 +114,16 @@ private class Practice(context: Context, private val store: Engine, private val 
                     board.disconnect()
                     return@withLock
                 }
-                val result = store.dartsLab(action, values, saved.getString("v1", "") ?: "")
+                if (action == "history") {
+                    loadHistory()
+                    return@withLock
+                }
+                val input = if (action == "start" && values["level"] == "progressive")
+                    values + ("history" to records(mode)) else values
+                val result = store.dartsLab(action, input, saved.getString("v1", "") ?: "")
                 loading = false
                 failed = result == null
                 if (result == null) return@withLock
-                if (action == "stats") {
-                    reports = result.list("reports")
-                    return@withLock
-                }
                 if (action == "plans") {
                     ghosts = result.list("ghosts")
                     coaches = result.list("coaches")
@@ -111,11 +133,14 @@ private class Practice(context: Context, private val store: Engine, private val 
                 saved.edit { putString("v1", result.getString("data")) }
                 session = state
                 mode = state.getString("mode")
-                if (store.sound && result.has("sound")) tones.play(result.getString("sound"))
+                store.playDartSound(result)
                 if (source === board.session && board.accepting) {
                     val frames = result.optJSONArray("boardWrites")
                     if (state.optString("status") != "active") board.finish(frames)
                     else if (frames != null) board.write(frames)
+                }
+                if (state.optString("status") != "active" || action == "undo") {
+                    loadHistory(result.getString("data"))
                 }
             }
         }
@@ -123,7 +148,7 @@ private class Practice(context: Context, private val store: Engine, private val 
 
     fun close() {
         board.disconnect()
-        tones.close()
+        store.stopDartSound()
     }
 }
 
@@ -132,18 +157,18 @@ internal fun DartsLab(store: Engine, close: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val lab = remember(store) { Practice(context, store, scope) }
-    var stats by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     val session = lab.session
     val active = session?.optString("status") == "active"
-    val toggle = boardToggle(lab.board, "practice") { (active || session == null) && !stats && store.canDiagnose }
+    val toggle = boardToggle(lab.board, "practice") { (active || session == null) && store.canDiagnose }
     val deadline = session?.optLong("deadline") ?: 0L
     var left by remember(deadline) { mutableLongStateOf(0L) }
+    BoardLifecycle(lab.board)
     DisposableEffect(lab) { onDispose { lab.close() } }
-    LaunchedEffect(stats) { lab.load(stats) }
+    LaunchedEffect(lab) { lab.load() }
     LaunchedEffect(store.canDiagnose) { if (!store.canDiagnose) lab.board.disconnect() }
-    LaunchedEffect(deadline, active, stats) {
-        if (deadline > 0 && active && !stats) {
+    LaunchedEffect(deadline, active) {
+        if (deadline > 0 && active) {
             while (true) {
                 val remaining = deadline - System.currentTimeMillis()
                 left = (remaining.coerceAtLeast(0) + 999) / 1000
@@ -155,7 +180,7 @@ internal fun DartsLab(store: Engine, close: () -> Unit) {
     }
     if (confirm) Confirm(tr(R.string.lab_confirm), { confirm = false }) { lab.send("reset") }
     val listState = rememberLazyListState()
-    LaunchedEffect(stats, session?.optString("mode")) { listState.scrollToItem(0) }
+    LaunchedEffect(session?.optString("mode")) { listState.scrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = bottomGap) {
         item {
             Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
@@ -163,22 +188,10 @@ internal fun DartsLab(store: Engine, close: () -> Unit) {
                 OutlineButton(tr(R.string.back), LineIcons.ArrowLeft, onClick = close)
             }
         }
-        item {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                for (report in listOf(false, true)) {
-                    SegmentedButton(selected = stats == report, onClick = { stats = report },
-                        shape = SegmentedButtonDefaults.itemShape(if (report) 1 else 0, 2),
-                        icon = { Icon(if (report) LineIcons.Stats else LineIcons.Darts, null, Modifier.size(18.dp)) }) {
-                        Text(tr(if (report) R.string.lab_stats else R.string.lab_practice))
-                    }
-                }
-            }
-        }
         if (lab.failed) item { Text(tr(R.string.lab_invalid), color = MaterialTheme.colorScheme.error) }
         when {
             lab.loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            stats -> item { Reports(lab.reports) }
-            session == null -> item { Setup(lab, store.canDiagnose, toggle) }
+            session == null -> item { Setup(lab, store, toggle) }
             else -> {
                 item { ScorePanel(session, left) }
                 if (active) {
@@ -208,6 +221,10 @@ internal fun DartsLab(store: Engine, close: () -> Unit) {
                 }
             }
         }
+        if (lab.historyFailed) item { Muted(tr(R.string.lab_history_failed)) }
+        if (!active && !lab.loading) lab.history?.let { history ->
+            if (history.list("points").isNotEmpty()) item { PracticeHistory(history) }
+        }
     }
 }
 
@@ -226,9 +243,12 @@ private fun BoardControls(board: GranBoard, available: Boolean, toggle: (() -> U
 }
 
 @Composable
-private fun Setup(lab: Practice, available: Boolean, toggle: (() -> Unit)?) {
+private fun Setup(lab: Practice, store: Engine, toggle: (() -> Unit)?) {
+    val available = store.canDiagnose
+    val players = remember(store.view) { store.view.list("players") }
+    var order by rememberSaveable { mutableStateOf(listOfNotNull(store.primaryPlayerId)) }
     var seconds by rememberSaveable { mutableStateOf("0") }
-    var level by rememberSaveable { mutableStateOf("2") }
+    var level by rememberSaveable { mutableStateOf("progressive") }
     var finish by rememberSaveable { mutableStateOf("40") }
     var start by rememberSaveable { mutableStateOf("301") }
     var doubleOut by rememberSaveable { mutableStateOf(true) }
@@ -238,10 +258,14 @@ private fun Setup(lab: Practice, available: Boolean, toggle: (() -> Unit)?) {
     var coachID by rememberSaveable { mutableStateOf("") }
     val ghost = lab.ghosts.find { it.id == ghostID } ?: lab.ghosts.firstOrNull()
     val coach = lab.coaches.find { it.id == coachID } ?: lab.coaches.firstOrNull()
-    val missing = (mode == "ghost" && ghost == null) || (mode == "coach" && coach == null)
+    val group = mode in listOf("clock", "killer", "baseball", "shanghai", "halveIt")
+    val missing = (mode == "ghost" && ghost == null) || (mode == "coach" && coach == null) ||
+        (mode == "killer" && order.size < 2)
+    val timer = !bot && mode != "ghost" && (!group || (mode == "clock" && order.size < 2))
     val timed = mode == "sprint" || mode == "lights"
-    val time = if (bot || mode == "ghost") "0" else if (timed && seconds == "0") "60" else seconds
+    val time = if (!timer) "0" else if (timed && seconds == "0") "60" else seconds
     LaunchedEffect(mode) {
+        lab.send("history")
         if (mode == "ghost" || mode == "coach") lab.send("plans")
     }
     Panel {
@@ -249,6 +273,20 @@ private fun Setup(lab: Practice, available: Boolean, toggle: (() -> Unit)?) {
             lab.mode = it
         }
         Muted(tr(drills.getValue(mode).second))
+        if (group && players.isNotEmpty()) {
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            val count = if (order.isEmpty()) tr(R.string.lab_solo) else "${order.size} / 8"
+            OutlineButton(tr(R.string.lab_order) + " · " + count,
+                if (expanded) LineIcons.ChevronUp else LineIcons.ChevronDown, Modifier.fillMaxWidth()) { expanded = !expanded }
+            if (expanded) players.forEach { player ->
+                val position = order.indexOf(player.id)
+                val label = (if (position >= 0) "${position + 1} · " else "") + player.name
+                Toggle(label, position >= 0, position >= 0 || order.size < 8) { selected ->
+                    order = if (selected) order + player.id else order - player.id
+                }
+            }
+        }
+        if (mode == "killer" && missing) Muted(tr(if (players.size < 2) R.string.lab_killer_empty else R.string.lab_killer_pick))
         if (mode == "ghost") {
             if (ghost == null) Muted(tr(R.string.lab_ghost_empty))
             else Recordings(lab.ghosts, ghost) { ghostID = it }
@@ -269,9 +307,12 @@ private fun Setup(lab: Practice, available: Boolean, toggle: (() -> Unit)?) {
             MatchToggle(tr(R.string.lab_double_out), doubleOut) { doubleOut = it }
         }
         if (bot) {
-            Choice(tr(R.string.lab_level), level, listOf("1" to tr(R.string.lab_beginner),
+            Choice(tr(R.string.lab_level), level, listOf("progressive" to tr(R.string.lab_progressive),
+                "1" to tr(R.string.lab_beginner),
                 "2" to tr(R.string.lab_regular), "3" to tr(R.string.lab_expert))) { level = it }
-        } else if (mode != "ghost" && !missing) {
+            if (level == "progressive") Muted(tr(R.string.lab_progressive_help) + " · " +
+                computerLevel(lab.history?.optInt("nextLevel") ?: 1))
+        } else if (timer && !missing) {
             val options = listOf(0, 30, 60, 120, 180).filter { !timed || it > 0 }
             Choice(tr(R.string.lab_timer), time, options.map {
                 it.toString() to if (it == 0) tr(R.string.lab_untimed) else "$it s"
@@ -282,7 +323,8 @@ private fun Setup(lab: Practice, available: Boolean, toggle: (() -> Unit)?) {
         Primary(tr(R.string.lab_start), LineIcons.Play, !lab.board.connecting && !missing) {
             lab.send("start", mapOf("mode" to mode, "start" to if (mode == "checkout") finish else start,
                 "ghost" to ghost?.id.orEmpty(), "coach" to coach?.id.orEmpty(),
-                "level" to level, "doubleOut" to doubleOut.toString(), "seconds" to time))
+                "level" to if (bot) level else "2", "players" to JSONArray(order).toString(),
+                "doubleOut" to doubleOut.toString(), "seconds" to time))
         }
         Muted(tr(R.string.lab_notice))
     }
@@ -339,6 +381,7 @@ private fun percent(count: Int, total: Int): String =
 private fun ScorePanel(state: JSONObject, left: Long) {
     val mode = state.getString("mode")
     val game = state.getString("game")
+    val table = state.optJSONObject("table")
     val goal = state.getInt("goal")
     val hits = state.getInt("hits")
     val darts = state.getInt("darts")
@@ -346,7 +389,11 @@ private fun ScorePanel(state: JSONObject, left: Long) {
     val rival = if (mode == "ghost") state.getString("source") else tr(R.string.lab_computer)
     val status = when (state.optString("status")) {
         "won" -> R.string.lab_won
-        "lost" -> if (mode == "ghost") R.string.lab_ghost_won else R.string.lab_lost
+        "lost" -> when (mode) {
+            "ghost" -> R.string.lab_ghost_won
+            "bobs27" -> R.string.lab_below_zero
+            else -> R.string.lab_lost
+        }
         "draw" -> R.string.lab_draw
         "limit" -> R.string.lab_limit
         "expired" -> R.string.lab_expired
@@ -366,26 +413,32 @@ private fun ScorePanel(state: JSONObject, left: Long) {
         } else if (mode == "coach") {
             Muted(state.getString("source"))
         } else if (bot) {
-            val level = when (state.getInt("level")) {
-                1 -> R.string.lab_beginner
-                2 -> R.string.lab_regular
-                else -> R.string.lab_expert
-            }
+            val level = (if (state.optBoolean("progressive")) tr(R.string.lab_progressive) + " · " else "") +
+                computerLevel(state.getInt("level"))
             val start = if (mode == "x01") " · " + state.optString("start") else ""
             val out = if (mode == "x01" && state.optBoolean("doubleOut")) " · " + tr(R.string.lab_double_out) else ""
-            Muted(tr(level) + start + out)
+            Muted(level + start + out)
         }
-        if (status != null) Section(LineIcons.Flag, tr(status))
-        Row(horizontalArrangement = spacing) {
-            if (goal > 0 || mode == "lights") {
-                Value(tr(R.string.lab_target), state.optString("target").ifEmpty { if (status == R.string.lab_won) "✓" else "—" })
-                Value(tr(R.string.lab_progress), if (mode == "lights") hits.toString() else "$hits/$goal")
-            } else {
-                Value(tr(if (bot) R.string.lab_you else R.string.lab_score), state.optString("score"))
-                if (bot) Value(rival, state.optString("opponent"))
+        if (table != null) {
+            PracticeTable(mode, table, status == null, state.optBoolean("waiting"))
+        } else {
+            if (status != null) Section(LineIcons.Flag, tr(status))
+            Row(horizontalArrangement = spacing) {
+                if (mode == "bobs27") {
+                    Value(tr(R.string.lab_score), state.optString("score"))
+                    Value(tr(R.string.lab_target), state.optString("target").ifEmpty { "—" })
+                    Value(tr(R.string.lab_visits), "${state.getInt("visits")}/${state.getInt("visitCount")}")
+                } else if (goal > 0 || mode == "lights") {
+                    Value(tr(R.string.lab_target), state.optString("target").ifEmpty { if (status == R.string.lab_won) "✓" else "—" })
+                    Value(tr(R.string.lab_progress), if (mode == "lights") hits.toString() else "$hits/$goal")
+                } else {
+                    Value(tr(if (bot) R.string.lab_you else R.string.lab_score), state.optString("score"))
+                    if (bot) Value(rival, state.optString("opponent"))
+                }
+                if (mode != "bobs27") Value(tr(R.string.lab_darts), darts.toString())
             }
-            Value(tr(R.string.lab_darts), darts.toString())
         }
+        if (mode == "bobs27") PairLine(R.string.lab_progress, if (darts == 0) "—" else "$hits/$darts")
         if (game == "cricket") {
             CricketLine(listOf("20", "19", "18", "17", "16", "15", tr(R.string.match_bull)),
                 MaterialTheme.colorScheme.onSurfaceVariant, "")
@@ -397,10 +450,98 @@ private fun ScorePanel(state: JSONObject, left: Long) {
             Section(LineIcons.Darts, state.strings("checkout").joinToString(" → ").ifEmpty { "—" })
         fun visit(key: String) = state.strings(key).joinToString(" · ").ifEmpty { "— · — · —" }
         val bust = state.optBoolean("bust")
-        PairLine(if (bust) R.string.lab_bust else R.string.lab_you, visit("recent"), bust)
+        PairLine(when {
+            bust -> R.string.lab_bust
+            table != null -> R.string.lab_darts
+            else -> R.string.lab_you
+        }, visit("recent"), bust)
         if (bot) Row(horizontalArrangement = spacing) {
             Muted(rival, Modifier.weight(1f))
             FieldLabel(visit("reply"))
+        }
+    }
+}
+
+@Composable
+private fun computerLevel(level: Int) = tr(when (level) {
+    1 -> R.string.lab_beginner
+    2 -> R.string.lab_regular
+    else -> R.string.lab_expert
+})
+
+@Composable
+private fun PracticeTable(mode: String, table: JSONObject, active: Boolean, waiting: Boolean) {
+    val players = table.list("players")
+    if (active) {
+        val target = when (val goal = table.getInt("goal")) {
+            -2 -> tr(R.string.lab_double)
+            -3 -> tr(R.string.lab_triple)
+            0 -> tr(if (mode == "killer") R.string.lab_rivals else R.string.lab_free)
+            25 -> tr(R.string.match_bull)
+            else -> (if (mode == "killer") "D" else "") + goal
+        }
+        val count = table.getInt("rounds")
+        val prefix = if (count > 0) table.getString("round") + " / " + count else tr(R.string.lab_target)
+        FieldLabel(prefix + " · " + if (waiting) "—" else target)
+    } else {
+        Section(LineIcons.Flag, tr(if (players.any { it.optBoolean("winner") }) R.string.lab_finished else R.string.lab_limit))
+    }
+    players.forEachIndexed { index, player ->
+        val current = active && index == table.getInt("index")
+        val won = player.optBoolean("winner")
+        val tint = if (current || won) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        val points = player.getInt("score")
+        Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
+            if (current || won) Icon(if (current) LineIcons.ArrowRight else LineIcons.Flag, null, tint = tint)
+            Text(player.name.ifEmpty { tr(R.string.lab_you) }, Modifier.weight(1f), color = tint, fontWeight = FontWeight.Bold)
+            if (mode == "killer") {
+                val armed = points > 0 && player.optBoolean("armed")
+                Text("D" + player.getInt("number") + if (armed) " · " + tr(R.string.lab_armed) else "", color = tint)
+            }
+            Text(points.toString() + if (mode == "killer") " ♥" else "", color = tint, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun PracticeHistory(history: JSONObject) {
+    val metric = history.getString("metric")
+    val label = when (metric) {
+        "wins" -> R.string.lab_win_rate
+        "darts" -> R.string.lab_darts
+        "accuracy" -> R.string.lab_hit_rate
+        else -> R.string.lab_score
+    }
+    val suffix = if (metric == "accuracy" || metric == "wins") "%" else ""
+    val points = history.list("points")
+    val series = points.map { it.getInt("value") }
+    val tint = MaterialTheme.colorScheme.primary
+    var expanded by remember { mutableStateOf(false) }
+    Panel {
+        FieldLabel(tr(R.string.lab_history))
+        PairLine(label, series.last().toString() + suffix)
+        if (series.size > 1) Canvas(Modifier.fillMaxWidth().padding(4.dp).height(75.dp)) {
+            val low = series.min()
+            val span = (series.max() - low).coerceAtLeast(1)
+            var previous: Offset? = null
+            series.forEachIndexed { i, value ->
+                val point = Offset(size.width * i / series.lastIndex, size.height * (1f - (value - low).toFloat() / span))
+                previous?.let { drawLine(tint, it, point, strokeWidth = 2.dp.toPx()) }
+                drawCircle(tint, 3.dp.toPx(), point)
+                previous = point
+            }
+        }
+        OutlineButton(tr(R.string.lab_sessions) + " · " + points.size,
+            if (expanded) LineIcons.ChevronUp else LineIcons.ChevronDown, Modifier.fillMaxWidth()) { expanded = !expanded }
+        if (expanded) {
+            val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+                .withLocale(LocalConfiguration.current.locales[0]).withZone(ZoneId.systemDefault())
+            points.asReversed().forEach { point ->
+                Row(horizontalArrangement = spacing) {
+                    Muted(formatter.format(Instant.ofEpochMilli(point.getLong("date"))), Modifier.weight(1f))
+                    FieldLabel(point.getInt("value").toString() + suffix)
+                }
+            }
         }
     }
 }
@@ -433,10 +574,13 @@ private fun PairLine(label: Int, value: String, error: Boolean = false) {
 
 @Composable
 private fun Pad(lab: Practice) {
-    var factor by remember { mutableIntStateOf(1) }
+    val doubles = lab.mode == "bobs27"
+    val initial = if (doubles) 2 else 1
+    val target = lab.session?.optString("target")
+    var factor by remember(initial) { mutableIntStateOf(initial) }
     fun hit(sector: Int, multiplier: Int) {
         lab.send("throw", mapOf("sector" to sector.toString(), "multiplier" to multiplier.toString()))
-        factor = 1
+        factor = initial
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -447,7 +591,8 @@ private fun Pad(lab: Practice) {
         repeat(4) { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (n in (row * 5 + 1)..(row * 5 + 5)) {
-                    val lit = lab.mode == "lights" && lab.session?.optString("target")?.filter { it.isDigit() } == n.toString()
+                    val lit = if (doubles) factor == 2 && target == "D$n"
+                        else lab.mode == "lights" && target?.filter { it.isDigit() } == n.toString()
                     TonalKey(n.toString(), lit) { hit(n, factor) }
                 }
             }
@@ -455,7 +600,7 @@ private fun Pad(lab: Practice) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TonalKey(tr(R.string.lab_miss)) { hit(0, 1) }
             TonalKey(tr(R.string.match_bull)) { hit(25, 1) }
-            TonalKey(tr(R.string.diag_double_bull)) { hit(25, 2) }
+            TonalKey(tr(R.string.diag_double_bull), doubles && target == "DBull") { hit(25, 2) }
         }
     }
 }
@@ -470,14 +615,15 @@ private fun RowScope.TonalKey(label: String, lit: Boolean = false, tap: () -> Un
 }
 
 @Composable
-private fun Reports(players: List<JSONObject>) {
-    if (players.isEmpty()) return Muted(tr(R.string.lab_empty))
-    var id by rememberSaveable { mutableStateOf("") }
-    val row = players.find { it.id == id } ?: players.first()
-    val darts = row.getInt("darts")
-    val chances = row.getInt("attempts")
+internal fun DartsReports(players: List<JSONObject>, selectedPlayer: JSONObject?) {
+    val choices = remember(players, selectedPlayer) { dartsReportChoices(players, selectedPlayer) }
+    if (choices.isEmpty()) return Muted(tr(R.string.lab_empty))
+    var id by rememberSaveable { mutableStateOf(choices.first().first) }
     Column(verticalArrangement = spacing) {
-        Choice(tr(R.string.lab_report), row.id, players.map { it.id to it.name }) { id = it }
+        Choice(tr(R.string.lab_report), id, choices) { id = it }
+        val row = players.find { it.id == id } ?: return@Column Muted(tr(R.string.lab_empty))
+        val darts = row.getInt("darts")
+        val chances = row.getInt("attempts")
         Panel {
             if (row.has("ppr")) {
                 Trend(R.string.lab_ppr, row.getDouble("ppr"), row.strings("pprTrend"))

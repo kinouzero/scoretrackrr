@@ -26,7 +26,7 @@ import java.time.format.FormatStyle
 import java.util.Locale
 import org.json.JSONObject
 
-private fun playingTime(seconds: Int) = if (seconds >= 3600) {
+internal fun playingTime(seconds: Int) = if (seconds >= 3600) {
     String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
 } else String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
 
@@ -250,13 +250,15 @@ private val awards = mapOf("first" to R.string.play_first, "streak" to R.string.
     "complete" to R.string.play_complete)
 
 @Composable
-private fun DateChoice(label: String, date: LocalDate, minimum: LocalDate? = null, change: (LocalDate) -> Unit) {
+internal fun DateChoice(label: String, date: LocalDate, minimum: LocalDate? = null,
+                        maximum: LocalDate? = null, change: (LocalDate) -> Unit) {
     val context = LocalContext.current
     val text = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
     OutlineButton(label + " · " + text, LineIcons.Clock, Modifier.fillMaxWidth()) {
         val picker = DatePickerDialog(context, { _, y, m, d -> change(LocalDate.of(y, m + 1, d)) },
             date.year, date.monthValue - 1, date.dayOfMonth)
         if (minimum != null) picker.datePicker.minDate = minimum.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        if (maximum != null) picker.datePicker.maxDate = maximum.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         picker.show()
     }
 }

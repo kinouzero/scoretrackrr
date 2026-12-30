@@ -29,4 +29,20 @@
     <string name="event_save">Enregistrer</string>
     <string name="event_belote">Chaque équipe doit compter deux joueurs.</string>
     <string name="event_times">Il faut au moins deux joueurs par équipe et au maximum 12 joueurs par rencontre.</string>
+    <string name="event_championship">Championnat permanent</string>
+    <string name="event_championship_hint">Les rencontres se répètent chaque semaine jusqu’à la fin du championnat. Une victoire rapporte 3 points et un nul 1 point.</string>
+    <string name="event_match_day">Journée</string>
+    <string name="event_first_day">Première journée</string>
+    <string name="event_finish_championship">Terminer le championnat</string>
+    <string name="event_end_championship">Terminer le championnat et conserver le classement ?</string>
+    <string name="event_schedule">Calendrier</string>
+    <string name="event_vote_start">Voter pour le prochain jeu</string>
+    <string name="event_vote">Vote</string>
+    <string name="event_votes">Résultats du vote</string>
+    <string name="event_vote_confirm">Valider mon vote</string>
+    <string name="event_vote_clear">Annuler le vote</string>
+    <string name="event_vote_tie">Choisissez un jeu parmi les ex æquo ou relancez le vote.</string>
+    <string name="event_pass_to">Passez l’appareil à</string>
+    <string name="event_series_wins">Victoires dans la série</string>
+    <string name="event_choose_game">Choisir un jeu</string>
 </resources>

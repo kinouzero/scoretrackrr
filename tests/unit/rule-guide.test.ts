@@ -18,6 +18,7 @@ import { molkkyVersion } from '../../src/lib/domain/games/molkky';
 import { sixNimmtVersion } from '../../src/lib/domain/games/six-nimmt';
 import { timesUpVersion } from '../../src/lib/domain/games/times-up';
 import { counterDefinition } from '../../src/lib/domain/games/counter';
+import { scoreSheetVersion } from '../../src/lib/domain/games/score-sheets';
 function match(version: GameVersionRecord, changes: Partial<MatchRecord> = {}): MatchRecord {
   return {
     id: 'rule-match',
@@ -65,6 +66,17 @@ const messages = (guide: ReturnType<typeof ruleGuide>) => [
   ...guide.ending,
 ];
 describe('saved-match rule guides', () => {
+  it('explains the special winning condition in Trio and the final cash-out in Poker', () => {
+    const trio = ruleGuide(match(scoreSheetVersion('trio', '')));
+    const poker = ruleGuide(match(scoreSheetVersion('poker', '')));
+    expect(trio.ending).toEqual([trio.goal]);
+    expect(trio.goal.key).toBe('scoreSheet.trio.goal');
+    expect(poker.ending).toEqual([{ key: 'scoreSheet.cashOut' }]);
+    for (const locale of ['en', 'fr']) {
+      for (const ending of [...trio.ending, ...poker.ending])
+        expect(t(ending, locale)).not.toMatch(/UNKNOWN_MESSAGE|scoreSheet\./);
+    }
+  });
   it.each(versions.map((version) => [version.id, version] as const))(
     'localizes every section and verified source for %s',
     (id, version) => {

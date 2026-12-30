@@ -170,24 +170,24 @@ struct PartyTurn: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
-        Text(draw.name).font(.headline)
+        if !showing { Text(draw.name).font(.headline) }
         Spacer()
         Text(String(format: L("Correct answers · %d"), draw.points)).font(.subheadline.bold())
       }
       if let card = draw.card, showing {
-        Text(card).font(.title.bold()).multilineTextAlignment(.center)
-          .privacySensitive().frame(maxWidth: .infinity, minHeight: 72)
+        Text(card).font(.largeTitle.bold()).multilineTextAlignment(.center)
+          .privacySensitive().frame(maxWidth: .infinity, minHeight: 92)
           .matchBox(Color.ocean.opacity(0.1))
-        HStack {
+        ScoreRow {
           Button {
             move("skip")
           } label: {
-            Label(L("Pass"), systemImage: "arrow.right")
+            Label(L("Pass"), systemImage: "arrow.right").font(.headline).frame(minHeight: 66)
           }.buttonStyle(ScoreButton()).disabled(draw.remaining < 2)
           Button {
             move("guess")
           } label: {
-            Label(L("Got it"), systemImage: "checkmark")
+            Label(L("Got it"), systemImage: "checkmark").font(.headline).frame(minHeight: 66)
           }.buttonStyle(ScoreButton(primary: true))
         }
       } else {
@@ -215,8 +215,10 @@ struct PartyTurn: View {
           Label(score.label, systemImage: "checkmark.circle")
         }.buttonStyle(ScoreButton(primary: true))
       }
-      Toggle(L("Use tilt controls"), isOn: $tilt).font(.subheadline.bold()).tint(.ocean)
-      if tilt {
+      if !showing || tilt {
+        Toggle(L("Use tilt controls"), isOn: $tilt).font(.subheadline.bold()).tint(.ocean)
+      }
+      if tilt && (!showing || unavailable) {
         Text(
           unavailable
             ? L("Tilt controls unavailable. Use the buttons.")

@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension View {
-  fileprivate func setupRow() -> some View {
+  func setupRow() -> some View {
     listRowSeparator(.hidden).listRowBackground(Color.clear)
       .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
   }
@@ -10,10 +10,14 @@ extension View {
 // SwiftUI's default disclosure style handles taps across the whole List row,
 // including taps intended for the nested favorite and the other controls.
 private struct SetupDisclosure: DisclosureGroupStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
   func makeBody(configuration: Configuration) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       Button {
-        configuration.isExpanded.toggle()
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+          configuration.isExpanded.toggle()
+        }
       } label: {
         HStack {
           configuration.label
@@ -37,11 +41,12 @@ struct GameSetup: View {
   let event: Competition?
   let tableName: String?
   let cancelFixture: (() -> Void)?
+  @State private var seeded = false
   @State private var lineup = SetupLineup()
   @State private var teams: Bool
   @State private var values: FormValues
   @State private var add = false
-  @State private var settingsExpanded = true
+  @State private var settingsExpanded = false
   @State private var favoriteExpanded = false
   @State private var saved: FormValues?
   @State private var didSave = false
@@ -156,8 +161,33 @@ struct GameSetup: View {
     game.id == "times-up" ? store.library.partyDecks?.first { $0.id == partyDeck } : nil
   }
 
+  private var settingsSummary: String {
+    let config = lineupValues
+    var items = [teams ? L("Teams") : L("Individual")]
+    if let deck = selectedDeck { items.append(deck.name) }
+    for field in game.options {
+      if field.id == "cork" || (field.id == "startingRule" && !series)
+        || (field.id == "sets" && !game.allowsSets(config))
+        || (game.usesSurprises(config) && ["passCards", "variableRows"].contains(field.id)) { continue }
+      let value = config[field.id] ?? field.value
+      if field.type == "toggle" {
+        if value == "true" {
+          items.append(field.label)
+        } else if field.value == "true" {
+          items.append(field.label + " · " + L("Off"))
+        }
+      } else if let choice = field.choices?.first(where: { $0.id == value }) {
+        items.append(choice.name)
+      } else if !value.isEmpty {
+        items.append(field.label + " · " + value)
+      }
+    }
+    if items.count == 1 { items.append(L("Standard rules")) }
+    return items.joined(separator: "  ·  ")
+  }
+
   private var optionIssue: String? {
-    if let deck = selectedDeck, (Int(values["cardCount"] ?? "") ?? 40) > deck.count {
+    if let deck = selectedDeck, deck.exceedsDrawLimit(values["cardCount"]) {
       return String(format: L("Choose up to %d cards. The app draws them at random."), deck.count)
     }
     guard let field = game.options.first(where: { !$0.accepts(values[$0.id] ?? $0.value) })
@@ -173,20 +203,28 @@ struct GameSetup: View {
       List {
         VStack(alignment: .leading, spacing: 14) {
           HStack(spacing: 10) {
-            GameIcon(id: game.id, size: 38)
-            Text(game.name).font(.title2.bold())
-            Spacer()
-            let limit = game.min == maximum ? String(maximum) : "\(game.min)–\(maximum)"
-            Text(limit + " " + (teams ? L("teams") : L("players")))
-              .font(.caption.bold()).foregroundStyle(.secondary)
+            GameIcon(id: game.id, size: 40)
+            TitleWithDetail(title: game.name) {
+              let limit = game.min == maximum ? String(maximum) : "\(game.min)–\(maximum)"
+              Text(limit + " " + (teams ? L("teams") : L("players")))
+                .font(.caption.bold()).foregroundStyle(.secondary)
+            }
           }
           if let tableName { Label(tableName, systemImage: "square.grid.2x2").font(.headline) }
           if configurable {
             DisclosureGroup(isExpanded: $settingsExpanded) {
               VStack(alignment: .leading, spacing: 12) { settings }.padding(.top, 4)
             } label: {
-              Label(L("Match settings"), systemImage: "slider.horizontal.3")
-                .font(.headline).foregroundStyle(Color.ink)
+              VStack(alignment: .leading, spacing: 4) {
+                Label(L("Match settings"), systemImage: "slider.horizontal.3")
+                  .font(.subheadline.bold()).foregroundStyle(Color.ink)
+                if !settingsExpanded {
+                  Text(settingsSummary).lineLimit(2).font(.footnote)
+                    .foregroundStyle(Color.muted).multilineTextAlignment(.leading)
+                }
+              }
+              .accessibilityElement(children: .ignore).accessibilityLabel(L("Match settings"))
+              .accessibilityValue(settingsSummary)
             }.disclosureGroupStyle(SetupDisclosure()).tint(.ocean)
           }
           HStack {
@@ -222,6 +260,15 @@ struct GameSetup: View {
       .environment(\.editMode, .constant(.active))
       .navigationTitle(L("New match")).navigationBarTitleDisplayMode(.inline)
       .safeAreaInset(edge: .bottom, spacing: 0) { setupActions }
+      .onAppear {
+        guard !seeded else { return }
+        seeded = true
+        if event == nil, game.teams != "only", let owner = store.primaryPlayerID,
+          !seated.contains(owner)
+        {
+          lineup.seed(owner, teams: teams)
+        }
+      }
       .onChange(of: members) { _ in didSave = false }
       .onChange(of: values) { _ in didSave = false }
       .sheet(isPresented: $add, onDismiss: { store.problem = nil }) {
@@ -427,6 +474,7 @@ struct GameSetup: View {
 
 struct OrderedRoster: View {
   @EnvironmentObject private var store: ScoreStore
+  @Environment(\.dynamicTypeSize) private var type
   let options: [Choice]
   @Binding var ordered: [String]
   let maximum: Int
@@ -451,7 +499,8 @@ struct OrderedRoster: View {
       Text(teams ? L("No teams found") : L("No players found")).font(.footnote).foregroundStyle(
         .secondary)
     }
-    LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 8)], spacing: 8) {
+    let columns = type.isAccessibilitySize ? GridItem.Size.flexible() : .adaptive(minimum: 135)
+    LazyVGrid(columns: [GridItem(columns, spacing: 8)], spacing: 8) {
       ForEach(available.dropFirst(index * pageSize).prefix(pageSize)) { candidate in
         Button {
           guard ordered.count < maximum, !ordered.contains(candidate.id) else { return }
@@ -479,9 +528,12 @@ struct OrderedRoster: View {
         FriendPicker(options: options, maximum: maximum, ordered: $ordered)
       }
       if ordered.count < maximum { candidates }
-      HStack {
+      let layout =
+        type.isAccessibilitySize
+        ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+      layout {
         Text(L("Playing order") + " (\(ordered.count)/\(maximum))").font(.subheadline.bold())
-        Spacer()
+        if !type.isAccessibilitySize { Spacer() }
         Button {
           var next = ordered.shuffled()
           if next == ordered && next.count > 1 { next.swapAt(0, 1) }
@@ -490,7 +542,8 @@ struct OrderedRoster: View {
           }
         } label: {
           Label(L("Shuffle"), systemImage: "shuffle")
-        }.buttonStyle(ScoreButton(compact: true)).frame(maxWidth: 120).disabled(ordered.count < 2)
+        }.buttonStyle(ScoreButton(compact: true))
+          .frame(maxWidth: type.isAccessibilitySize ? .infinity : 120).disabled(ordered.count < 2)
       }
       if ordered.count > 1 {
         Text(L("Drag the handles to change the playing order.")).font(.footnote).foregroundStyle(

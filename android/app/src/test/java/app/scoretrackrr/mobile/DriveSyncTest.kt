@@ -1,5 +1,6 @@
 package app.scoretrackrr.mobile
 
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -19,7 +20,7 @@ class DriveSyncTest {
 
         override fun list(token: String) = DriveLibrary(account, files)
         override fun download(token: String, file: DriveFile): String = remote.also { onRead() }
-        override fun publish(token: String, data: String, previous: DriveLibrary): DriveFile {
+        override fun publish(token: String, data: String, previous: DriveLibrary, repair: Boolean): DriveFile {
             writes++
             remote = data
             val file = DriveFile("f$writes", "1", "2026-01-01T10:00:00Z",
@@ -109,6 +110,42 @@ class DriveSyncTest {
         assertNull(sync.transfer(token, normalized, update.checkpointFor(normalized)).download)
         assertNull(sync.transfer(token, edited, updatedPhone.checkpoint).download)
         assertEquals(2, cloud.writes)
+    }
+
+    @Test fun downloadingAFavoriteKeepsOnlyDraftsForUnchangedTurns() = runBlocking {
+        fun match(id: String, status: String = "paused", turn: String = "turn") =
+            payload("id" to id, "status" to status, "draftRevision" to turn)
+        fun library(matches: List<JSONObject>, favorite: Boolean) = payload("tables" to payload(
+            "players" to listOf(payload("name" to "Ada")), "matches" to matches,
+            "games" to listOf(payload("favorite" to favorite))
+        )).toString()
+
+        val initial = listOf("same", "changed", "removed", "finished", "cancelled").map { match(it) }
+        val drafts = initial.associate { row ->
+            row.id to ScoreDraft(row.id, "turn", "score", mapOf("score" to mapOf("points" to "8"))).encode()
+        }.toMutableMap()
+        var local = library(initial, false)
+        var checkpoint = send(local)
+        suspend fun receive(matches: List<JSONObject>) {
+            cloud.change(library(matches, true))
+            val download = sync.transfer(token, local, checkpoint)
+            val snapshot = local
+            checkpoint = applyDriveDownload(download, snapshot, { local }, { request ->
+                val data = request.getString("data")
+                payload("ok" to true, "state" to data, "view" to JSONObject(data).getJSONObject("tables"))
+            }, { local = it }, { updated ->
+                assertEquals(cloud.remote, local)
+                drafts.keys.removeAll(expiredDrafts(drafts, updated))
+            }).second
+        }
+
+        receive(initial)
+        assertEquals(5, drafts.size)
+        receive(listOf(match("same"), match("changed", turn = "other"),
+            match("finished", "finished"), match("cancelled", "cancelled")))
+        assertEquals(setOf("same"), drafts.keys)
+        val restored = ScoreDraft.restore(drafts.getValue("same"), match("same", "in_progress"))
+        assertEquals("8", restored?.values?.get("score")?.get("points"))
     }
 
     @Test fun divergentEditsRequireAConfirmedDirectionWithoutMerging() {
@@ -205,7 +242,24 @@ class DriveSyncTest {
         val synced = sync.transfer(token, edited, link)
         assertNull(synced.download)
         assertNotEquals(link, synced.checkpoint)
+        assertEquals(lastDriveTransfer(link), lastDriveTransfer(synced.checkpoint))
         assertEquals(2, cloud.writes)
+    }
+
+    @Test fun transferDateSurvivesRestartConflictAndIdleChecksWithoutInventingLegacySuccesses() {
+        val saved = send(first)
+        assertEquals(true, lastDriveTransfer(saved)?.sending)
+        val old = JSONObject(saved).apply { remove("transferredAt"); remove("sent") }.toString()
+        assertNull(lastDriveTransfer(sync.transfer(token, first, old).checkpoint))
+        val paused = pausedCheckpoint(saved, DriveProblem.CHANGED)
+        assertEquals(lastDriveTransfer(saved), lastDriveTransfer(paused))
+        cloud.change(edited)
+        val received = sync.transfer(token, first, saved).checkpointFor(edited)
+        val time = lastDriveTransfer(received)
+        assertEquals(false, time?.sending)
+        assertNotNull(java.time.Instant.parse(time!!.date))
+        val resumed = DriveSync(cloud).transfer(token, edited, received)
+        assertEquals(time, lastDriveTransfer(resumed.checkpoint))
     }
 
     @Test fun aDamagedCheckpointCannotTurnAnEmptyPhoneIntoAnIntentionalDeletion() {

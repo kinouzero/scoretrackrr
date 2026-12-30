@@ -1,4 +1,3 @@
-import AVFoundation
 import Combine
 import CoreBluetooth
 import Foundation
@@ -116,7 +115,6 @@ final class GranBoard: NSObject, ObservableObject, CBCentralManagerDelegate, CBP
     private var packets = BoardInput()
     private var chosen: UUID?
     private var pendingLight: Data?
-    private let speaker = DartsSound()
 
     var bluetoothState: CBManagerState { manager?.state ?? .unknown }
     var supportsLights: Bool {
@@ -124,13 +122,35 @@ final class GranBoard: NSObject, ObservableObject, CBCentralManagerDelegate, CBP
         return light.properties.contains(.write) || light.properties.contains(.writeWithoutResponse)
     }
 
-    func toggle(_ id: String) {
+    func toggle(
+        _ id: String,
+        central: (GranBoard) -> CBCentralManager? = { CBCentralManager(delegate: $0, queue: .main) }
+    ) {
         let active = matchID == id && status != .failed
         stop()
         guard !active else { return }
         matchID = id
         status = .searching
-        manager = CBCentralManager(delegate: self, queue: .main)
+        manager = central(self)
+    }
+
+    func release(match id: String) {
+        guard matchID == id else { return }
+        onFrame = nil
+        stop()
+    }
+
+    // Only the result screen can hand its existing subscription to a new match.
+    // Keep the peripheral, but never carry over victory frames or a partial hit.
+    func handOff(from previous: String, to next: String) -> Bool {
+        guard matchID == previous, previous != next, status == .connected || status == .reconnecting
+        else { return false }
+        onFrame = nil
+        animation?.cancel()
+        pendingLight = nil
+        packets.advanced()
+        matchID = next
+        return true
     }
 
     func stop() {
@@ -261,9 +281,13 @@ final class GranBoard: NSObject, ObservableObject, CBCentralManagerDelegate, CBP
             lost()
             return
         }
+        subscribed(to: peripheral.identifier)
+    }
+
+    func subscribed(to identifier: UUID) {
         guard status.connecting else { return }
         timer?.cancel()
-        chosen = peripheral.identifier
+        chosen = identifier
         status = .connected
         onFrame?("READY")
     }
@@ -271,9 +295,13 @@ final class GranBoard: NSObject, ObservableObject, CBCentralManagerDelegate, CBP
     func peripheral(
         _ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?
     ) {
-        guard peripheral === device, characteristic === listener, status == .connected, onFrame != nil
-        else { return }
-        for frame in packets.decode(error == nil ? characteristic.value : nil) { onFrame?(frame) }
+        guard peripheral === device, characteristic === listener else { return }
+        receive(error == nil ? characteristic.value : nil)
+    }
+
+    func receive(_ data: Data?) {
+        guard status == .connected, onFrame != nil else { return }
+        for frame in packets.decode(data) { onFrame?(frame) }
     }
 
     func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
@@ -306,11 +334,11 @@ final class GranBoard: NSObject, ObservableObject, CBCentralManagerDelegate, CBP
     func advanced() { packets.advanced() }
 
     func feedback(_ reply: EngineReply?) {
-        feedback(lights: reply?.boardWrites, sound: reply?.sound)
+        feedback(lights: reply?.boardWrites, sound: reply?.sound, audienceSound: reply?.audienceSound)
     }
 
-    func feedback(lights: [[UInt8]]?, sound: String?) {
-        if let sound { speaker.play(sound) }
+    func feedback(lights: [[UInt8]]?, sound: String?, audienceSound: String?) {
+        DartsSound.shared.play(sound, audienceSound: audienceSound)
         guard status == .connected, let lights, !lights.isEmpty else { return }
         animation?.cancel()
         animation = Task { @MainActor [weak self] in
@@ -331,89 +359,5 @@ final class GranBoard: NSObject, ObservableObject, CBCentralManagerDelegate, CBP
             guard let self, self.matchID == matchID, self.status == .finishing else { return }
             self.stop()
         }
-    }
-}
-
-actor DartsSound {
-    private var player: AVAudioPlayer?
-
-    nonisolated func play(_ cue: String) {
-        // Synthesis and implicit audio-session activation must not block score entry.
-        Task { await playCue(cue) }
-    }
-
-    private func playCue(_ cue: String) {
-        guard UserDefaults.standard.object(forKey: "sounds") as? Bool != false else { return }
-        let notes: [Double]
-        let duration: Double
-        var brass = false
-        switch cue {
-        case "double":
-            notes = [760, 760]
-            duration = 0.12
-        case "triple":
-            notes = [760, 760, 760]
-            duration = 0.12
-        case "bull":
-            notes = [350, 720]
-            duration = 0.14
-        case "doubleBull":
-            notes = [950, 620, 1250]
-            duration = 0.13
-        case "miss":
-            notes = [280]
-            duration = 0.24
-        case "bust":
-            notes = [330, 260, 196, 115]
-            duration = 0.28
-        case "legWin":
-            notes = [523, 659, 784]
-            duration = 0.17
-            brass = true
-        case "win":
-            notes = [392, 523, 659, 784, 1047]
-            duration = 0.20
-            brass = true
-        case "next":
-            notes = [610, 430]
-            duration = 0.09
-        case "alarm":
-            notes = [900, 900, 900]
-            duration = 0.18
-        default:
-            notes = [760]
-            duration = 0.14
-        }
-        let rate = 22050
-        let count = Int(duration * Double(rate))
-        let size = count * notes.count * 2
-        var data = Data("RIFF".utf8)
-        func int(_ n: Int, bytes: Int = 4) {
-            for i in 0..<bytes { data.append(UInt8(truncatingIfNeeded: n >> (i * 8))) }
-        }
-        int(36 + size)
-        data.append(Data("WAVEfmt ".utf8))
-        int(16)
-        int(1, bytes: 2)
-        int(1, bytes: 2)
-        int(rate)
-        int(rate * 2)
-        int(2, bytes: 2)
-        int(16, bytes: 2)
-        data.append(Data("data".utf8))
-        int(size)
-        for hz in notes {
-            var phase = 0.0
-            for i in 0..<count {
-                let elapsed = Double(i) / Double(count)
-                let pitch = brass || cue == "alarm" ? hz : hz * (1 - 0.67 * elapsed)
-                phase += 2 * .pi * pitch / Double(rate)
-                let tone = brass ? sin(phase) + 0.6 * sin(phase * 2) + 0.4 * sin(phase * 3) : sin(phase)
-                let envelope = min(1.0, elapsed * 25, (1 - elapsed) * 5)
-                int(Int(11000 * tone * envelope), bytes: 2)
-            }
-        }
-        player = try? AVAudioPlayer(data: data)
-        player?.play()
     }
 }

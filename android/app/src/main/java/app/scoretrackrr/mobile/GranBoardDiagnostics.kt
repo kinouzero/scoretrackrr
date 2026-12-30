@@ -30,7 +30,6 @@ internal data class BoardReport(
 
 // Keep this connection separate from Engine.board. A test frame never enters the scoring queue.
 private class DiagnosticSession(context: Context, private val store: Engine, private val scope: CoroutineScope) {
-    private val tones = DartsTones()
     val board = GranBoard(context) { _, frame -> test(frame) }
     var report by mutableStateOf(BoardReport())
         private set
@@ -38,17 +37,19 @@ private class DiagnosticSession(context: Context, private val store: Engine, pri
 
     fun test(frame: String) {
         val source = board.session
+        val interval = board.notifications.interval
         val serial = generation
         scope.launch {
             val result = store.diagnose(frame)
-            if (source !== board.session || serial != generation || !store.canDiagnose) return@launch
+            if (!board.notifications.accepts(interval) || source !== board.session ||
+                serial != generation || !store.canDiagnose) return@launch
             if (result == null) {
                 store.message = R.string.read_failed
                 return@launch
             }
             report = report.receive(result)
             if (board.accepting) result.optJSONArray("boardWrites")?.let(board::write)
-            if (store.sound && result.has("sound")) tones.play(result.getString("sound"))
+            store.playDartSound(result)
         }
     }
 
@@ -60,7 +61,7 @@ private class DiagnosticSession(context: Context, private val store: Engine, pri
     fun close() {
         generation++
         board.disconnect()
-        tones.close()
+        store.stopDartSound()
     }
 }
 
@@ -84,6 +85,7 @@ internal fun DiagnosticScreen(store: Engine, close: () -> Unit) {
     val session = remember { DiagnosticSession(context, store, scope) }
     DisposableEffect(session) { onDispose { session.close() } }
     val board = session.board
+    BoardLifecycle(board)
     val toggle = boardToggle(board, "diagnostic") { store.canDiagnose }
     val active = board.connected || board.connecting
     val status = when {

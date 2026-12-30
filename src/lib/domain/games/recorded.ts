@@ -25,6 +25,7 @@ export function recordedGame<S extends EngineState>(options: {
   check(state: S, config: EngineConfig): void;
   reduce(state: S, action: Extract<ScoreCommand, { type: 'record' }>, config: EngineConfig): S;
   lowest?: boolean;
+  tieBreak?(state: S): Readonly<Record<string, number>> | undefined;
   minimumOwners?: number;
 }): GameDefinition<EngineConfig, EngineState, ScoreCommand, ScoreEvent, EngineView> & {
   inspect(state: EngineState, config: EngineConfig): S;
@@ -116,24 +117,18 @@ export function recordedGame<S extends EngineState>(options: {
       const value = checked(state, config);
       // Closing Cricket or surviving elimination can win even on equal totals.
       const winner = (id: string) => value.winnerIds.includes(id);
-      const sorted = config.ownerIds
-        .map((ownerId) => ({ ownerId, total: value.totals[ownerId]! }))
-        .sort(
-          (a, b) =>
-            Number(winner(b.ownerId)) - Number(winner(a.ownerId)) ||
-            (options.lowest ? a.total - b.total : b.total - a.total),
-        );
+      const tie = options.tieBreak?.(value);
+      const compare = (a: string, b: string) =>
+        Number(winner(b)) - Number(winner(a)) ||
+        (value.totals[b]! - value.totals[a]!) * (options.lowest ? -1 : 1) ||
+        (tie ? tie[b]! - tie[a]! : 0);
+      const sorted = [...config.ownerIds].sort(compare);
       let rank = 1;
       return immutable({
         ...value,
-        ranking: sorted.map((row, index) => {
-          const previous = sorted[index - 1];
-          if (
-            previous &&
-            (row.total !== previous.total || winner(row.ownerId) !== winner(previous.ownerId))
-          )
-            rank = index + 1;
-          return { ...row, rank };
+        ranking: sorted.map((ownerId, index) => {
+          if (index && compare(sorted[index - 1]!, ownerId)) rank = index + 1;
+          return { ownerId, total: value.totals[ownerId]!, rank };
         }),
       });
     },

@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,6 +12,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -74,6 +76,23 @@ private fun ComparisonRow(label: String, local: String, remote: String?, heading
 }
 
 @Composable
+internal fun lastTransferLabel(drive: DriveSession): String? {
+    val transfer = drive.lastTransfer ?: return null
+    val date = displayDate(transfer.date) ?: return null
+    return tr(if (transfer.sending) R.string.sync_last_sent else R.string.sync_last_received, date)
+}
+
+@Composable
+private fun SyncWarning(message: String) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().background(colors.errorContainer, MaterialTheme.shapes.medium).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(LineIcons.Warning, null, Modifier.size(20.dp), tint = colors.onErrorContainer)
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.onErrorContainer)
+    }
+}
+
+@Composable
 private fun TransferDetails(comparison: DriveComparison, warning: String) {
     val plan = comparison.plan
     val local = comparison.device
@@ -81,10 +100,19 @@ private fun TransferDetails(comparison: DriveComparison, warning: String) {
     val device = tr(R.string.this_device)
     val cloud = tr(R.string.drive)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val colors = MaterialTheme.colorScheme
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics {}
+            .background(colors.primaryContainer, MaterialTheme.shapes.medium).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
+            Text(if (plan.sending) device else cloud, Modifier.weight(1f), textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.titleSmall, color = colors.onPrimaryContainer)
+            Icon(LineIcons.ArrowRight, null, tint = colors.onPrimaryContainer)
+            Text(if (plan.sending) cloud else device, Modifier.weight(1f), textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.titleSmall, color = colors.onPrimaryContainer)
+        }
         Text(warning, style = MaterialTheme.typography.titleSmall)
         if (!plan.newCopy && remote == null) {
-            Text(tr(if (plan.diverged) R.string.drive_multiple_copies else R.string.drive_unreadable),
-                color = MaterialTheme.colorScheme.error)
+            SyncWarning(tr(if (plan.diverged) R.string.drive_multiple_copies else R.string.drive_unreadable))
         }
         ComparisonRow("", device, remote?.let { cloud }, heading = true)
         HorizontalDivider()
@@ -153,6 +181,13 @@ internal fun DriveSettings(store: Engine) {
             Muted(tr(R.string.drive_off))
             return@Panel
         }
+        lastTransferLabel(drive)?.let { label ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(if (drive.lastTransfer?.sending == true) LineIcons.Upload else LineIcons.Download,
+                    null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         if (problem != null) {
             val message = when (problem) {
                 DriveProblem.ACCOUNT -> R.string.drive_account
@@ -161,22 +196,20 @@ internal fun DriveSettings(store: Engine) {
                 DriveProblem.MISSING -> R.string.drive_missing
                 DriveProblem.CHANGED -> R.string.drive_changed
                 DriveProblem.DIVERGED -> R.string.drive_diverged
+                DriveProblem.CAPACITY -> R.string.drive_capacity
+                DriveProblem.STORAGE -> R.string.storage_failed
                 DriveProblem.INVALID -> R.string.drive_invalid
                 DriveProblem.EMPTY -> R.string.drive_empty
             }
-            Text(tr(message), color = MaterialTheme.colorScheme.error)
+            SyncWarning(tr(message))
             if (problem == DriveProblem.ACCOUNT) return@Panel
-        }
+        } else if (drive.recovered) SyncWarning(tr(R.string.drive_recovered))
         if (store.view.list("matches").any { it.optString("status") == "in_progress" }) {
             Muted(tr(R.string.drive_pause))
             return@Panel
         }
-        if (problem == null) {
-            Muted(tr(when {
-                drive.recovered -> R.string.drive_recovered
-                drive.linked -> R.string.drive_auto
-                else -> R.string.drive_choose
-            }))
+        if (problem == null && !drive.recovered) {
+            Muted(tr(if (drive.linked) R.string.drive_auto else R.string.drive_choose))
         }
         SoftButton(tr(R.string.drive_get), LineIcons.Download, Modifier.fillMaxWidth(), enabled) {
             drive.prepare(false)

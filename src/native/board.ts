@@ -2,8 +2,10 @@ import { x01CheckoutPage, type CheckoutDart } from '#lib/domain/games/checkouts'
 import { cricketTargets, type CricketState } from '#lib/domain/games/cricket';
 import type { X01State } from '#lib/domain/games/darts';
 import { createDartsMatchGame, type DartsMatchState } from '#lib/domain/games/darts-match';
+import { visitAward } from '#lib/domain/games/darts-feedback';
 import { dartsScorecard } from '#lib/domain/games/darts-stats';
 import { teamPlayerAt } from '#lib/domain/team-turn';
+import { audienceCue, impactCue } from '#lib/application/granboard/feedback';
 import { button, numeric, range, record, select, toggle, type Context, type Panel } from './fields';
 
 // Both the board and its display use the same immutable journal revision.
@@ -16,6 +18,43 @@ export function scorecard(match: Context['match'], view: Context['view']) {
     cards.set(view, card);
   }
   return card;
+}
+
+export function dartAudience(match: Context['match'], view: Context['view']) {
+  const { action } = view.audit.at(-1)!;
+  if (action.type !== 'record' || action.values.nextLeg) return;
+  const visit = scorecard(match, view).completedVisit;
+  if (visit?.bust) return 'bust';
+  if (visit?.finish) return match.status === 'finished' ? 'win' : 'legWin';
+  const { sector, multiplier, total } = action.values;
+  // A visit total of 25 or 50 is not evidence that the dart landed in the bull.
+  const cue =
+    sector === undefined
+      ? total === 0
+        ? 'miss'
+        : 'single'
+      : impactCue({ sector, multiplier: multiplier! });
+  if (!visit) return cue;
+  const cricket = match.rulesSnapshot.definition.engine === 'cricket';
+  const award = visitAward(visit.darts, visit.value, cricket ? visit.marks : undefined);
+  return audienceCue(cue, award);
+}
+
+// Present a feat only on its scoring revision, never after an undo, edit or resume.
+export function celebration(match: Context['match'], view: Context['view']) {
+  const engine = match.rulesSnapshot.definition.engine;
+  const last = view.audit.at(-1);
+  if ((engine !== 'x01' && engine !== 'cricket') || last?.action.type !== 'record') return;
+  const visit = scorecard(match, view).completedVisit;
+  if (!visit || visit.bust || visit.revisionId !== last.event.id) return;
+  const award = visitAward(
+    visit.darts,
+    visit.value,
+    engine === 'cricket' ? visit.marks : undefined,
+  );
+  if (award === 'ton80' || award === 'whiteHorse') return award;
+  if (award === 'hatTrick' || award === 'threeInTheBlack') return 'hatTrick';
+  if (engine === 'x01' && visit.finish && visit.value >= 100) return String(visit.value);
 }
 
 export function dartsPanel(ctx: Context, page = 0, pendingOwner?: string): Panel {
@@ -170,6 +209,10 @@ export function dartsPanel(ctx: Context, page = 0, pendingOwner?: string): Panel
     scoreboard.checkoutPage = offset && offset < result.total ? page : 0;
     scoreboard.checkoutTotal = result.total;
     scoreboard.checkouts = result.routes.map((route) => route.map(notation));
+    // Browsing another page must not change the recommendation for the current throw.
+    scoreboard.bestCheckout = scoreboard.checkoutPage
+      ? lookup(0).routes[0]?.map(notation)
+      : scoreboard.checkouts[0];
   }
   return { ...scoreboard, actions, active, hint, round, details };
 }

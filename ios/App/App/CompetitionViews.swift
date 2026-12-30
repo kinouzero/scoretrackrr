@@ -4,16 +4,21 @@ struct CompetitionButton: View {
   @EnvironmentObject private var store: ScoreStore
   @State private var visible = false
   var event: Competition?
+  var compact = false
 
   var body: some View {
-    Button {
-      visible = true
-    } label: {
-      Label(
-        event.map { L("Standings") + " · " + $0.name } ?? L("Game nights & tournaments"),
-        systemImage: "trophy")
-    }.buttonStyle(ActionStyle(primary: event != nil, outline: event == nil))
-      .sheet(isPresented: $visible) { CompetitionBrowser(selected: event?.id ?? "").editor(store) }
+    Group {
+      if let event {
+        Button {
+          visible = true
+        } label: {
+          Label(L("Standings") + " · " + event.name, systemImage: "trophy")
+        }.buttonStyle(ActionStyle(primary: true))
+      } else {
+        Shortcut(title: L("Game nights & tournaments"), icon: "trophy", caption: compact ? L("Events") : nil) { visible = true }
+      }
+    }
+    .sheet(isPresented: $visible) { CompetitionBrowser(selected: event?.id ?? "").editor(store) }
   }
 }
 
@@ -21,6 +26,7 @@ private func stageTitle(_ stage: String) -> String {
   switch stage {
   case "night": return L("Game night")
   case "league": return L("League")
+  case "championship": return L("Friends championship")
   case "melee": return L("Rotating pairs")
   case "swiss": return L("Swiss tournament")
   case "groups": return L("Group stage + playoffs")
@@ -37,6 +43,10 @@ private func formatHint(_ format: String) -> String {
   case "night":
     return L("Points equal the number of participants minus your rank. Ties share a rank.")
   case "league": return L("Each pair plays once. Win 3 points, draw 1.")
+  case "championship":
+    return L(
+      "Weekly match days repeat until you end the championship. A win earns 3 points and a draw earns 1."
+    )
   case "swiss":
     return L(
       "Play 3 rounds, or 4 from 9 entrants. Similar scores meet first. A win or a bye earns 3 points, a draw earns 1."
@@ -61,6 +71,7 @@ private struct CompetitionBrowser: View {
   @State private var setup: Game?
   private var events: [Competition] { store.library.competitions ?? [] }
   private var event: Competition? { events.first { $0.id == selected } }
+  private var showsForm: Bool { creating || events.isEmpty }
 
   var body: some View {
     if let setup, let event {
@@ -68,7 +79,7 @@ private struct CompetitionBrowser: View {
     } else {
       NavigationStack {
         Group {
-          if creating {
+          if showsForm {
             NewCompetition { id in
               selected = id
               creating = false
@@ -79,7 +90,11 @@ private struct CompetitionBrowser: View {
               show: { record in
                 store.show(record)
                 if store.openMatch == record.id { dismiss() }
-              }, removed: { selected = "" }
+              },
+              removed: {
+                selected = ""
+                if events.isEmpty { dismiss() }
+              }
             ).id(event.id)
           } else {
             List {
@@ -87,7 +102,7 @@ private struct CompetitionBrowser: View {
                 creating = true
               } label: {
                 Label(L("New event"), systemImage: "plus")
-              }.buttonStyle(ActionStyle(primary: true))
+              }.buttonStyle(ActionStyle(primary: true)).listRowSeparator(.hidden)
               ForEach(events) { entry in
                 Button {
                   selected = entry.id
@@ -113,7 +128,7 @@ private struct CompetitionBrowser: View {
           }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .navigationTitle(creating ? L("New event") : event?.name ?? L("Game nights & tournaments"))
+        .navigationTitle(showsForm ? L("New event") : event?.name ?? L("Game nights & tournaments"))
         .toolbar {
           if creating || event != nil {
             ToolbarItem(placement: .cancellationAction) {
@@ -125,11 +140,13 @@ private struct CompetitionBrowser: View {
               }
             }
           }
-          ToolbarItem(placement: .confirmationAction) {
-            Button {
-              dismiss()
-            } label: {
-              Label(L("Close"), systemImage: "xmark")
+          if !creating {
+            ToolbarItem(placement: showsForm ? .cancellationAction : .confirmationAction) {
+              Button {
+                dismiss()
+              } label: {
+                Label(L("Close"), systemImage: "xmark")
+              }
             }
           }
         }
@@ -140,10 +157,12 @@ private struct CompetitionBrowser: View {
 
 private struct NewCompetition: View {
   @EnvironmentObject private var store: ScoreStore
+  @Environment(\.dynamicTypeSize) private var type
   @State private var format = "night"
   @State private var name = ""
   @State private var teams = false
   @State private var members: [String] = []
+  @State private var firstDay = Date()
   @State private var game = ""
   let created: (String) -> Void
 
@@ -173,6 +192,16 @@ private struct NewCompetition: View {
   }
 
   var body: some View {
+    GeometryReader { area in
+      form(wide: area.size.width >= 500 && type <= .xLarge)
+    }
+  }
+
+  private func form(wide: Bool) -> some View {
+    let menuLayout =
+      wide
+      ? AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+      : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
     let melee = format == "melee"
     let count = melee ? max(2, members.count / 2) : 2
     let games = store.library.games.filter {
@@ -182,71 +211,74 @@ private struct NewCompetition: View {
     let choice = games.first { $0.id == game } ?? games.first
     let teamIssue = teamIssue(for: choice)
     let minimum = ["groups", "swiss", "melee"].contains(format) ? 4 : 2
-    List {
-      VStack(alignment: .leading, spacing: 12) {
-        TextField(
-          L("Name"), text: Binding(get: { name }, set: { if $0.utf16.count <= 60 { name = $0 } })
-        ).fieldBox()
-        ChoiceMenu(
-          title: L("Event format"),
-          choices: ["night", "league", "groups", "knockout", "swiss", "melee"].map {
-            Choice(id: $0, name: stageTitle($0))
-          }, selected: $format
-        ).onChange(of: format) { value in
-          if value == "melee" && teams {
-            teams = false
-            members = []
-            game = ""
+    return List {
+      TextField(
+        L("Name"), text: Binding(get: { name }, set: { if $0.utf16.count <= 60 { name = $0 } })
+      ).submitLabel(.done).fieldBox().setupRow()
+      VStack(alignment: .leading, spacing: 10) {
+        menuLayout {
+          ChoiceMenu(
+            title: L("Event format"),
+            choices: ["night", "league", "championship", "groups", "knockout", "swiss", "melee"].map
+            {
+              Choice(id: $0, name: stageTitle($0))
+            }, selected: $format
+          ).onChange(of: format) { value in
+            if value == "melee" { teams = false }
+          }
+          if format != "night" {
+            ChoiceMenu(
+              title: L("Game"), choices: games.map { Choice(id: $0.id, name: $0.name) },
+              selected: Binding(get: { choice?.id ?? "" }, set: { game = $0 }))
           }
         }
         Text(formatHint(format)).font(.footnote).foregroundStyle(.secondary)
-        if !melee {
-          PeopleTabs(teams: $teams).onChange(of: teams) { _ in
-            members = []
-            game = ""
-          }
+        if format == "championship" {
+          DatePicker(
+            L("First match day"), selection: $firstDay, in: championshipDates,
+            displayedComponents: .date)
         }
-        if format != "night" {
-          ChoiceMenu(
-            title: L("Game"), choices: games.map { Choice(id: $0.id, name: $0.name) },
-            selected: Binding(get: { choice?.id ?? "" }, set: { game = $0 }))
-        }
-        if members.count < minimum {
-          Text(minimum == 4 ? L("At least four participants") : L("At least two participants"))
-            .font(.footnote).foregroundStyle(.secondary)
-        }
-      }.listRowSeparator(.hidden)
+      }.setupRow()
+      if !melee { PeopleTabs(teams: $teams).setupRow() }
+      if let teamIssue {
+        Text(teamIssue).font(.footnote).foregroundStyle(Color.negative).setupRow()
+      } else if members.count < minimum {
+        Text(minimum == 4 ? L("At least four participants") : L("At least two participants"))
+          .font(.footnote).foregroundStyle(.secondary).setupRow()
+      }
       OrderedRoster(options: options, ordered: $members, maximum: 16, teams: teams)
     }
+    .onChange(of: teams) { _ in
+      members = []
+      game = ""
+    }
     .environment(\.editMode, .constant(.active))
-    .listStyle(.plain).scrollDismissesKeyboard(.interactively)
-    .safeAreaInset(edge: .bottom) {
-      VStack {
-        if let teamIssue { Text(teamIssue).font(.footnote).foregroundStyle(Color.negative) }
+    .environment(\.defaultMinListRowHeight, 0)
+    .listStyle(.plain).scrollDismissesKeyboard(.immediately)
+    .toolbar {
+      ToolbarItem(placement: .confirmationAction) {
         Button {
           let reply = store.run(
             "competition",
             [
               "name": name, "format": format,
               "gameId": format == "night" ? "" : choice?.id ?? "", "teams": teams,
-              "members": members,
+              "members": members, "firstDay": calendarDay(firstDay),
             ])
           if let id = reply?.savedId { created(id) }
         } label: {
           Label(L("Save"), systemImage: "checkmark")
         }
-        .buttonStyle(ActionStyle(primary: true))
         .disabled(
           name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || members.count < minimum
             || teamIssue != nil || (format != "night" && choice == nil))
-      }.padding().background(.regularMaterial)
+      }
     }
   }
 }
 
 private struct CompetitionDetail: View {
   @EnvironmentObject private var store: ScoreStore
-  @State private var selected = ""
   @State private var confirmDelete = false
   @State private var confirmFinish = false
   @State private var page = 0
@@ -254,6 +286,10 @@ private struct CompetitionDetail: View {
   let launch: (Game) -> Void
   let show: (MatchRecord) -> Void
   let removed: () -> Void
+  private var championship: Bool { event.format == "championship" }
+  private var finishTitle: String {
+    championship ? L("Finish championship") : L("Finish game night")
+  }
 
   @ViewBuilder private var fixture: some View {
     if let record = store.library.matches.first(where: { $0.id == event.pending }) {
@@ -265,28 +301,19 @@ private struct CompetitionDetail: View {
     } else if let next = event.next {
       let games = store.library.games.filter { next.games.contains($0.id) }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-      let game = games.first { $0.id == selected } ?? games.first
       let available = Set(
         event.teams && next.pairs == nil
           ? store.library.teams.map(\.id) : store.library.players.map(\.id))
       VStack(alignment: .leading, spacing: 12) {
         Text(L("Next match") + " · " + stageTitle(next.stage)).font(.headline)
         if let round = next.round {
-          Text(L("Round") + " \(round)").font(.subheadline.bold())
+          Text((championship ? L("Match day") : L("Round")) + " \(round)").font(.subheadline.bold())
         }
         if let bye = next.bye { Label(L("Sitting out") + " · " + bye, systemImage: "pause.circle") }
         Text(next.names.joined(separator: " · ")).font(.subheadline)
-        if let game, next.ids.allSatisfy(available.contains) {
-          if games.count > 1 {
-            ChoiceMenu(
-              title: L("Game"), choices: games.map { Choice(id: $0.id, name: $0.name) },
-              selected: Binding(get: { game.id }, set: { selected = $0 }))
-          }
-          Button {
-            launch(game)
-          } label: {
-            Label(L("Play") + " · " + game.name, systemImage: "play.fill")
-          }.buttonStyle(ActionStyle(primary: true))
+        if !games.isEmpty && next.ids.allSatisfy(available.contains) {
+          FixtureControls(event: event, next: next, games: games, launch: launch)
+            .id(next.ids)
         } else {
           Text(L("Missing participants")).foregroundStyle(Color.negative)
         }
@@ -298,6 +325,9 @@ private struct CompetitionDetail: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 14) {
         fixture
+        if let days = event.schedule, !event.finished && !days.isEmpty {
+          ChampionshipSchedule(days: days)
+        }
         if event.format == "night" { NightActions(event: event) }
         if let winner = event.table.first(where: { $0.id == event.champion }) {
           Label(L("Champion") + " · " + winner.name, systemImage: "trophy.fill")
@@ -322,13 +352,13 @@ private struct CompetitionDetail: View {
           Text(formatHint(event.format)).font(.footnote).foregroundStyle(.secondary)
         }.card()
         if !event.played.isEmpty { history }
-        if event.format == "night" && !event.finished && event.pending == nil
+        if (event.format == "night" || championship) && !event.finished && event.pending == nil
           && !event.played.isEmpty
         {
           Button {
             confirmFinish = true
           } label: {
-            Label(L("Finish game night"), systemImage: "flag.checkered")
+            Label(finishTitle, systemImage: "flag.checkered")
           }.buttonStyle(ActionStyle())
         }
         Button(role: .destructive) {
@@ -346,9 +376,15 @@ private struct CompetitionDetail: View {
     } message: {
       Text(L("Matches will stay in your history."))
     }
-    .alert(L("End this game night and keep the standings?"), isPresented: $confirmFinish) {
+    .alert(
+      championship
+        ? L("End this championship and keep the standings?")
+        : L("End this game night and keep the standings?"), isPresented: $confirmFinish
+    ) {
       Button(L("Cancel"), role: .cancel) {}
-      Button(L("Finish game night")) { store.run("finishNight", ["id": event.id]) }
+      Button(finishTitle) {
+        store.run(championship ? "finishChampionship" : "finishNight", ["id": event.id])
+      }
     }
   }
 
@@ -364,7 +400,8 @@ private struct CompetitionDetail: View {
           } label: {
             VStack(alignment: .leading, spacing: 4) {
               Text(
-                stageTitle(item.stage) + (item.round.map { " " + String($0) } ?? "") + " · "
+                (championship ? L("Match day") : stageTitle(item.stage))
+                  + (item.round.map { " " + String($0) } ?? "") + " · "
                   + item.name
               ).font(.subheadline.bold())
               Text(item.summary).font(.footnote).foregroundStyle(.secondary)
@@ -375,5 +412,134 @@ private struct CompetitionDetail: View {
       }
       if pages > 1 { Pages(index: index, count: pages) { page = $0 } }
     }.card()
+  }
+}
+
+// Match the engine's calendar-day limits in the device's time zone.
+private var championshipDates: ClosedRange<Date> {
+  let calendar = Calendar(identifier: .gregorian)
+  let first = calendar.date(from: DateComponents(year: 1970, month: 1, day: 1))!
+  let end = calendar.date(from: DateComponents(year: 2200, month: 1, day: 1))!
+  return first...end.addingTimeInterval(-1)
+}
+
+private func calendarDay(_ date: Date) -> Int {
+  let offset = Double(TimeZone.current.secondsFromGMT(for: date))
+  return Int(floor((date.timeIntervalSince1970 + offset) / 86_400))
+}
+
+private struct ChampionshipSchedule: View {
+  let days: [Competition.MatchDay]
+  @State private var page: Int?
+
+  var body: some View {
+    let current = days.firstIndex { $0.fixtures.contains(where: \.active) } ?? 0
+    let index = min(page ?? current, days.count - 1)
+    let day = days[index]
+    VStack(alignment: .leading, spacing: 10) {
+      Label(L("Schedule") + " · " + L("Match day") + " \(day.round)", systemImage: "calendar")
+        .font(.headline)
+      Text(Date(timeIntervalSince1970: Double(day.day) * 86_400), style: .date)
+        .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
+        .font(.subheadline)
+      ForEach(day.fixtures.indices, id: \.self) { position in
+        let pair = day.fixtures[position]
+        let label = pair.summary ?? pair.names.joined(separator: " · ")
+        Label(
+          label,
+          systemImage: pair.active
+            ? "play.fill" : pair.summary == nil ? "circle" : "checkmark.circle.fill"
+        )
+        .font(.subheadline.weight(pair.active ? .bold : .regular))
+        .foregroundStyle(pair.active ? Color.ocean : Color.primary)
+      }
+      if let bye = day.bye {
+        Label(L("Sitting out") + " · " + bye, systemImage: "pause.circle")
+          .font(.footnote).foregroundStyle(.secondary)
+      }
+      if days.count > 1 {
+        Pages(index: index, count: days.count) { page = $0 }
+      }
+    }.card()
+  }
+}
+
+private struct FixtureControls: View {
+  @EnvironmentObject private var store: ScoreStore
+  let event: Competition
+  let next: Competition.Fixture
+  let games: [Game]
+  let launch: (Game) -> Void
+  @State private var voting = false
+  @State private var selected = ""
+  private var count: Int { next.vote?.count ?? 0 }
+  private var results: [Competition.Vote.Tally] { next.vote?.results ?? [] }
+
+  var body: some View {
+    if (voting || next.vote != nil) && count < next.ids.count {
+      Label(L("Pass to") + " · " + next.names[count], systemImage: "person.fill")
+        .font(.headline).foregroundStyle(Color.ocean)
+      ChoiceMenu(
+        title: L("Vote") + " \(count + 1) / \(next.ids.count)",
+        choices: [Choice(id: "", name: L("Choose a game"))]
+          + games.map { Choice(id: $0.id, name: $0.name) },
+        selected: $selected)
+      Button {
+        submit(selected)
+      } label: {
+        Label(L("Confirm vote"), systemImage: "checkmark.circle.fill")
+      }.buttonStyle(ActionStyle(primary: true)).disabled(!games.contains { $0.id == selected })
+    } else {
+      let leaders = results.filter { $0.count == results.first?.count }.map(\.id)
+      let options = games.filter { leaders.isEmpty || leaders.contains($0.id) }
+      if !results.isEmpty {
+        Text(L("Votes")).font(.headline)
+        ForEach(results) { item in
+          HStack {
+            Text(games.first { $0.id == item.id }?.name ?? item.id)
+            Spacer()
+            Text(String(item.count)).monospacedDigit().bold()
+          }
+        }
+        if leaders.count > 1 { Text(L("Choose a tied game or start a new vote.")).font(.footnote) }
+      }
+      if let game = options.first(where: { $0.id == selected }) ?? options.first {
+        if options.count > 1 {
+          ChoiceMenu(
+            title: L("Game"), choices: options.map { Choice(id: $0.id, name: $0.name) },
+            selected: Binding(get: { game.id }, set: { selected = $0 }))
+        }
+        Button {
+          launch(game)
+        } label: {
+          Label(L("Play") + " · " + game.name, systemImage: "play.fill")
+        }.buttonStyle(ActionStyle(primary: true))
+      }
+    }
+    if next.vote != nil || voting {
+      Button {
+        if count > 0 { submit("") } else { voting = false }
+      } label: {
+        Label(L("Clear vote"), systemImage: "arrow.counterclockwise")
+      }.buttonStyle(ActionStyle(outline: true))
+    } else if event.format == "night" && games.count > 1 {
+      Button {
+        voting = true
+        selected = ""
+      } label: {
+        Label(L("Vote for the next game"), systemImage: "checklist")
+      }.buttonStyle(ActionStyle(outline: true))
+    }
+  }
+
+  private func submit(_ game: String) {
+    var payload: [String: Any] = [
+      "id": event.id, "expected": event.played.count, "count": count, "gameId": game,
+    ]
+    if !game.isEmpty { payload["owner"] = next.ids[count] }
+    if store.run("voteNight", payload) != nil {
+      voting = false
+      selected = ""
+    }
   }
 }

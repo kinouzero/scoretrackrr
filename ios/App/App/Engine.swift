@@ -89,6 +89,15 @@ struct Game: Decodable, Identifiable {
   }
 }
 
+extension Array {
+  func leftHandedRows(columns: Int) -> [Element] {
+    guard columns > 1 else { return self }
+    return stride(from: 0, to: count, by: columns).flatMap { start in
+      self[start..<Swift.min(start + columns, count)].reversed()
+    }
+  }
+}
+
 struct SetupLineup {
   var members: [String] = [] {
     didSet {
@@ -99,6 +108,11 @@ struct SetupLineup {
   var corkWinner = ""
   private(set) var adjusted = false
   private var otherMode: [String] = []
+
+  mutating func seed(_ owner: String, teams: Bool) {
+    if teams && otherMode.isEmpty { otherMode = [owner] }
+    if !teams && members.isEmpty { members = [owner] }
+  }
 
   mutating func switchMode() {
     let previous = members
@@ -180,6 +194,8 @@ struct MatchRecord: Decodable, Identifiable {
   let gameId: String
   let status: String
   let summary: String
+  var seriesId: String?
+  var winnerNames: [String]?
   let rematchIssue: String?
   let playerNames: String
   let participants: String
@@ -187,6 +203,38 @@ struct MatchRecord: Decodable, Identifiable {
   let updatedAt: String
   let options: String
   var liveDeadline: Int64?
+
+  var timestamp: Date? {
+    (try? Date(updatedAt, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+      ?? (try? Date(updatedAt, strategy: .iso8601))
+  }
+}
+
+// Filter first. Keep each rematch series together under its latest visible local day.
+struct MatchDay: Identifiable {
+  let id: Date
+  var groups: [[MatchRecord]]
+
+  static func sections(_ matches: [MatchRecord], calendar: Calendar = .current) -> [MatchDay] {
+    var days = [MatchDay]()
+    var positions = [Date: Int]()
+    var series = [String: (day: Int, group: Int)]()
+    for match in matches {
+      if let key = match.seriesId, let position = series[key] {
+        days[position.day].groups[position.group].append(match)
+        continue
+      }
+      let day = match.timestamp.map { calendar.startOfDay(for: $0) } ?? .distantPast
+      let index = positions[day] ?? days.count
+      if index == days.count {
+        positions[day] = index
+        days.append(MatchDay(id: day, groups: []))
+      }
+      if let key = match.seriesId { series[key] = (index, days[index].groups.count) }
+      days[index].groups.append([match])
+    }
+    return days
+  }
 }
 
 struct Statistic: Decodable, Identifiable {
@@ -220,6 +268,24 @@ struct PlayTable: Decodable, Identifiable {
 }
 
 struct Competition: Decodable, Identifiable {
+  struct Vote: Decodable {
+    struct Tally: Identifiable, Decodable {
+      let id: String
+      let count: Int
+    }
+    let count: Int
+    let results: [Tally]
+  }
+  struct MatchDay: Decodable {
+    struct Pairing: Decodable {
+      let names: [String]
+      let active: Bool
+      let summary: String?
+    }
+    let round, day: Int
+    let bye: String?
+    let fixtures: [Pairing]
+  }
   struct Standing: Decodable, Identifiable {
     let id, name, group: String
     let points, played, wins, rank: Int
@@ -230,6 +296,7 @@ struct Competition: Decodable, Identifiable {
     var round: Int?
     var bye: String?
     var pairs: [[String]]?
+    var vote: Vote?
   }
   struct Round: Decodable, Identifiable {
     let id, stage, name, summary: String
@@ -241,6 +308,7 @@ struct Competition: Decodable, Identifiable {
   let table: [Standing]
   let next: Fixture?
   let played: [Round]
+  var schedule: [MatchDay]?
 }
 
 struct ScoreAction: Decodable, Identifiable {
@@ -253,9 +321,8 @@ struct ScoreAction: Decodable, Identifiable {
   }
 
   func selectCategory(_ id: String, in values: inout [String: String]) {
-    guard selectedCategory(values) != id else { return }
+    if selectedCategory(values) != id { values["points"] = nil }
     values["category"] = id
-    values["points"] = nil
   }
 
   func isReady(_ values: [String: String]) -> Bool {
@@ -288,6 +355,7 @@ struct Participant: Decodable, Identifiable {
   let score: String
   let active: Bool
   let winner: Bool
+  let rank: Int?
   let photo: String?
   let avatar: String?
   let color: String?
@@ -301,6 +369,9 @@ struct Participant: Decodable, Identifiable {
   let progress: Double?
   let grid: [Int?]?
   let detail: String?
+
+  var resultPosition: Int { rank ?? (winner ? 1 : .max) }
+  var rankedName: String { rank.map { "#\($0) \(name)" } ?? name }
 }
 
 struct HistoryEntry: Decodable, Identifiable, Equatable {
@@ -331,6 +402,10 @@ struct HistoryPage: Decodable, Equatable {
 struct PartyDeck: Decodable, Identifiable {
   let id, name: String
   let count: Int
+
+  func exceedsDrawLimit(_ cardCount: String?) -> Bool {
+    (Int(cardCount ?? "") ?? 40) > count
+  }
 }
 
 struct PartyDraw: Decodable {
@@ -357,7 +432,21 @@ struct AudienceScore: Decodable, Equatable {
   let seconds: Int?
 }
 
+struct RematchSeries: Decodable {
+  struct Side: Decodable {
+    let name: String
+    let wins: Int
+  }
+  let played, draws: Int
+  let standings: [Side]
+}
+
 struct Match: Decodable, Identifiable {
+  struct Highlights: Decodable {
+    let seconds, entries: Int
+  }
+  var highlights: Highlights?
+  var series: RematchSeries?
   let audience: AudienceScore?
   var party: PartyDraw?
   var dealer: String?
@@ -379,7 +468,10 @@ struct Match: Decodable, Identifiable {
   let revision: String
   let entryRevision: String
   let draftRevision: String
+  let reaction: String?
+  let celebration: String?
   let history: HistoryPage
+  let bestCheckout: [String]?
   let checkouts: [[String]]
   let checkoutPage: Int
   let checkoutTotal: Int
@@ -395,6 +487,11 @@ struct Match: Decodable, Identifiable {
   let waitForButton: String?
   var remote: RemoteRules?
   var darts: Bool { gameId == "darts" || gameId == "cricket" }
+
+  var scoreRows: [Participant] {
+    guard status == "finished" else { return players }
+    return players.sorted { $0.resultPosition < $1.resultPosition }
+  }
 }
 
 struct OutcomeEntry: Decodable, Identifiable {
@@ -535,7 +632,44 @@ struct NightRecap: Decodable {
 private struct ScorecardUpdate: Decodable {
   let match: Match
   let matches: [MatchRecord]?
+  let updatedMatch: MatchRecord?
+  let position: Int?
   let competitions: [Competition]?
+}
+
+struct MergePreview: Decodable {
+  let matches, teams: Int
+  let conflict, busy: Bool
+  let competition: String?
+}
+
+struct PersonalReport: Decodable {
+  struct Summary: Decodable {
+    let played, wins, streak, best, games, favoriteCount: Int
+    let favorite: String?
+    var rate: Int { played > 0 ? Int((Double(wins) * 100 / Double(played)).rounded()) : 0 }
+  }
+  struct Annual: Decodable {
+    let year: Int
+    let summary: Summary
+  }
+  struct Challenge: Decodable {
+    let kind: String
+    let target, progress, days: Int
+  }
+  struct Dashboard: Decodable {
+    let current, prior, overall: Summary
+    let daily: Challenge
+    let years: [Annual]
+  }
+  struct Debrief: Decodable {
+    let previous: Summary
+    let average, points: Int?
+    let record, newStreak, win: Bool
+    let streak: Int
+  }
+  let dashboard: Dashboard?
+  let debrief: Debrief?
 }
 
 struct EngineReply: Decodable {
@@ -545,6 +679,8 @@ struct EngineReply: Decodable {
   var groups: [[String]]?
   var season: SeasonReport?
   var chart: ScoreTimeline?
+  var personal: PersonalReport?
+  var merge: MergePreview?
   var recap: NightRecap?
   var lab: DartLabView?
   let overview: LibraryOverview?
@@ -555,12 +691,43 @@ struct EngineReply: Decodable {
   let ok: Bool
   let error: String?
   var view: Library?
-  let state: String?
+  var state: String?
+  let statePatch: StatePatch?
   let export: String?
   let boardWrites: [[UInt8]]?
   let sound: String?
+  let audienceSound: String?
   let hits: [DiagnosticHit]?
   let button: Bool?
+}
+
+// Reuse spans from the last successful response. Only complete JSON snapshots
+// reach LibraryFiles and iCloud, including after a cold launch or rollback.
+struct StatePatch: Decodable {
+  struct Span: Decodable {
+    let text: String
+    let start, end: Int
+  }
+  let spans: [Span]
+  let tail: String
+  let length: Int
+
+  func apply(to previous: String) throws -> String {
+    let source = previous as NSString
+    var next = ""
+    var cursor = 0
+    for span in spans {
+      guard span.start >= cursor, span.end > span.start, span.end <= source.length else {
+        throw EngineFailure.invalid
+      }
+      next += span.text
+      next += source.substring(with: NSRange(location: span.start, length: span.end - span.start))
+      cursor = span.end
+    }
+    next += tail
+    guard next.utf16.count == length else { throw EngineFailure.invalid }
+    return next
+  }
 }
 
 enum EngineFailure: Error {
@@ -576,6 +743,7 @@ final class ScoringEngine {
   // Only this engine instance can reuse its last successful view. The token
   // never enters the saved library or the cloud file.
   private var lastView: Library?
+  private var lastState: String?
   private var base = 0
 
   init(script: URL?) throws {
@@ -591,6 +759,8 @@ final class ScoringEngine {
   func run(_ operation: String, _ parameters: [String: Any], lang: String) throws -> EngineReply {
     var request = parameters
     request["base"] = base
+    request["compactMatches"] = true
+    request["compactState"] = true
     request["op"] = operation
     request["lang"] = lang
     let data = try JSONSerialization.data(withJSONObject: request)
@@ -602,14 +772,31 @@ final class ScoringEngine {
     }
     var reply = try JSONDecoder().decode(EngineReply.self, from: Data(json.utf8))
     guard reply.ok else { throw EngineFailure.rejected(reply.error ?? "") }
+    if let delta = reply.statePatch {
+      guard let lastState, reply.state == nil, reply.base == base + 1 else { throw EngineFailure.invalid }
+      reply.state = try delta.apply(to: lastState)
+    }
     if let patch = reply.patch {
       guard var updated = lastView, reply.base == base + 1 else { throw EngineFailure.invalid }
       updated.match = patch.match
       if let matches = patch.matches { updated.matches = matches }
+      if let row = patch.updatedMatch {
+        guard row.id == patch.match.id, let position = patch.position,
+          updated.matches.indices.contains(position),
+          let previous = updated.matches.firstIndex(where: { $0.id == row.id })
+        else { throw EngineFailure.invalid }
+        if previous == position {
+          updated.matches[position] = row
+        } else {
+          updated.matches.remove(at: previous)
+          updated.matches.insert(row, at: position)
+        }
+      }
       if let events = patch.competitions { updated.competitions = events }
       reply.view = updated
     }
     if let view = reply.view {
+      if let state = reply.state { lastState = state }
       lastView = view
       base = reply.base ?? 0
     }
@@ -791,7 +978,28 @@ struct DartLabView: Decodable {
     let pprTrend, mprTrend: [Double]
     let distribution: [[Int]]
   }
+  struct History: Decodable {
+    struct Point: Decodable, Identifiable {
+      let id, status: String
+      let date: Double
+      let darts, value: Int
+    }
+    let nextLevel: Int
+    let records, metric: String
+    let points: [Point]
+  }
+  struct Table: Decodable {
+    struct Player: Decodable {
+      let name: String
+      let number, score: Int
+      let winner, armed: Bool
+    }
+    let index, goal, round, rounds: Int
+    let players: [Player]
+  }
   struct Practice: Decodable {
+    let table: Table?
+    let progressive: Bool
     let mode, game, status, target: String
     let source: String?
     let visits, visitCount: Int
@@ -809,7 +1017,9 @@ struct DartLabView: Decodable {
   let ghosts: [Ghost]?
   let coaches: [Coach]?
   let session: Practice?
+  let history: History?
   let data: String?
   let boardWrites: [[UInt8]]?
   let sound: String?
+  let audienceSound: String?
 }

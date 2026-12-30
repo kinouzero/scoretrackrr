@@ -35,18 +35,22 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
+private const val OPEN_RECENT = "xyz.scoretrackrr.kinou.OPEN_RECENT"
+private const val OPEN_FAVORITES = "xyz.scoretrackrr.kinou.OPEN_FAVORITES"
+private const val OPEN_PRACTICE = "xyz.scoretrackrr.kinou.OPEN_PRACTICE"
+
 class MainActivity : ComponentActivity() {
     private val engine by viewModels<Engine>()
-    private var resumePending by mutableStateOf(false)
+    private var pendingAction by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == RESUME_GAME) resumePending = true
+        pendingAction = intent.action
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        resumePending = savedInstanceState?.getBoolean("resumePending") ?: (intent.action == RESUME_GAME)
+        pendingAction = if (savedInstanceState == null) intent.action else savedInstanceState.getString("pendingAction")
         enableEdgeToEdge()
         setContent {
             val configuration = LocalConfiguration.current.withLanguage(engine.locale)
@@ -77,6 +81,8 @@ class MainActivity : ComponentActivity() {
                             val observer = LifecycleEventObserver { _, event ->
                                 if (event == Lifecycle.Event.ON_RESUME) drive.foreground = true
                                 if (event == Lifecycle.Event.ON_PAUSE) drive.foreground = false
+                                if (event == Lifecycle.Event.ON_STOP)
+                                    engine.recapRevision = engine.current?.optString("draftRevision")
                             }
                             lifecycle.addObserver(observer)
                             onDispose {
@@ -87,7 +93,7 @@ class MainActivity : ComponentActivity() {
                         BoardLifecycle(engine.board)
                         GameFeedback(engine)
                         ExternalScores(this@MainActivity, lifecycle, engine)
-                        App(engine, resumePending) { resumePending = false }
+                        App(engine, pendingAction) { pendingAction = null }
                     }
                 }
             }
@@ -95,7 +101,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean("resumePending", resumePending)
+        outState.putString("pendingAction", pendingAction)
         super.onSaveInstanceState(outState)
     }
 }
@@ -129,7 +135,7 @@ private enum class Tab(val title: Int, val icon: ImageVector) {
 }
 
 @Composable
-private fun App(store: Engine, resumePending: Boolean, resumeHandled: () -> Unit) {
+private fun App(store: Engine, pendingAction: String?, handled: () -> Unit) {
     val wide = wideScreen()
     val layout = navigationLayout()
     val browser = rememberSaveableStateHolder()
@@ -137,12 +143,20 @@ private fun App(store: Engine, resumePending: Boolean, resumeHandled: () -> Unit
     val statsBrowser = key(store.primaryPlayerId) { rememberSaveableStateHolder() }
     var tab by rememberSaveable { mutableStateOf(if (store.current == null) Tab.Games else Tab.Matches) }
     var setup by rememberSaveable { mutableStateOf<String?>(null) }
+    var setupName by rememberSaveable { mutableStateOf<String?>(null) }
+    var catalogRevision by rememberSaveable { mutableIntStateOf(0) }
+    var showFavorites by rememberSaveable { mutableStateOf(false) }
     var club by rememberSaveable { mutableStateOf("") }
     var events by rememberSaveable { mutableStateOf(false) }
     var eventId by rememberSaveable { mutableStateOf("") }
     val view = store.view
     val current = store.current
     val match = current.takeIf { tab == Tab.Matches }
+    val liveId = match?.takeIf {
+        it.optString("status") == "in_progress" && setup == null && !events && club.isEmpty()
+    }?.id
+    var menuVisible by rememberSaveable(liveId) { mutableStateOf(false) }
+    val showNavigation = liveId == null || menuVisible
     val game = view.list("games").find { it.id == setup }
     val history = remember(view) { GameHistory(view.list("matches")) }
     val active = view.activeMatch()
@@ -167,23 +181,60 @@ private fun App(store: Engine, resumePending: Boolean, resumeHandled: () -> Unit
         if (!fullHistory && next == Tab.Matches && active != null) store.run("match", "id" to active.id)
         else if (current != null) store.run("view")
     }
+    fun openSetup(gameId: String, presetName: String? = null) {
+        if (store.busy) return
+        club = ""
+        events = false
+        tab = Tab.Games
+        setupName = presetName
+        setup = gameId
+    }
     fun openMatch(row: JSONObject) {
         store.run(if (row.optString("status") in listOf("paused","draft")) "resume" else "match",
             "id" to row.id) { tab = Tab.Matches; setup = null; events = false; club = "" }
     }
 
-    LaunchedEffect(resumePending, store.busy) {
-        if (resumePending && !store.busy) {
-            // Resolve the live library here. An old notification must not resume a paused game.
-            if (active == null) navigate(Tab.Games)
-            else if (match?.id != active.id || setup != null || events || club.isNotEmpty()) navigate(Tab.Matches)
-            resumeHandled()
+    LaunchedEffect(pendingAction, store.busy) {
+        if (pendingAction == null || store.busy) return@LaunchedEffect
+        when (pendingAction) {
+            RESUME_GAME -> {
+                // A stale notification must never resume a paused match.
+                if (active == null) navigate(Tab.Games)
+                else if (liveId != active.id) navigate(Tab.Matches)
+            }
+            OPEN_RECENT -> {
+                val last = active ?: view.list("matches").firstOrNull { it.optString("status") in listOf("paused", "draft") }
+                if (last == null) navigate(Tab.Matches, fullHistory = true)
+                else if (liveId == last.id) store.recapRevision = match.optString("draftRevision")
+                else openMatch(last)
+            }
+            OPEN_PRACTICE, OPEN_FAVORITES -> {
+                val favorites = (view.list("games") + listOfNotNull(view.optJSONObject("dartsPractice")))
+                    .filter { it.optBoolean("favorite") }
+                val only = favorites.singleOrNull()
+                when {
+                    pendingAction == OPEN_PRACTICE || only?.id == "darts-practice" -> {
+                        navigate(Tab.Games)
+                        club = "lab"
+                    }
+                    only != null -> openSetup(only.id, store.namedSetups(only.id).firstOrNull()?.first)
+                    else -> {
+                        // Removing saved state alone does not reset a catalog still on screen.
+                        browser.removeState(catalogRevision)
+                        catalogRevision++
+                        navigate(Tab.Games)
+                        showFavorites = favorites.isNotEmpty()
+                    }
+                }
+            }
         }
+        handled()
     }
 
     BackHandler(enabled = tab != Tab.Games || setup != null) {
         if (store.busy) return@BackHandler
         when {
+            !showNavigation -> menuVisible = true
             setup != null -> setup = null
             match != null && match.optString("status") != "in_progress" -> store.run("view")
             else -> navigate(Tab.Games)
@@ -192,7 +243,7 @@ private fun App(store: Engine, resumePending: Boolean, resumeHandled: () -> Unit
     Scaffold(
         snackbarHost = { SnackbarHost(host) },
         topBar = {
-            if (layout == NavigationLayout.Top) Surface {
+            if (showNavigation && layout == NavigationLayout.Top) Surface {
                 Box(Modifier.fillMaxWidth().statusBarsPadding(), contentAlignment = Alignment.Center) {
                     Row(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = 24.dp)
                         .heightIn(min = 76.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -211,7 +262,7 @@ private fun App(store: Engine, resumePending: Boolean, resumeHandled: () -> Unit
             }
         },
         bottomBar = {
-            if (layout == NavigationLayout.Bottom) Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 5.dp) {
+            if (showNavigation && layout == NavigationLayout.Bottom) Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 5.dp) {
                 Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center) {
                     Row(Modifier.widthIn(max = 780.dp).fillMaxWidth()) {
@@ -225,7 +276,7 @@ private fun App(store: Engine, resumePending: Boolean, resumeHandled: () -> Unit
         Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 1280.dp).fillMaxSize()
                 .padding(horizontal = if (wide) 24.dp else 14.dp).padding(top = 12.dp)) {
-                val rail = layout.railWidth > 0.dp
+                val rail = showNavigation && layout.railWidth > 0.dp
                 if (rail && match == null && !(events && layout == NavigationLayout.Icons)) {
                     Brand(compact = layout == NavigationLayout.Icons)
                     Spacer(Modifier.height(if (layout == NavigationLayout.Icons) 8.dp else 16.dp))
@@ -240,6 +291,10 @@ private fun App(store: Engine, resumePending: Boolean, resumeHandled: () -> Unit
                     }
                     Column(Modifier.weight(1f)) {
                         when {
+                            club == "lab" -> PlayTools(store, "lab", { club = "" }) {
+                                club = ""
+                                tab = Tab.Matches
+                            }
                             club == "tables" -> TablesScreen(store, { club = "" }, ::openMatch) {
                                 club = ""
                                 tab = Tab.Matches
@@ -249,16 +304,21 @@ private fun App(store: Engine, resumePending: Boolean, resumeHandled: () -> Unit
                                 tab = Tab.Matches
                             }
                             game != null -> key(game.id) {
-                                SetupScreen(store, game, { setup = null }, { setup = null; tab = Tab.Matches })
+                                val named = remember(game.id, setupName) {
+                                    setupName?.let { name -> store.namedSetups(game.id).find { it.first == name } }
+                                }
+                                SetupScreen(store, game, { setup = null }, { setup = null; tab = Tab.Matches },
+                                    preset = named?.second, presetName = named?.first)
                             }
                             match != null -> key(match.id) {
-                                MatchScreen(store, match, { club = "tables" }) { eventId = it; events = true }
+                                MatchScreen(store, match, menuVisible, { menuVisible = !menuVisible },
+                                    { club = "tables" }) { eventId = it; events = true }
                             }
                             else -> key(tab) {
                                 when (tab) {
-                                    Tab.Games -> browser.SaveableStateProvider(tab.name) {
+                                    Tab.Games -> browser.SaveableStateProvider(catalogRevision) {
                                         GamesScreen(store, history, { club = "tables" }, { navigate(Tab.Matches, fullHistory = true) },
-                                            ::openMatch, { eventId = ""; events = true }, { setup = null; tab = Tab.Matches }) { setup = it }
+                                            ::openMatch, { eventId = it; events = true }, { setup = null; tab = Tab.Matches }, ::openSetup, showFavorites)
                                     }
                                     Tab.Players -> RosterScreen(store)
                                     Tab.Matches -> browser.SaveableStateProvider(tab.name) {

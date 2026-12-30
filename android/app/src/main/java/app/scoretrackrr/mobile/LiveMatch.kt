@@ -256,6 +256,7 @@ internal class LiveFeatures(private val store: Engine) {
     fun announce(before: JSONObject?, op: String, action: String) {
         if (muted || speaker == null || op !in listOf("create", "rematch", "resume", "score", "board", "remote", "correct", "undo")) return
         val after = store.current ?: return
+        if (after.optBoolean("suspense")) return
         attempt {
             val texts = app.matchResources(language)
             val lines = announcedLines(before, after, op == "undo" || action == "undo") { id, args ->

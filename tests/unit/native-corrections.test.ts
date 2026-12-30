@@ -537,3 +537,46 @@ it('keeps snooker frame scores separate from frames won, including concessions a
     { score: '1' },
   ]);
 });
+
+it('keeps totals hidden through previews, pauses and live scores, then restores true ranks', () => {
+  const { call, id, play, view } = game('6-qui-prend', { suspense: 'true' });
+  const values = { p0: '10', p1: '6' };
+  expect(
+    call('preview', { id, entryRevision: view().entryRevision, action: 'penalties', values })
+      .preview,
+  ).toBe('Totaux masqués');
+  const first = play('penalties', values);
+  expect(first.players.map((p: { score: string }) => p.score)).toEqual(['—', '—']);
+  expect(first.lastScore).toBeUndefined();
+  expect(first.audience).toBeUndefined();
+  expect(first.liveScores).toBeUndefined();
+  const paused = call('pause', { id }).view;
+  expect(paused.matches[0].summary).toBe('Totaux masqués');
+  expect(paused.matches[0].tags).toContain('Mode suspense');
+  expect(paused.games.find((g: { id: string }) => g.id === '6-qui-prend').quickSettings).toContain(
+    'Mode suspense',
+  );
+  expect(call('resume', { id }).view.match.suspense).toBe(true);
+  play('nextRound');
+  const final = play('penalties', { p0: '60', p1: '3' });
+  expect(final.status).toBe('finished');
+  expect(final.players).toMatchObject([
+    { score: '70', rank: 2 },
+    { score: '9', rank: 1 },
+  ]);
+  expect(call('rematch', { id }).view.match.suspense).toBe(true);
+});
+
+it('recalls the last effective score beyond the first history page, including corrections and undo', () => {
+  const { call, id, play, correct } = game('molkky');
+  play('score', { points: '4' });
+  const changed = correct(2, { points: '9' }).view.match;
+  const label = changed.history.entries[0].label;
+  expect(changed.lastScore).toBe(label);
+  play('score', { points: '3' });
+  expect(call('undo', { id }).view.match.lastScore).toBe(label);
+  for (let i = 0; i < 6; i++) {
+    call('pause', { id });
+    expect(call('resume', { id }).view.match.lastScore).toBe(label);
+  }
+});

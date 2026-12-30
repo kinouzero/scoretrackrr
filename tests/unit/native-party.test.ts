@@ -55,6 +55,23 @@ function party(n = 3, competition = false) {
 
 afterEach(() => vi.useRealTimers());
 
+it('replays the timer settings without copying the private deck or any cards into the event', () => {
+  const { call, deck, words } = party(2, true);
+  const event = call('view').view.competitions[0];
+  const replay = call('competition', {
+    name: 'Saturday',
+    format: event.format,
+    teams: event.teams,
+    members: event.members,
+    repeatId: event.id,
+  }).view.competitions[0];
+  expect(replay.next.presets).toEqual([
+    { gameId: 'times-up', values: { cardCount: '2', durationSeconds: '60' } },
+  ]);
+  const snapshot = JSON.stringify(JSON.parse(call('snapshot').export).competitions);
+  for (const secret of [deck, ...words]) expect(snapshot).not.toContain(secret);
+});
+
 it('deals the same user cards in all three rounds and carries skips into the next turn', () => {
   const { words, match, score, card, call, id } = party();
   expect(match().party.card).toBeUndefined();

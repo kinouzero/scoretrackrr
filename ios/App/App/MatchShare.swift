@@ -13,22 +13,34 @@ struct FinalPodium: View {
   var body: some View {
     let rows = match.scoreRows
     let leaders = rows.filter { $0.resultPosition <= 3 }
-    let stacked = type.isAccessibilitySize || leaders.count > 3
+    let stacked = type >= .xxLarge || leaders.count > 3
     let layout = stacked
       ? AnyLayout(VStackLayout(spacing: 6))
       : AnyLayout(HStackLayout(alignment: .bottom, spacing: 6))
     VStack(spacing: 10) {
+      if !rows.isEmpty {
+        SectionHeading(title: L("Standings"), icon: "trophy")
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
       if !leaders.isEmpty {
         layout {
           ForEach(leaders) { player in
-            let first = player.resultPosition == 1
+            let first = player.winner
             let tint = first ? Color.ocean : Color.muted
             VStack(spacing: 4) {
+              Avatar(name: player.name, photo: player.photo, size: first ? 44 : 34,
+                avatar: player.avatar, color: player.color)
               Label("#\(player.resultPosition)", systemImage: first ? "trophy.fill" : "medal")
                 .font(.subheadline.bold()).foregroundStyle(tint)
               Text(player.name).font(.subheadline.bold()).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-              Text(player.score).font(.title2.bold().monospacedDigit()).minimumScaleFactor(0.6)
+              Text(player.score).font(first ? .title.bold() : .title2.bold())
+                .monospacedDigit().foregroundStyle(first ? Color.ocean : Color.ink)
+                .minimumScaleFactor(0.7)
+              if match.darts, let average = player.average, !average.isEmpty {
+                Text(L("Average") + " · " + average).font(.caption.bold())
+                  .foregroundStyle(Color.muted).multilineTextAlignment(.center)
+              }
               let extra = detail(player)
               if !extra.isEmpty {
                 Text(extra).font(.caption).foregroundStyle(Color.muted).multilineTextAlignment(.center)
@@ -37,7 +49,10 @@ struct FinalPodium: View {
             .padding(.horizontal, 4).padding(.bottom, 10)
             .padding(.top, stacked ? 10 : CGFloat(10 + (3 - player.resultPosition) * 9))
             .frame(maxWidth: .infinity)
-            .background(tint.opacity(first ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 14))
+            .background(tint.opacity(first ? 0.13 : 0.07), in: RoundedRectangle(cornerRadius: 16))
+            .overlay {
+              if first { RoundedRectangle(cornerRadius: 16).strokeBorder(tint.opacity(0.45)) }
+            }
             .accessibilityElement(children: .combine)
           }
         }

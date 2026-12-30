@@ -1,0 +1,14 @@
+<resources>
+    <string name="preset_title">Saved setups</string>
+    <string name="preset_name">Setup name</string>
+    <string name="preset_replace">Replace setup</string>
+    <string name="preset_hint">Choose a name of up to 40 characters. Save up to 20 setups per game.</string>
+    <string name="selection_clear">Clear selection</string>
+    <string name="selection_present">Who is here?</string>
+    <string name="selection_missing">Some saved participants could not be added. Check the playing order.</string>
+    <string name="collection_mine">My games</string>
+    <string name="collection_hint">Leave this list empty to suggest and vote on all games.</string>
+    <string name="collection_all">All games</string>
+    <string name="collection_none">None of my games fit this lineup.</string>
+    <string name="event_replay">Replay event</string>
+</resources>

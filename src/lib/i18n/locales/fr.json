@@ -2510,6 +2510,9 @@
   "matchOptions.participants": {
     "defaultMessage": "{players, plural, one {# joueur} other {# joueurs}}{teams, plural, =0 {} one { · # équipe} other { · # équipes}}"
   },
+  "matchOptions.suspense": {
+    "defaultMessage": "Mode suspense"
+  },
   "matchOptions.target": {
     "defaultMessage": "Objectif · {value, number} points"
   },
@@ -4493,6 +4496,12 @@
   },
   "native.conflict": {
     "defaultMessage": "Conflit de sauvegardes. Les données restent intactes."
+  },
+  "native.suspense": {
+    "defaultMessage": "Mode suspense · masquer les totaux"
+  },
+  "native.hiddenTotals": {
+    "defaultMessage": "Totaux masqués"
   },
   "native.rematchRosterChanged": {
     "defaultMessage": "Les participants ont changé. Créez une nouvelle partie pour choisir les joueurs ou les équipes."

@@ -1,0 +1,14 @@
+<resources>
+    <string name="preset_title">Configurations enregistrées</string>
+    <string name="preset_name">Nom de la configuration</string>
+    <string name="preset_replace">Remplacer la configuration</string>
+    <string name="preset_hint">Choisissez un nom de 40 caractères maximum. Vous pouvez enregistrer 20 configurations par jeu.</string>
+    <string name="selection_clear">Tout désélectionner</string>
+    <string name="selection_present">Qui est là ?</string>
+    <string name="selection_missing">Certains participants n’ont pas pu être ajoutés. Vérifiez l’ordre de jeu.</string>
+    <string name="collection_mine">Mes jeux</string>
+    <string name="collection_hint">Laissez cette liste vide pour inclure tous les jeux dans les suggestions et les votes.</string>
+    <string name="collection_all">Tous les jeux</string>
+    <string name="collection_none">Aucun de mes jeux ne convient à ce groupe.</string>
+    <string name="event_replay">Rejouer cet événement</string>
+</resources>

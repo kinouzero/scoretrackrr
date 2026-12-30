@@ -21,7 +21,16 @@ struct CorrectionEditor: View {
         VStack(alignment: .leading, spacing: 16) {
           Text(entry.label).font(.subheadline.bold()).matchBox()
           VStack(alignment: .leading, spacing: 12) {
-            if match.gameId == "flip-7", let bust = fields.first {
+            if let sector = fields.first(where: { $0.id == "sector" }),
+              let multiplier = fields.first(where: { $0.id == "multiplier" })
+            {
+              DartPad(sector: sector, multiplier: multiplier, values: $values, quick: .constant(false))
+                .onAppear {
+                  if values.isEmpty {
+                    values = ["sector": sector.value, "multiplier": multiplier.value]
+                  }
+                }
+            } else if match.gameId == "flip-7", let bust = fields.first {
               MatchField(field: bust, values: $values)
               if (values[bust.id] ?? bust.value) != "true" {
                 let count = fields.filter {

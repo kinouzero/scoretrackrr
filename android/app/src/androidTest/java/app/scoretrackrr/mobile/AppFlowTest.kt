@@ -402,8 +402,8 @@ class AppFlowTest {
             await(hasContentDescription(text(R.string.match_remove, person)))
         }
         save.assertIsEnabled().performClick()
-        await(hasContentDescription(text(R.string.score_change, name))).assertIsDisplayed()
-        for (person in players) pageItem(hasText(person))
+        val team = await(hasContentDescription(text(R.string.score_change, name))).assertIsDisplayed()
+        for (person in players) team.assert(hasText(person))
     }
 
     @Test fun dartsPracticeIsSearchableAndCanBeSavedWithoutCreatingAMatch() {
@@ -428,6 +428,26 @@ class AppFlowTest {
             await(hasText(text(R.string.games_empty)))
             navigate(R.string.matches)
             await(hasText(text(R.string.no_matches))).assertIsDisplayed()
+        }
+    }
+
+    @Test fun targetPracticeScoresOnlyTheSelectedRing() {
+        launch {
+            pageItem(button(R.string.lab_title)).performClick()
+            await(hasContentDescription(text(R.string.lab_challenge))).performClick()
+            await(button(R.string.lab_targets)).performClick()
+            pageItem(button(R.string.lab_start)).assertIsNotEnabled()
+            pageItem(button(R.string.lab_double)).performClick()
+            val twenty = hasText("20") and hasClickAction()
+            pageItem(twenty).performClick()
+            pageItem(button(R.string.lab_start)).performClick()
+            await(hasText("D20", substring = true))
+            pageItem(twenty).performClick()
+            pageItem(button(R.string.lab_single)).performClick()
+            pageItem(twenty).performClick()
+            pageItem(button(R.string.lab_miss)).performClick()
+            await(hasText(text(R.string.lab_finished)))
+            await(hasText("1/3"))
         }
     }
 
@@ -543,18 +563,156 @@ class AppFlowTest {
         }
     }
 
-    @Test fun yamsOffersLegalScoresAndHandsOverTheGrid() {
+    private fun startMatch(game: String, suspense: Boolean = false) {
+        navigate(R.string.players)
+        addPlayer("Ada")
+        addPlayer("Ben")
+        navigate(R.string.games)
+        pageItem(hasText(game) and hasClickAction()).performClick()
+        if (suspense) {
+            pageItem(button(R.string.match_setup)).performClick()
+            pageItem(hasText("Suspense mode · hide totals") and hasClickAction()).performClick()
+            pageItem(button(R.string.match_setup)).performClick()
+        }
+        for (name in listOf("Ada", "Ben")) {
+            pageItem(hasText(name) and hasClickAction()).performClick()
+            await(hasContentDescription(text(R.string.match_remove, name)))
+        }
+        await(button(R.string.match_create) and isEnabled()).performClick()
+    }
+
+    @Test fun quickDartRecordsTheSectorOnceAndResetsTheMultiplier() {
+        launch {
+            startMatch("X01")
+            pageItem(button(R.string.match_quick_entry)).performClick()
+            pageItem(hasText("Triple") and hasClickAction()).performClick()
+            pageItem(hasText("Bull (25)") and hasClickAction()).assertIsNotEnabled()
+            pageItem(hasText("20") and hasClickAction()).performClick()
+            await(hasText("241"))
+            pageItem(hasText("Single") and hasClickAction()).assertIsSelected()
+            pageItem(hasText("19") and hasClickAction()).performClick()
+            await(hasText("222"))
+            await(button(R.string.undo)).assertIsDisplayed().performClick()
+            await(hasText("241"))
+            val pinnedDart = hasClickAction() and !hasAnyAncestor(hasScrollToIndexAction())
+            await(hasText("T20") and pinnedDart).assertIsDisplayed().performClick()
+            await(hasText("Double") and hasClickAction() and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+            await(button(R.string.correction_save) and isEnabled()).performClick()
+            await(hasText("261"))
+            await(hasText("D20") and pinnedDart).assertIsDisplayed()
+        }
+    }
+
+    @Test fun searchRestoresTheNamedSetupAndItsLineup() {
         launch {
             navigate(R.string.players)
             addPlayer("Ada")
             addPlayer("Ben")
             navigate(R.string.games)
-            pageItem(hasText("Yams") and hasClickAction()).performClick()
-            for (name in listOf("Ada", "Ben")) {
-                pageItem(hasText(name) and hasClickAction()).performClick()
-                await(hasContentDescription(text(R.string.match_remove, name)))
+            pageItem(hasText("Qwixx") and hasClickAction()).performClick()
+            for (name in listOf("Ada", "Ben")) pageItem(hasText(name) and hasClickAction()).performClick()
+            await(hasContentDescription(text(R.string.match_save_setup)) and isEnabled()).performClick()
+            await(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("Midweek")
+            await(button(R.string.event_save) and isEnabled()).performClick()
+            navigate(R.string.games)
+        }
+        launch {
+            pageItem(hasSetTextAction()).performTextReplacement("Midweek")
+            pageItem(hasText("Midweek · Qwixx") and hasClickAction()).performClick()
+            await(button(R.string.match_create) and isEnabled()).assertIsDisplayed()
+            for (name in listOf("Ada", "Ben"))
+                pageItem(hasContentDescription(text(R.string.match_remove, name)))
+        }
+    }
+
+    @Test fun favoritesShortcutResetsAnAlreadyOpenCatalog() {
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            await(tab(text(R.string.games)))
+            for (name in listOf("421", "Mölkky")) {
+                val star = hasContentDescription(text(R.string.favorite) + " · " + name)
+                pageItem(star).assertIsOff().performClick()
+                await(star and isOn())
             }
-            await(button(R.string.match_create) and isEnabled()).performClick()
+            val search = hasSetTextAction()
+            pageItem(search).performTextReplacement("Yams")
+            await(hasText("Yams") and hasClickAction())
+            activity.onActivity {
+                it.startActivity(android.content.Intent(it, MainActivity::class.java)
+                    .setAction("xyz.scoretrackrr.kinou.OPEN_FAVORITES")
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
+            await(hasContentDescription(text(R.string.favorites)) and isOn()).assertIsDisplayed()
+            pageItem(hasText("421") and hasClickAction())
+            pageItem(hasText("Mölkky") and hasClickAction())
+            ui.onNode(hasText("Yams")).assertDoesNotExist()
+        }
+    }
+
+    @Test fun practiceShortcutOpensTrainingWithoutCreatingAMatch() {
+        val intent = android.content.Intent(app, MainActivity::class.java).setAction("xyz.scoretrackrr.kinou.OPEN_PRACTICE")
+        ActivityScenario.launch<MainActivity>(intent).use {
+            await(hasContentDescription(text(R.string.lab_challenge))).assertExists()
+        }
+    }
+
+    @Test fun suspenseRevealsRankingFromLastToFirst() {
+        launch {
+            startMatch("6 nimmt!", suspense = true)
+            pageItem(hasText(text(R.string.totals_hidden)))
+            pageItem(hasSetTextAction() and hasContentDescription("Ada", substring = true))
+                .performClick().apply {
+                    performTextReplacement("70")
+                    performImeAction()
+                }
+            await(isFocused() and hasContentDescription("Ben", substring = true))
+                .apply {
+                    performTextReplacement("4")
+                    performImeAction()
+                }
+            await(hasText("Record penalties") and hasClickAction()).performClick()
+            await(button(R.string.reveal_place)).performClick()
+            await(hasText("#2 Ada"))
+            ui.onNode(button(R.string.rematch)).assertDoesNotExist()
+            await(button(R.string.reveal_winners)).performClick()
+            pageItem(button(R.string.rematch))
+
+            // A correction can reopen the match. The next finish must hide the podium again.
+            fun correctPenalty(sequence: Int, penalty: String) {
+                pageItem(hasContentDescription(text(R.string.correction_title, sequence))).performClick()
+                await(hasSetTextAction() and hasContentDescription("Ada", substring = true))
+                    .performTextReplacement(penalty)
+                await(button(R.string.correction_save) and isEnabled()).performClick()
+            }
+            correctPenalty(3, "50")
+            await(hasText(text(R.string.totals_hidden)))
+            correctPenalty(4, "80")
+            await(button(R.string.reveal_place)).assertIsDisplayed()
+            ui.onNode(button(R.string.rematch)).assertDoesNotExist()
+        }
+    }
+
+    @Test fun roundFieldsHandOffFocusAndFinishInPlayerOrder() {
+        launch {
+            startMatch("6 nimmt!")
+            pageItem(hasSetTextAction() and hasContentDescription("Ada", substring = true))
+                .performClick().apply {
+                    performTextReplacement("3")
+                    performImeAction()
+                }
+            await(isFocused() and hasContentDescription("Ben", substring = true))
+                .apply {
+                    performTextReplacement("7")
+                    performImeAction()
+                }
+            ui.onNode(isFocused() and hasSetTextAction()).assertDoesNotExist()
+            ui.onNode(hasText("3") and hasSetTextAction()).assertExists()
+            ui.onNode(hasText("7") and hasSetTextAction()).assertExists()
+        }
+    }
+
+    @Test fun yamsOffersLegalScoresAndHandsOverTheGrid() {
+        launch {
+            startMatch("Yams")
             val ada = hasContentDescription("Ada Twos") and hasClickAction()
             val ben = hasContentDescription("Ben Twos") and hasClickAction()
             await(ada).performScrollTo().performClick()
@@ -564,7 +722,7 @@ class AppFlowTest {
             ui.onNode(hasText("3") and hasClickAction()).assertDoesNotExist()
             ui.onNode(points).performClick()
             val save = hasText("Category score") and hasClickAction() and !isSelectable()
-            await(save and isEnabled()).performScrollTo().performClick()
+            await(save and isEnabled()).assertIsDisplayed().performClick()
             await(ben).performScrollTo().assertIsDisplayed()
             ui.onNode(ada).assertDoesNotExist()
         }
@@ -595,10 +753,12 @@ class AppFlowTest {
             await(button(R.string.match_create)).assertIsDisplayed().assertIsEnabled().performClick()
             await(hasText(text(R.string.match_turn, "Ada")))
             pageItem(hasText(text(R.string.state_active)))
-            pageItem(button(R.string.undo)).assertIsNotEnabled()
+            pageItem(button(R.string.match_undo_score)).assertIsNotEnabled()
+            await(hasContentDescription(text(R.string.match_show_nav))).performClick()
+            await(hasContentDescription(text(R.string.match_hide_nav))).performClick()
             recordThrow(9)
             score("Ada", 9, "Ben")
-            pageItem(button(R.string.undo)).assertIsEnabled().performClick()
+            await(button(R.string.undo)).assertIsDisplayed().assertIsEnabled().performClick()
             score("Ada", 0, "Ada")
             recordThrow(12)
             score("Ada", 12, "Ben")
@@ -612,9 +772,18 @@ class AppFlowTest {
             navigate(R.string.matches)
             pageItem(button(R.string.resume)).performClick()
             score("Ada", 12, "Ben")
+            pageItem(hasText(text(R.string.back_in_play)))
+            pageItem(button(R.string.outdoor_mode)).performClick()
+            ui.onNode(button(R.string.outdoor_mode)).assertIsSelected()
+            pageItem(button(R.string.outdoor_mode)).performClick()
             recordThrow(8)
+            ui.onNode(hasText(text(R.string.back_in_play))).assertDoesNotExist()
             score("Ben", 8, "Ada")
             pageItem(hasText(text(R.string.match_history)))
+            pageItem(hasContentDescription(text(R.string.match_expand_history))).performClick()
+            pageItem(hasContentDescription(text(R.string.match_collapse_history))).performClick()
+            pageItem(button(R.string.match_undo_score)).assertIsEnabled().performClick()
+            score("Ben", 0, "Ben")
             pageItem(button(R.string.pause)).performClick()
             await(button(R.string.resume))
             verifyHistoryActions()
@@ -655,8 +824,7 @@ class AppFlowTest {
         pageItem(choice).performClick()
         await(choice and isSelected())
         val submit = (hasText("Record throw") or hasText("Enregistrer le lancer")) and hasClickAction()
-        pageItem(submit)
-        await(submit and isEnabled()).performClick()
+        await(submit and isEnabled()).assertIsDisplayed().performClick()
     }
 
     private fun score(player: String, value: Int, next: String) {

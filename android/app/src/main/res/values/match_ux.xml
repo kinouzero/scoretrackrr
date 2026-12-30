@@ -1,0 +1,11 @@
+<resources>
+    <string name="match_show_nav">Show navigation</string>
+    <string name="match_hide_nav">Hide navigation</string>
+    <string name="match_undo_score">Correct score</string>
+    <string name="match_score_saved">Score saved</string>
+    <string name="match_quick_entry">Quick entry</string>
+    <string name="match_quick_tip">Choose a multiplier, then tap a sector to score.</string>
+    <string name="match_expand_history">Show full history</string>
+    <string name="match_collapse_history">Show latest action only</string>
+    <string name="match_winner">Winner</string>
+</resources>

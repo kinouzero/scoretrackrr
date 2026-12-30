@@ -21,7 +21,7 @@ import org.json.JSONObject
 
 @Composable
 internal fun SkullEntry(fields: List<JSONObject>, values: MutableMap<String,String>, bids: Boolean) {
-    val wide = wideScreen()
+    val wide = wideScore()
     if (bids) {
         MatchGrid(fields, if (wide) 2 else 1) { field -> Counter(field, values) }
         return
@@ -48,7 +48,7 @@ internal fun FlipCards(fields: List<JSONObject>, values: MutableMap<String,Strin
         Title(tr(R.string.match_f7_cards), Modifier.weight(1f))
         Muted(tr(R.string.match_count, count, 7))
     }
-    MatchGrid(cards, if (wideScreen()) 7 else 5) { field ->
+    MatchGrid(cards, if (wideScore()) 7 else 5) { field ->
         val checked = field.value(values) == "true"
         MatchChoice(field.id.removePrefix("card"), checked, count < 7 || checked, true) {
             values[field.id] = (!checked).toString()
@@ -64,7 +64,7 @@ internal fun FlipCards(fields: List<JSONObject>, values: MutableMap<String,Strin
     val modifiers = fields.filterNot { it.id.startsWith("card") }
     if (modifiers.isNotEmpty()) {
         Title(tr(R.string.match_f7_modifiers))
-        MatchGrid(modifiers, if (screenWidth() >= 400.dp) 6 else 3) { field ->
+        MatchGrid(modifiers, if (scoreWidth() >= 400.dp) 6 else 3) { field ->
             val checked = field.value(values) == "true"
             MatchChoice(if (field.id == "double") tr(R.string.match_f7_twice) else field.label, checked, filled = true) { values[field.id] = (!checked).toString() }
         }
@@ -77,7 +77,7 @@ internal fun DiceRoll(fields: List<JSONObject>, values: MutableMap<String, Strin
     val kept = fields.filter { it.id.startsWith("keep") }
     val colors = MaterialTheme.colorScheme
     Title(tr(R.string.match_throw))
-    MatchGrid(dice.indices.toList(), if (screenWidth() >= 580.dp) 6 else 3) { i ->
+    MatchGrid(dice.indices.toList(), if (scoreWidth() >= 580.dp) 6 else 3) { i ->
         val field = dice[i]
         val keep = kept.getOrNull(i)
         val checked = keep?.value(values) == "true"
@@ -150,7 +150,7 @@ internal fun YamsPoints(scores: YamsScores, values: MutableMap<String, String>, 
     val zero = tr(R.string.match_zero_points)
     Title(scores.label ?: points.label)
     if (scores.buttons) {
-        MatchGrid(scores.choices, if (wideScreen()) 6 else 3) { number ->
+        MatchGrid(scores.choices, if (wideScore()) 6 else 3) { number ->
             MatchChoice(number.toString(), scores.raw == number.toString(), enabled, filled = true,
                 description = if (number == 0) zero else null) { values[points.id] = number.toString() }
         }
@@ -186,7 +186,7 @@ internal fun YamsTotals(match: JSONObject) {
                 .heightIn(min = 40.dp).padding(horizontal = 10.dp).semantics(mergeDescendants = true) { selected = current },
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val ink = if (current) colors.onPrimary else colors.onSurface
-                if (current) Icon(LineIcons.Play, null, Modifier.size(15.dp), tint = ink)
+                if (current) MatchAvatar(row, 24)
                 Text(row.name, Modifier.widthIn(max = 132.dp), color = ink, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                 Text(row.getString("score"), color = ink, fontWeight = FontWeight.Bold)

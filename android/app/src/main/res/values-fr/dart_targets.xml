@@ -1,0 +1,7 @@
+<resources>
+    <string name="match_correct_dart">Corriger la fléchette %1$d</string>
+    <string name="lab_targets">Entraînement ciblé</string>
+    <string name="lab_targets_help">Choisissez jusqu’à 12 cibles dans l’ordre. Chaque joueur lance trois fléchettes par cible et marque un point par tir dans la zone exacte. Jouez en solo ou ajoutez des joueurs pour comparer vos résultats.</string>
+    <string name="lab_target_sequence">Ordre des cibles</string>
+    <string name="lab_target_players">Joueurs du défi</string>
+</resources>

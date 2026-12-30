@@ -1,6 +1,5 @@
 <resources>
     <string name="match_favorite_setup">Configuration favorite</string>
-    <string name="match_setup_hint">Reprenez les paramètres et l’ordre de jeu enregistrés.</string>
     <string name="match_apply">Appliquer</string>
     <string name="match_prepare">Préparer une partie de %1$s</string>
     <string name="match_setup">Paramètres de partie</string>

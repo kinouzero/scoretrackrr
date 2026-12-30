@@ -1,0 +1,17 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="resume" android:icon="@drawable/shortcut_resume"
+        android:shortcutShortLabel="@string/shortcut_resume">
+        <intent android:action="xyz.scoretrackrr.kinou.OPEN_RECENT"
+            android:targetPackage="xyz.scoretrackrr.kinou" android:targetClass="app.scoretrackrr.mobile.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="favorite" android:icon="@drawable/shortcut_favorite"
+        android:shortcutShortLabel="@string/shortcut_favorite">
+        <intent android:action="xyz.scoretrackrr.kinou.OPEN_FAVORITES"
+            android:targetPackage="xyz.scoretrackrr.kinou" android:targetClass="app.scoretrackrr.mobile.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="practice" android:icon="@drawable/shortcut_practice"
+        android:shortcutShortLabel="@string/shortcut_practice">
+        <intent android:action="xyz.scoretrackrr.kinou.OPEN_PRACTICE"
+            android:targetPackage="xyz.scoretrackrr.kinou" android:targetClass="app.scoretrackrr.mobile.MainActivity" />
+    </shortcut>
+</shortcuts>

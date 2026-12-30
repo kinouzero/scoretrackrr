@@ -63,7 +63,7 @@ private func formatHint(_ format: String) -> String {
   }
 }
 
-private struct CompetitionBrowser: View {
+struct CompetitionBrowser: View {
   @EnvironmentObject private var store: ScoreStore
   @Environment(\.dismiss) private var dismiss
   @State var selected = ""
@@ -80,13 +80,13 @@ private struct CompetitionBrowser: View {
       NavigationStack {
         Group {
           if showsForm {
-            NewCompetition { id in
+            NewCompetition(template: event, library: store.library) { id in
               selected = id
               creating = false
             }
           } else if let event {
             CompetitionDetail(
-              event: event, launch: { setup = $0 },
+              event: event, launch: { setup = $0 }, replay: { creating = true },
               show: { record in
                 store.show(record)
                 if store.openMatch == record.id { dismiss() }
@@ -133,7 +133,7 @@ private struct CompetitionBrowser: View {
           if creating || event != nil {
             ToolbarItem(placement: .cancellationAction) {
               Button {
-                selected = ""
+                if !creating { selected = "" }
                 creating = false
               } label: {
                 Label(L("Back"), systemImage: "chevron.left")
@@ -165,6 +165,23 @@ private struct NewCompetition: View {
   @State private var firstDay = Date()
   @State private var game = ""
   let created: (String) -> Void
+  private let repeatID: String?
+  private let missingMembers: Bool
+
+  init(template: Competition?, library: Library, created: @escaping (String) -> Void) {
+    self.created = created
+    repeatID = template?.id
+    let grouped = template?.teams == true && template?.format != "melee"
+    let available = Set(grouped ? library.teams.map(\.id) : library.players.map(\.id))
+    let previous = template?.members ?? []
+    let present = previous.filter(available.contains)
+    missingMembers = previous.count != present.count
+    _members = State(initialValue: present)
+    _teams = State(initialValue: grouped)
+    _format = State(initialValue: template?.format ?? "night")
+    _game = State(initialValue: template?.gameId ?? "")
+    _name = State(initialValue: template?.name ?? "")
+  }
 
   private var options: [Choice] {
     if teams { return store.library.teams.map { Choice(id: $0.id, name: $0.name) } }
@@ -239,6 +256,10 @@ private struct NewCompetition: View {
             displayedComponents: .date)
         }
       }.setupRow()
+      if missingMembers {
+        Text(L("Some saved participants could not be added. Check the playing order."))
+          .font(.footnote).foregroundStyle(Color.negative).setupRow()
+      }
       if !melee { PeopleTabs(teams: $teams).setupRow() }
       if let teamIssue {
         Text(teamIssue).font(.footnote).foregroundStyle(Color.negative).setupRow()
@@ -258,13 +279,13 @@ private struct NewCompetition: View {
     .toolbar {
       ToolbarItem(placement: .confirmationAction) {
         Button {
-          let reply = store.run(
-            "competition",
-            [
-              "name": name, "format": format,
-              "gameId": format == "night" ? "" : choice?.id ?? "", "teams": teams,
-              "members": members, "firstDay": calendarDay(firstDay),
-            ])
+          var request: [String: Any] = [
+            "name": name, "format": format,
+            "gameId": format == "night" ? "" : choice?.id ?? "", "teams": teams,
+            "members": members, "firstDay": calendarDay(firstDay),
+          ]
+          request["repeatId"] = repeatID
+          let reply = store.run("competition", request)
           if let id = reply?.savedId { created(id) }
         } label: {
           Label(L("Save"), systemImage: "checkmark")
@@ -284,6 +305,7 @@ private struct CompetitionDetail: View {
   @State private var page = 0
   let event: Competition
   let launch: (Game) -> Void
+  let replay: () -> Void
   let show: (MatchRecord) -> Void
   let removed: () -> Void
   private var championship: Bool { event.format == "championship" }
@@ -351,6 +373,9 @@ private struct CompetitionDetail: View {
           }
           Text(formatHint(event.format)).font(.footnote).foregroundStyle(.secondary)
         }.card()
+        Button(action: replay) {
+          Label(L("Replay event"), systemImage: "arrow.counterclockwise")
+        }.buttonStyle(ActionStyle(outline: true))
         if !event.played.isEmpty { history }
         if (event.format == "night" || championship) && !event.finished && event.pending == nil
           && !event.played.isEmpty
@@ -470,28 +495,40 @@ private struct FixtureControls: View {
   let next: Competition.Fixture
   let games: [Game]
   let launch: (Game) -> Void
+  @State private var owned = GameCollection.read()
   @State private var voting = false
   @State private var selected = ""
   private var count: Int { next.vote?.count ?? 0 }
   private var results: [Competition.Vote.Tally] { next.vote?.results ?? [] }
 
   var body: some View {
+    let ballot = games.filter { owned.isEmpty || owned.contains($0.id) }
+    if event.format == "night" && next.vote == nil && !voting {
+      GameCollection(owned: $owned)
+      if ballot.isEmpty { Text(L("None of my games fit this lineup.")) }
+    }
     if (voting || next.vote != nil) && count < next.ids.count {
+      if ballot.isEmpty {
+        Text(L("None of my games fit this lineup."))
+        GameCollection(owned: $owned)
+      }
       Label(L("Pass to") + " · " + next.names[count], systemImage: "person.fill")
         .font(.headline).foregroundStyle(Color.ocean)
       ChoiceMenu(
         title: L("Vote") + " \(count + 1) / \(next.ids.count)",
         choices: [Choice(id: "", name: L("Choose a game"))]
-          + games.map { Choice(id: $0.id, name: $0.name) },
+          + ballot.map { Choice(id: $0.id, name: $0.name) },
         selected: $selected)
       Button {
         submit(selected)
       } label: {
         Label(L("Confirm vote"), systemImage: "checkmark.circle.fill")
-      }.buttonStyle(ActionStyle(primary: true)).disabled(!games.contains { $0.id == selected })
+      }.buttonStyle(ActionStyle(primary: true)).disabled(!ballot.contains { $0.id == selected })
     } else {
       let leaders = results.filter { $0.count == results.first?.count }.map(\.id)
-      let options = games.filter { leaders.isEmpty || leaders.contains($0.id) }
+      let options = leaders.isEmpty
+        ? (event.format == "night" ? ballot : games)
+        : games.filter { leaders.contains($0.id) }
       if !results.isEmpty {
         Text(L("Votes")).font(.headline)
         ForEach(results) { item in
@@ -503,7 +540,7 @@ private struct FixtureControls: View {
         }
         if leaders.count > 1 { Text(L("Choose a tied game or start a new vote.")).font(.footnote) }
       }
-      if let game = options.first(where: { $0.id == selected }) ?? options.first {
+      if let game = next.preferredGame(in: options, selected: selected, played: event.played.count) {
         if options.count > 1 {
           ChoiceMenu(
             title: L("Game"), choices: options.map { Choice(id: $0.id, name: $0.name) },
@@ -522,7 +559,7 @@ private struct FixtureControls: View {
       } label: {
         Label(L("Clear vote"), systemImage: "arrow.counterclockwise")
       }.buttonStyle(ActionStyle(outline: true))
-    } else if event.format == "night" && games.count > 1 {
+    } else if event.format == "night" && ballot.count > 1 {
       Button {
         voting = true
         selected = ""

@@ -74,7 +74,7 @@ final class ScoreOutput {
       silence()
     }
     if announcements, store.foreground, !store.listening,
-      let match = current,
+      let match = current, match.suspense != true,
       ["score", "correct", "board", "undo", "create", "resume", "rematch", "remote", "handoff"]
         .contains(operation),
       match.revision != previousMatch?.revision || match.id != previousMatch?.id

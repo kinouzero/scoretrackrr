@@ -41,6 +41,20 @@ interface Options extends GameLineup {
   rules: string;
 }
 
+// Only cumulative score sheets where players can still play without a running total.
+const suspenseGames = new Set([
+  '6-qui-prend',
+  'skyjo',
+  'rummy',
+  'uno',
+  'dominoes',
+  'scrabble',
+  'tarot',
+  'belote',
+  'skull-king',
+  'flip-7',
+]);
+
 // Options and translated rules only depend on the built-in game and language.
 const catalogOptions = new Map<string, Options>();
 export function gameOptions(gameId: string, lang: Lang): Options {
@@ -48,6 +62,8 @@ export function gameOptions(gameId: string, lang: Lang): Options {
   let spec = catalogOptions.get(key);
   if (!spec) {
     spec = buildOptions(gameId, lang);
+    if (suspenseGames.has(gameId))
+      spec.options.push(toggle('suspense', labels(lang)('native.suspense')));
     catalogOptions.set(key, spec);
   }
   return spec;
@@ -314,6 +330,7 @@ export function configuredRules(
   const on = (key: string) => v[key] === 'true';
   const mode = teams ? 'teams' : 'individual';
   const settings: Record<string, JsonValue> = {};
+  if (suspenseGames.has(gameId) && on('suspense')) settings.suspense = true;
   let version: GameVersionRecord;
   if (isScoreSheet(gameId)) version = scoreSheetVersion(gameId, at);
   else

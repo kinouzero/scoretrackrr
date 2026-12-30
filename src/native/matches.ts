@@ -1,4 +1,4 @@
-import { formByParticipant } from './performance';
+import { formByParticipant, partnerships, strongest } from './performance';
 import { audienceScore } from './audience';
 import { celebration, scorecard } from './board';
 import { remoteRules } from './remote';
@@ -98,6 +98,8 @@ export function summary(
 ) {
   const { totals, winnerIds } = projection(lib, m);
   // The darts heading already identifies the game and, for X01, the starting score.
+  const suspense = m.settingsSnapshot.suspense === true;
+  const concealed = suspense && m.status !== 'finished';
   const tags = matchOptions(m)
     .filter(({ key }) => key !== 'x01' && key !== 'cricket')
     .map(({ key, values }) => translate('matchOptions.' + key, values, lang));
@@ -120,7 +122,8 @@ export function summary(
     participants: roster.map((s) => s.name).join(' · '),
     tags,
     options: tags.join(' · '),
-    summary: scoreLine(roster, totals),
+    suspense: suspense || undefined,
+    summary: concealed ? translate('native.hiddenTotals', {}, lang) : scoreLine(roster, totals),
     winnerNames:
       m.status === 'finished'
         ? roster.filter((s) => winnerIds?.includes(s.id)).map((s) => s.name)
@@ -129,7 +132,10 @@ export function summary(
       m.status === 'in_progress' && m.rulesSnapshot.gameId === 'times-up'
         ? ((journal(lib, m).state as TimesUpState).deadline ?? undefined)
         : undefined,
-    liveScores: m.status === 'in_progress' ? roster.map((side) => totals[side.id] ?? 0) : undefined,
+    liveScores:
+      !concealed && m.status === 'in_progress'
+        ? roster.map((side) => totals[side.id] ?? 0)
+        : undefined,
   };
 }
 // A translated label or a row count cannot distinguish two edits of the same turn.
@@ -165,24 +171,50 @@ export function revisions(m: MatchRecord, { audit }: JournalView, waiting = fals
 
 const HISTORY_PAGE_SIZE = 10;
 
+function historyEntry(m: MatchRecord, view: JournalView) {
+  const edit = correctionForms(m, view);
+  return (entry: JournalView['audit'][number]) => ({
+    sequence: entry.event.sequence,
+    kind: entry.action.type,
+    timestamp: entry.event.timestamp,
+    superseded: entry.supersededBy !== undefined,
+    label: journalEntryLabel(m, entry),
+    correction: edit(entry)?.fields,
+  });
+}
+
+// Corrections replace a slot in place. Its latest revision need not be adjacent
+// to the other throws, or even on the first page of history.
+function dartCorrections(
+  m: MatchRecord,
+  view: JournalView,
+  firstPage: ReturnType<typeof historyPage>,
+  revisions?: string[],
+) {
+  if (!revisions?.length || m.status !== 'in_progress') return;
+  let olderEntry: ReturnType<typeof historyEntry> | undefined;
+  return revisions.map((id) => {
+    let index = view.audit.length - 1;
+    while (index >= 0 && view.audit[index]!.event.id !== id) index--;
+    const visible = firstPage.entries[view.audit.length - 1 - index];
+    if (visible) return visible;
+    const current = view.audit[index];
+    validateRecord(!!current);
+    olderEntry ??= historyEntry(m, view);
+    return olderEntry(current);
+  });
+}
+
 export function historyPage(m: MatchRecord, view: JournalView, page: number) {
   const { audit } = view;
   const total = audit.length;
   const pages = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
   validateRecord(Number.isSafeInteger(page) && page >= 0 && page < pages);
   const end = total - page * HISTORY_PAGE_SIZE;
-  const edit = correctionForms(m, view);
   const entries = audit
     .slice(Math.max(0, end - HISTORY_PAGE_SIZE), end)
     .reverse()
-    .map((entry) => ({
-      sequence: entry.event.sequence,
-      kind: entry.action.type,
-      timestamp: entry.event.timestamp,
-      superseded: entry.supersededBy !== undefined,
-      label: journalEntryLabel(m, entry),
-      correction: edit(entry)?.fields,
-    }));
+    .map(historyEntry(m, view));
   return { page, pages, total, entries };
 }
 
@@ -213,14 +245,16 @@ export function places(lib: Library, m: MatchRecord, ordered?: ScoreEventRecord[
   return answer;
 }
 
+function isScoreEntry(gameId: string, entry: JournalView['audit'][number]) {
+  const values = recorded(entry.action)?.values;
+  if (!values || values.nextRound || values.nextLeg) return false;
+  return gameId !== 'times-up' || values.points !== undefined;
+}
+
 function scoreCount(gameId: string, audit: JournalView['audit']) {
   let count = 0;
   for (const entry of audit) {
-    if (entry.supersededBy) continue;
-    const values = recorded(entry.action)?.values;
-    if (!values || values.nextRound || values.nextLeg) continue;
-    if (gameId === 'times-up' && values.points === undefined) continue;
-    count++;
+    if (!entry.supersededBy && isScoreEntry(gameId, entry)) count++;
   }
   return count;
 }
@@ -242,6 +276,7 @@ function matchCard(
     : { round: '', actions: [], hint: '' };
   // Keep the seat order for turns, grids and corrections. Only result views sort by rank.
   const finalRanks = m.status === 'finished' ? places(lib, m) : undefined;
+  const hidden = row.suspense && m.status !== 'finished';
   const players = sides(m).map(({ id, name }) => {
     const person = m.playersSnapshot.find((p) => p.id === id);
     return {
@@ -253,27 +288,46 @@ function matchCard(
       avatar: person?.avatar,
       grid: display.grid?.[id],
       progress:
-        target > 0 ? Math.max(0, Math.min(1, view.projection.totals[id]! / target)) : undefined,
+        !hidden && target > 0
+          ? Math.max(0, Math.min(1, view.projection.totals[id]! / target))
+          : undefined,
       id,
       name,
-      score: String(view.projection.totals[id]),
+      score: hidden ? '—' : String(view.projection.totals[id]),
       active: ongoing && display.active === id,
-      detail: [view.projection.winnerIds?.includes(id) ? '🏆' : '', display.details?.[id]]
-        .filter(Boolean)
-        .join(' '),
+      detail: hidden
+        ? ''
+        : [view.projection.winnerIds?.includes(id) ? '🏆' : '', display.details?.[id]]
+            .filter(Boolean)
+            .join(' '),
     };
   });
+  // Pause, resume, undo and a long history must not hide the last effective score.
+  let lastScore;
+  if (ongoing && !hidden) {
+    for (let i = view.audit.length - 1; i >= 0; i--) {
+      const entry = view.audit[i]!;
+      if (!entry.supersededBy && isScoreEntry(m.rulesSnapshot.gameId, entry)) {
+        lastScore = journalEntryLabel(m, entry);
+        break;
+      }
+    }
+  }
   const party = partyView(lib, m, view);
+  const latest = view.audit.at(-1);
+  const history = historyPage(m, view, 0);
   return {
     ...row,
     ...revisions(m, view, !!pendingOwner),
+    lastScore,
     reaction: matchReaction(m, view),
     celebration: celebration(m, view),
     party,
     remote: party ? remoteRules(m, { actions: [] }) : remoteRules(m, display),
     dealer: dealer(m, view.state),
     canUndo: undoTarget(m, view) !== undefined,
-    history: historyPage(m, view, 0),
+    latestIsScore: latest?.action.type === 'record' && isScoreEntry(m.rulesSnapshot.gameId, latest),
+    history,
     highlights:
       m.status === 'finished'
         ? {
@@ -291,6 +345,7 @@ function matchCard(
     checkoutPage: display.checkoutPage ?? 0,
     checkoutTotal: display.checkoutTotal ?? 0,
     dartsThrown: display.dartsThrown ?? [],
+    dartCorrections: dartCorrections(m, view, history, display.dartRevisions),
     lastThrower: display.lastThrower,
     visit: display.visit,
     seconds: display.seconds,
@@ -321,7 +376,7 @@ function presentMatch(lib: Library, m: MatchRecord, lang: Lang, checkoutPage = 0
     match: {
       ...card,
       series: seriesScore(lib, m, series),
-      audience: audienceScore(card, m, view.state, lang),
+      audience: row.suspense ? undefined : audienceScore(card, m, view.state, lang),
     },
   };
 }
@@ -332,8 +387,10 @@ export function detail(lib: Library, m: MatchRecord, lang: Lang, checkoutPage = 
 
 function rankings(
   results: MatchResult[],
+  lineups: Map<MatchResult, MatchRecord['teamsSnapshot']>,
   scores?: Map<MatchResult, Readonly<Record<string, number>>>,
 ) {
+  const pairs = partnerships(results, lineups);
   const rows = (scope: Scope) => {
     const { forms, rivals } = formByParticipant(results, scope, scores);
     return standings(results, scope).map((row) => {
@@ -345,17 +402,29 @@ function rankings(
         ...opponent,
         recent: rivals.get(row.id)?.get(opponent.id),
       }));
-      return { ...row, opponents, recent, form: { current, best, trend, bestPoints } };
+      const rival = strongest(opponents, (entry) => entry.losses);
+      const partner =
+        scope === 'players'
+          ? strongest(pairs.get(row.id)?.values() ?? [], (entry) => entry.wins)
+          : undefined;
+      return {
+        ...row,
+        opponents,
+        recent,
+        form: { current, best, trend, bestPoints, rival, partner },
+      };
     });
   };
   return { stats: rows('players'), teamStats: rows('teams') };
 }
 function stats(lib: Library, lang: Lang, completed: MatchRecord[]) {
   const scores = new Map<MatchResult, Readonly<Record<string, number>>>();
+  const lineups = new Map<MatchResult, MatchRecord['teamsSnapshot']>();
   const results = completed.map((m) => {
     const { winnerIds, totals } = projection(lib, m);
     const result = matchResult(m, winnerIds ?? [], totals);
     result.gameName = gameName(result.gameId, lang);
+    lineups.set(result, m.teamsSnapshot);
     scores.set(result, totals);
     return result;
   });
@@ -366,9 +435,21 @@ function stats(lib: Library, lang: Lang, completed: MatchRecord[]) {
     buckets.set(result.gameId, group);
   }
   const byGame = Object.fromEntries(
-    [...buckets].map(([id, group]) => [id, rankings(group, scores)]),
+    [...buckets].map(([id, group]) => [id, rankings(group, lineups, scores)]),
   );
-  return { ...rankings(results), results, byGame };
+  // With a single game, the opponents, streaks and partnerships are identical.
+  // Personal point records still belong only to the per-game table.
+  if (buckets.size === 1) {
+    const only = byGame[results[0]!.gameId]!;
+    const overall = (rows: typeof only.stats) =>
+      rows.map((row) =>
+        row.form.bestPoints === undefined
+          ? row
+          : { ...row, form: { ...row.form, bestPoints: undefined } },
+      );
+    return { stats: overall(only.stats), teamStats: overall(only.teamStats), results, byGame };
+  }
+  return { ...rankings(results, lineups), results, byGame };
 }
 
 function newestFirst(a: MatchRecord, b: MatchRecord) {
@@ -442,15 +523,13 @@ export function createMatchList() {
       const seriesId = series.get(m.id);
       return seriesId ? { ...row.value, seriesId } : row.value;
     });
-    const quick: Record<string, string> = {};
+    const quick: Record<string, MatchRecord> = {};
     for (const m of ordered) {
       const game = catalogGameId(m.rulesSnapshot);
-      if (
-        !quick[game] &&
-        (m.status === 'finished' || m.status === 'paused') &&
-        rematchRoster(roster, m)
-      )
-        quick[game] = m.id;
+      if (quick[game] || (m.status !== 'finished' && m.status !== 'paused')) continue;
+      const lineup = rematchRoster(roster, m);
+      if (lineup)
+        quick[game] = { ...m, playersSnapshot: lineup.players, teamsSnapshot: lineup.teams };
     }
     const completed = ordered.filter((m) => m.status === 'finished');
     if (

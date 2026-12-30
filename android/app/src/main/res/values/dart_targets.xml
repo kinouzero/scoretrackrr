@@ -1,0 +1,7 @@
+<resources>
+    <string name="match_correct_dart">Correct dart %1$d</string>
+    <string name="lab_targets">Target practice</string>
+    <string name="lab_targets_help">Pick up to 12 targets in order. Each player gets three darts per target and one point per exact hit. Play solo or add players to compare results.</string>
+    <string name="lab_target_sequence">Target sequence</string>
+    <string name="lab_target_players">Challenge players</string>
+</resources>

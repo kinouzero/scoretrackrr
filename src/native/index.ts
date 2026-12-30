@@ -68,7 +68,7 @@ import {
   receive,
   releaseVisit,
   resetVisit,
-  completedVisit,
+  revisedVisit,
   restoreVisits,
   rememberVisit,
 } from './ble';
@@ -150,7 +150,8 @@ export function createSession() {
       let lib = op === 'init' ? openLibrary(req.state) : read ? current! : fork(current!);
       let changed = !read;
       const marker = pendingFor(lib, id);
-      const visit = marker && lastVisit.id !== id ? { ...marker, locked: true } : lastVisit;
+      const visit =
+        marker && lastVisit.id !== id ? { ...marker, locked: true, physical: true } : lastVisit;
       let nextVisit = visit;
       let boardWrites: number[][] | undefined;
       let sound: string | undefined;
@@ -239,6 +240,7 @@ export function createSession() {
             req.members,
             req.gameId,
             req.firstDay,
+            req.repeatId,
           );
           break;
         case 'voteNight':
@@ -307,34 +309,33 @@ export function createSession() {
               match = resume(lib, m);
               nextVisit = visit.id === id && visit.locked ? visit : resetVisit(m.id);
               break;
-            case 'remote': {
-              validateRecord(m.status === 'in_progress' && typeof req.entryRevision === 'string');
-              if (req.action === 'next') {
-                validateRecord(m.rulesSnapshot.gameId === 'darts');
-                const result = receive(lib, m, 'BTN@', visit);
-                match = result.match;
-                nextVisit = result.visit;
-                boardWrites = result.boardWrites;
-                sound = result.sound;
-                if (match === m) lib.data.exportedAt = current!.data.exportedAt;
-              } else {
-                validateRecord(req.action === 'undo' || (req.action === 'score' && !waiting));
-                match =
-                  req.action === 'undo'
-                    ? undo(lib, m)
-                    : append(lib, m, remoteScore(m, journal(lib, m), req));
-                nextVisit = resetVisit(m.id);
-                if (m.rulesSnapshot.gameId === 'darts' && match.status === 'in_progress')
-                  boardWrites = receive(lib, match, 'READY', nextVisit).boardWrites;
-              }
-              break;
-            }
             case 'undo':
-              match = undo(lib, m);
-              nextVisit = resetVisit(m.id);
-              if (m.rulesSnapshot.gameId === 'darts')
+            case 'remote': {
+              if (op === 'remote') {
+                validateRecord(m.status === 'in_progress' && typeof req.entryRevision === 'string');
+                if (req.action === 'next') {
+                  validateRecord(m.rulesSnapshot.gameId === 'darts');
+                  const result = receive(lib, m, 'BTN@', visit);
+                  match = result.match;
+                  nextVisit = result.visit;
+                  boardWrites = result.boardWrites;
+                  sound = result.sound;
+                  if (match === m) lib.data.exportedAt = current!.data.exportedAt;
+                  break;
+                }
+                validateRecord(req.action === 'undo' || (req.action === 'score' && !waiting));
+              }
+              if (op === 'undo' || req.action === 'undo') {
+                match = undo(lib, m);
+                nextVisit = revisedVisit(lib, match, visit, 'undo');
+              } else {
+                match = append(lib, m, remoteScore(m, journal(lib, m), req));
+                nextVisit = resetVisit(m.id);
+              }
+              if (m.rulesSnapshot.gameId === 'darts' && match.status === 'in_progress')
                 boardWrites = receive(lib, match, 'READY', nextVisit).boardWrites;
               break;
+            }
             case 'rematch':
               match = rematch(lib, m);
               dealCards(lib, match, undefined, m.id);
@@ -347,6 +348,10 @@ export function createSession() {
               if (visit.id === id) nextVisit = resetVisit();
               break;
             case 'preview': {
+              const show = (line: string) =>
+                m.settingsSnapshot.suspense === true
+                  ? translate('native.hiddenTotals', {}, lang)
+                  : line;
               if (req.action === 'correct') {
                 const { revision, sequence, ...input } = values;
                 const view = journal(lib, m);
@@ -354,11 +359,11 @@ export function createSession() {
                 const actions = corrections(m, view, Number(sequence), input);
                 const { next, line } = preview(lib, m, actions);
                 validateCompetitionEdit(lib, next);
-                return JSON.stringify({ ok: true, preview: line });
+                return JSON.stringify({ ok: true, preview: show(line) });
               }
               validateRecord(!waiting || req.action === 'nextLeg');
               const actions = commands(m, journal(lib, m), req.action, values);
-              return JSON.stringify({ ok: true, preview: preview(lib, m, actions).line });
+              return JSON.stringify({ ok: true, preview: show(preview(lib, m, actions).line) });
             }
             case 'correct': {
               validateRecord(req.revision !== undefined && req.sequence !== undefined);
@@ -366,11 +371,7 @@ export function createSession() {
               match = append(lib, m, changes);
               validateCompetitionEdit(lib, match, true);
               if (m.rulesSnapshot.gameId === 'darts') {
-                // A revised dart can both create and reverse a bust. Keep the
-                // physical thrower until the button releases the visit.
-                if (visit.id === id && visit.owner) {
-                  nextVisit = { ...visit, locked: completedVisit(lib, match, visit.owner) };
-                }
+                nextVisit = revisedVisit(lib, match, visit, 'correct');
                 if (match.status === 'in_progress')
                   boardWrites = receive(lib, match, 'READY', nextVisit).boardWrites;
               }
@@ -393,7 +394,9 @@ export function createSession() {
             case 'board': {
               const response = receive(lib, m, req.frame, visit);
               match = response.match;
-              nextVisit = response.visit;
+              // Only board input establishes a physical session. Voice commands
+              // also use BTN and READY for scoring and light feedback.
+              nextVisit = { ...response.visit, physical: true };
               // Compare the lock on this table, even when the previous frame came from another.
               changed = match !== m || waiting !== nextVisit.locked;
               // Releasing the board lock is local and must not trigger an iCloud diff.

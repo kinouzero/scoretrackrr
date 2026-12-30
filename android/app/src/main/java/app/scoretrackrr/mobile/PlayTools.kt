@@ -31,20 +31,21 @@ internal fun playingTime(seconds: Int) = if (seconds >= 3600) {
 } else String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
 
 @Composable
-internal fun PlayTools(store: Engine, tool: String, close: () -> Unit, event: JSONObject? = null, started: () -> Unit) {
+internal fun PlayTools(store: Engine, tool: String, close: () -> Unit, event: JSONObject? = null, initial: List<String> = emptyList(), started: () -> Unit) {
     BackHandler { if (!store.busy) close() }
     if (event == null) BlockDriveEdits(store.drive)
     when {
         tool == "lab" -> DartsLab(store, close)
         tool == "recap" && event != null -> NightRecap(store, event, close)
-        else -> PlayPicker(store, event, close, started)
+        else -> PlayPicker(store, event, initial, close, started)
     }
 }
 
 @Composable
-private fun PlayPicker(store: Engine, event: JSONObject?, close: () -> Unit, started: () -> Unit) {
+private fun PlayPicker(store: Engine, event: JSONObject?, initial: List<String>, close: () -> Unit, started: () -> Unit) {
+    var owned by remember { mutableStateOf(store.ownedGames()) }
     var teams by rememberSaveable { mutableStateOf(event?.optBoolean("teams") == true) }
-    var members by rememberSaveable { mutableStateOf(event?.optJSONObject("next")?.strings("ids").orEmpty()) }
+    var members by rememberSaveable { mutableStateOf(event?.optJSONObject("next")?.strings("ids") ?: initial) }
     var minutes by rememberSaveable { mutableStateOf("60") }
     var count by rememberSaveable { mutableIntStateOf(2) }
     var action by rememberSaveable { mutableStateOf("") }
@@ -72,12 +73,14 @@ private fun PlayPicker(store: Engine, event: JSONObject?, close: () -> Unit, sta
     if (choice != null) {
         SetupScreen(store, choice, ::back, started, initial = members, grouped = teams)
     } else if (action.isNotBlank()) {
-        PlayResults(store, games, players, action, members, teams, minutes.toInt(), count, ::back, close) { selected = it }
+        PlayResults(store, games, players, action, members, teams, minutes.toInt(), count, ::back, close,
+            owned, { owned = it }) { selected = it }
     } else {
         Page {
             item { EventHeader(tr(if (event == null) R.string.play_ask else R.string.play_attendees), ::back) }
             if (event == null) item {
                 Panel {
+                    GameCollection(store, owned) { owned = it }
                     RosterTabs(teams) {
                         if (teams != it) { teams = it; members = emptyList(); count = 2 }
                     }
@@ -123,7 +126,8 @@ private fun PlayPicker(store: Engine, event: JSONObject?, close: () -> Unit, sta
 @Composable
 private fun PlayResults(store: Engine, games: Map<String, JSONObject>, players: List<JSONObject>,
                         action: String, members: List<String>, teams: Boolean, minutes: Int, count: Int,
-                        back: () -> Unit, close: () -> Unit, choose: (String) -> Unit) {
+                        back: () -> Unit, close: () -> Unit, owned: Set<String>,
+                        changeCollection: (Set<String>) -> Unit, choose: (String) -> Unit) {
     var report by remember { mutableStateOf<JSONObject?>(null) }
     val team = tr(R.string.play_team)
     var names by rememberSaveable(count) { mutableStateOf(List(count) { team + " " + (it + 1) }) }
@@ -154,8 +158,12 @@ private fun PlayResults(store: Engine, games: Map<String, JSONObject>, players: 
                 }
             }
         } else {
-            val suggestions = value.list("suggestions")
-            if (suggestions.isEmpty()) item { Muted(tr(R.string.play_none)) }
+            item { GameCollection(store, owned, changeCollection) }
+            val candidates = value.list("suggestions")
+            val suggestions = candidates.filter { owned.isEmpty() || it.id in owned }
+            if (suggestions.isEmpty()) item {
+                Muted(tr(if (candidates.isEmpty()) R.string.play_none else R.string.collection_none))
+            }
             items(suggestions, key = { it.id }) { row ->
                 val game = games[row.id] ?: return@items
                 val label = tr(if (row.optInt("samples") > 0) R.string.play_average else R.string.play_estimate)

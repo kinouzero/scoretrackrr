@@ -78,6 +78,7 @@ final class ScoreStore: ObservableObject {
   private let preferences: UserDefaults
   private static let primaryKey = "primaryPlayerID"
   private static let practiceDateKey = "dartsPractice.lastPlayed"
+  @Published var recapRevision: String?
   @Published var openMatch: String? {
     didSet {
       if openMatch != nil { upload?.cancel() } else if oldValue != nil { publishScores() }
@@ -265,6 +266,9 @@ final class ScoreStore: ObservableObject {
       preferences.removeObject(forKey: oldGoal)
     }
     for game in library.games {
+      let presets = NamedSetup.read(game.id, defaults: preferences)
+      let merged = presets.map { $0.replacingPlayer(source, with: keep) }
+      if merged != presets { NamedSetup.write(merged, for: game.id, defaults: preferences) }
       let key = "setupOrder." + game.id
       guard let order = preferences.stringArray(forKey: key), order.contains(source),
         preferences.dictionary(forKey: "setup." + game.id)?["teams"] as? String != "true"
@@ -277,15 +281,18 @@ final class ScoreStore: ObservableObject {
     if !statsFilters.teams && statsFilters.person == source { statsFilters.person = keep }
   }
 
-  private enum Feedback { case accepted, victory, error }
+  func selectionFeedback() { feedback(.selection) }
+
+  private enum Feedback { case selection, accepted, victory, error }
 
   private func feedback(_ event: Feedback) {
     #if os(iOS)
-      guard foreground, UserDefaults.standard.object(forKey: "haptics") as? Bool != false else {
+      guard foreground, preferences.object(forKey: "haptics") as? Bool != false else {
         return
       }
       switch event {
-      case .accepted: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      case .selection: UISelectionFeedbackGenerator().selectionChanged()
+      case .accepted: UIImpactFeedbackGenerator(style: .medium).impactOccurred()
       case .victory: UINotificationFeedbackGenerator().notificationOccurred(.success)
       case .error: UINotificationFeedbackGenerator().notificationOccurred(.error)
       }
@@ -456,6 +463,9 @@ final class ScoreStore: ObservableObject {
       if let match = view.match { drafts.reconcile(match) }
       switch op {
       case "create", "match", "resume", "rematch":
+        if op == "resume" || (op == "match" && openMatch != view.match?.id) {
+          recapRevision = view.match?.draftRevision
+        }
         openMatch = view.match?.id
       case "closeTable":
         if openMatch == input["id"] as? String { openMatch = nil }
@@ -808,10 +818,11 @@ final class ScoreStore: ObservableObject {
     observedPreferences = snapshot.iosPreferencesV1
     let local = try snapshot.encoded()
     let hash = digest(Data(local.utf8))
-    // Before preferences were synced, a checkpoint hashed just the portable library.
-    // An upgrade alone must not conflict with a newer copy from another device.
-    let upgrading = remote.revision != checkpoint.remote && hash != remote.revision
-      && checkpoint.local == digest(Data(snapshot.library.utf8))
+    // Only check earlier formats when both copies appear to have changed.
+    let diverged = remote.revision != checkpoint.remote && hash != remote.revision
+      && hash != checkpoint.local
+    let upgrading = try diverged
+      && snapshot.matchesEarlierRevision(checkpoint.local, replacingWith: remote.data)
     var revision = editRevision
     switch try checkpoint.action(local: upgrading ? checkpoint.local : hash, remote: remote.revision) {
     case .idle: break

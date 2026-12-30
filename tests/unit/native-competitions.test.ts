@@ -561,3 +561,146 @@ it('preserves other events when deleting one game night', () => {
     { name: 'Second' },
   ]);
 });
+
+it('replays a night with fresh standings and independent editable game settings', () => {
+  const { call, id, members, play, score } = start('night', 2);
+  const values = { target: '11', boulesPerPlayer: '2' };
+  const first = call('create', { competitionId: id, gameId: 'petanque', expected: 0, values }).view
+    .match;
+  for (let i = 0; i < 6; i++)
+    call('score', { id: first.id, action: 'points', values: { side: members[0], points: '2' } });
+  score(play().id);
+  const latest = { target: '13', boulesPerPlayer: '3' };
+  const last = call('create', {
+    competitionId: id,
+    gameId: 'petanque',
+    expected: 2,
+    values: latest,
+  }).view.match;
+  for (let i = 0; i < 5; i++)
+    call('score', { id: last.id, action: 'points', values: { side: members[1], points: '3' } });
+  const previous = call('finishNight', { id }).view.competitions[0];
+  const copy = call('competition', {
+    name: 'Saturday',
+    members: previous.members,
+    format: previous.format,
+    repeatId: previous.id,
+  }).view.competitions;
+  expect(copy[1]).toEqual(previous);
+  expect(copy[0].id).not.toBe(previous.id);
+  expect(copy[0].played).toEqual([]);
+  expect(copy[0].next).toMatchObject({
+    ids: members,
+    presets: [
+      { gameId: 'petanque', values: latest },
+      { gameId: 'qwixx', values: {} },
+    ],
+  });
+  expect(copy[0].table).toMatchObject([
+    { played: 0, points: 0 },
+    { played: 0, points: 0 },
+  ]);
+  call('deleteCompetition', { id });
+  const state = call('snapshot').export;
+  const restored = nativeClient();
+  expect(restored('init', { state }).view.competitions[0]).toEqual(copy[0]);
+  const forged = JSON.parse(state);
+  forged.competitions[0].presets[0].values.partyDeck = 'private';
+  restored('replace', { data: JSON.stringify(forged) }, false);
+  expect(restored('snapshot').export).toEqual(state);
+  const replay = restored('create', {
+    competitionId: copy[0].id,
+    expected: 0,
+    ...copy[0].next.presets[0],
+  }).view.match;
+  expect(replay.options).toEqual(last.options);
+  expect(replay.id).not.toEqual(last.id);
+});
+
+it('keeps unplayed games and updates only the rules used during a partial replay', () => {
+  const { call, id, members, play, score } = start('night', 2);
+  score(play().id);
+  const startPetanque = (competitionId: string, expected: number, target: string) =>
+    call('create', { competitionId, gameId: 'petanque', expected, values: { target } });
+  const repeat = (repeatId: string) =>
+    call('competition', { name: 'Saturday', members, format: 'night', repeatId }).view
+      .competitions[0];
+  startPetanque(id, 1, '11');
+  const copy = repeat(id);
+  startPetanque(copy.id, 0, '13');
+  const next = repeat(copy.id);
+  expect(next.next.presets).toMatchObject([
+    { gameId: 'qwixx', values: {} },
+    { gameId: 'petanque', values: { target: '13' } },
+  ]);
+  expect(copy.next.presets[1].values.target).toBe('11');
+});
+
+it('keeps the darts format but excludes an old cork from the new tournament', () => {
+  const call = openSession();
+  const members = addPlayers(call, 4);
+  const event = { format: 'knockout', name: 'Finals', members, gameId: 'darts' };
+  const id = call('competition', event).savedId;
+  const rules = {
+    start: '501',
+    doubleOut: 'true',
+    entry: 'visit',
+    legs: 'bestOf2',
+    sets: '2',
+    startingRule: 'loser',
+  };
+  call('create', {
+    gameId: 'darts',
+    competitionId: id,
+    expected: 0,
+    values: { ...rules, cork: '2' },
+  });
+  const copy = call('competition', { ...event, repeatId: id }).view.competitions[0];
+  expect(copy.next.presets).toEqual([{ gameId: 'darts', values: rules }]);
+  expect(copy.next.ids).toHaveLength(2);
+  expect(copy.played).toEqual([]);
+});
+
+it.each([
+  { gameId: 'skull-king', rules: { advancedCards: 'true', rascal: 'true', suspense: 'true' } },
+  {
+    gameId: 'yams',
+    rules: { fixedFourKind: 'true', joker: 'true', smallStraight: '25', largeStraight: '35' },
+  },
+  { gameId: 'darts', rules: { legs: '3', sets: '1', entry: 'dart' } },
+  { gameId: 'cricket', rules: { cricketPoints: 'false', legs: '2', sets: 'bestOf3' } },
+])('restores editable $gameId rules when replaying an event twice', ({ gameId, rules }) => {
+  const { call, id, members } = start('night', 2);
+  const original = call('create', { competitionId: id, expected: 0, gameId, values: rules }).view
+    .match;
+  const duplicate = (repeatId: string) =>
+    call('competition', {
+      name: 'New game night',
+      format: 'night',
+      members,
+      repeatId,
+    }).view.competitions[0];
+  const event = duplicate(duplicate(id).id);
+  expect(event.next.presets).toMatchObject([{ gameId, values: rules }]);
+  const replay = call('create', { competitionId: event.id, expected: 0, ...event.next.presets[0] })
+    .view.match;
+  expect(replay.options).toEqual(original.options);
+  expect(replay.suspense).toBe(original.suspense);
+});
+
+it('does not inject stale rules when changing the tournament game or reusing an unplayed event', () => {
+  const { call, id, members } = start('night', 2);
+  const replay = () =>
+    call('competition', {
+      name: 'League',
+      format: 'league',
+      gameId: 'yams',
+      members,
+      repeatId: id,
+    }).view.competitions[0];
+  expect(replay().next.presets).toBeUndefined();
+  call('create', { competitionId: id, gameId: 'petanque', expected: 0, values: { target: '11' } });
+  const result = replay();
+  expect(result.next.games).toEqual(['yams']);
+  expect(result.next.presets).toBeUndefined();
+});

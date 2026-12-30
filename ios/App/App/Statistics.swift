@@ -262,6 +262,12 @@ struct Statistics: View {
         } label: {
           detail(L("Current winning streak"), form.current, .positive)
         }
+        if let rival = form.rival {
+          LabeledContent(L("Toughest rival"), value: "\(rival.name) · \(L("Losses")) \(rival.count)/\(rival.played)")
+        }
+        if let partner = form.partner {
+          LabeledContent(L("Best teammate"), value: "\(partner.name) · \(L("Wins")) \(partner.count)/\(partner.played)")
+        }
       }
       Text(L("Recent results")).font(.footnote.bold())
       TagFlow(gap: 4) {

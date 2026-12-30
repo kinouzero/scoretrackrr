@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource as tr
+import androidx.compose.ui.semantics.semantics
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.CancellationException
@@ -45,21 +46,31 @@ internal fun FinalPodium(match: JSONObject) {
     fun detail(player: JSONObject) = if (darts || game == "yams" || game == "times-up") ""
         else player.optString("detail").replace("🏆", "").trim()
     val leaders = rows.filter { it.optInt("rank", Int.MAX_VALUE) in 1..3 }
-    val stacked = leaders.size > 3 || LocalDensity.current.fontScale > 1.3f
+    val tied = leaders.count { it.optInt("rank") == 1 } > 1
+    val stacked = leaders.size > 3 || LocalDensity.current.fontScale > 1.3f ||
+        screenWidth() < 112.dp * leaders.size
     val colors = MaterialTheme.colorScheme
     val block: @Composable (JSONObject, Modifier) -> Unit = { player, modifier ->
         val rank = player.getInt("rank")
         val color = if (rank == 1) colors.primary else colors.onSurfaceVariant
-        Column(modifier.background(color.copy(alpha = if (rank == 1) .16f else .08f), controlShape)
+        Column(modifier.semantics(mergeDescendants = true) {}
+            .background(color.copy(alpha = if (rank == 1) .16f else .08f), controlShape)
             .padding(horizontal = 4.dp).padding(top = (if (stacked) 10 else 10 + (3 - rank) * 9).dp, bottom = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                androidx.compose.material3.Icon(if (rank == 1) LineIcons.Matches else LineIcons.Star,
-                    null, Modifier.size(18.dp), tint = color)
-                Text("#$rank", color = color, fontWeight = FontWeight.Bold)
+            val label = when {
+                rank == 1 && tied -> tr(R.string.result_draw)
+                rank == 1 && player.optBoolean("winner") -> tr(R.string.match_winner)
+                else -> "#$rank"
             }
+            Text(label, color = color, fontWeight = FontWeight.Bold)
+            MatchAvatar(player, if (rank == 1) 40 else 32)
             Text(player.name, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
-            Text(player.getString("score"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(player.getString("score"), fontWeight = FontWeight.ExtraBold,
+                style = if (rank == 1) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge)
+            if (darts) {
+                if (!player.isNull("sets")) Muted(tr(R.string.match_sets, player.getInt("sets")))
+                if (!player.isNull("legs")) Muted(tr(R.string.match_legs, player.getInt("legs")))
+            }
             val extra = detail(player)
             if (extra.isNotEmpty()) Text(extra, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodySmall)

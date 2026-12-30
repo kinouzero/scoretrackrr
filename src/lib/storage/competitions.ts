@@ -28,6 +28,8 @@ export type Competition = {
   members: { id: string; name: string }[];
   active?: string[];
   votes?: string[];
+  // An independent copy so removing the original night cannot change this one.
+  presets?: { gameId: string; values: Record<string, string> }[];
   firstDay?: number;
   // Absent in older saves, whose original opening order must survive replay.
   balancedOpeners?: true;
@@ -315,6 +317,32 @@ export function eligibleGames(event: Competition, roster: CompetitionRoster) {
 
 const key = (id: unknown): id is string =>
   typeof id === 'string' && id.length <= 128 && !!id.trim();
+function validPresets(presets: NonNullable<Competition['presets']>) {
+  const games = new Set<string>(gameCatalog.map(({ id }) => id));
+  return (
+    Array.isArray(presets) &&
+    presets.length <= games.size &&
+    presets.every(
+      (preset) =>
+        !!preset &&
+        Object.keys(preset).length === 2 &&
+        games.delete(preset.gameId) &&
+        !!preset.values &&
+        typeof preset.values === 'object' &&
+        !Array.isArray(preset.values) &&
+        Object.keys(preset.values).length <= 16 &&
+        Object.entries(preset.values).every(
+          ([name, value]) =>
+            /^[a-z][a-zA-Z0-9]{0,31}$/.test(name) &&
+            name !== 'partyDeck' &&
+            name !== 'cork' &&
+            typeof value === 'string' &&
+            value.length <= 32,
+        ),
+    )
+  );
+}
+
 export function validateCompetitions(
   data: Backup,
   projections: MatchProjectionRecord[],
@@ -332,7 +360,7 @@ export function validateCompetitions(
       !!event &&
         Object.keys(event).length ===
           8 +
-            ['active', 'votes', 'firstDay', 'balancedOpeners'].filter((key) =>
+            ['active', 'votes', 'firstDay', 'balancedOpeners', 'presets'].filter((key) =>
               Object.hasOwn(event, key),
             ).length &&
         key(event.id) &&
@@ -340,6 +368,7 @@ export function validateCompetitions(
         key(event.name) &&
         event.name.length <= 60 &&
         formats.includes(event.format) &&
+        (event.presets === undefined || validPresets(event.presets)) &&
         (event.balancedOpeners === undefined ||
           (event.balancedOpeners === true && usesRoundRobin(event.format))) &&
         (event.format === 'championship'

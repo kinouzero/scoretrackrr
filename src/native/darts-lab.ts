@@ -52,6 +52,7 @@ type Memory = {
   level: number;
   seed: number;
   players?: string[];
+  targets?: number[];
   progressive?: boolean;
   started?: number;
   deadline?: number;
@@ -90,6 +91,12 @@ function begin(lib: Library, values: Values, now: number): Memory {
     waiting: false,
     throws: [],
   };
+  if (mode === 'targets') {
+    validateRecord(
+      typeof values.targets === 'string' && /^\d{2,3}(,\d{2,3}){0,11}$/.test(values.targets),
+    );
+    memory.targets = values.targets.split(',').map(Number);
+  }
   if (mode === 'ghost') {
     const source = trainingProfiles(lib).ghosts.find((leg) => leg.id === values.ghost);
     validateRecord(source !== undefined && !seconds);
@@ -234,7 +241,7 @@ function opponent(target: BoardHit, level: number, random: () => number) {
 // Replaying the same throws after undo or a relaunch must give the same bot reply.
 function practice(saved: Memory) {
   const { mode, start, doubleOut, level, ghost, lesson } = saved;
-  const table = practiceGame(mode, saved.players, saved.seed);
+  const table = practiceGame(mode, saved.players, saved.seed, saved.targets);
   const game = ghost ? (ghost.cricket ? 'cricket' : 'x01') : mode;
   const cricketPoints = ghost?.points ?? true;
   const engine =
@@ -437,7 +444,7 @@ function practice(saved: Memory) {
     const required = !aiming
       ? undefined
       : goalSector > 0
-        ? one(goalSector, mode === 'killer' ? 2 : 1)
+        ? one(goalSector, table!.factor())
         : goal || lit
           ? target()
           : undefined;
@@ -448,7 +455,7 @@ function practice(saved: Memory) {
       result !== 'active' || saved.waiting
         ? undefined
         : next
-          ? lit
+          ? lit || mode === 'targets'
             ? challengeLight(next)
             : checkoutLight(next.sector)
           : grid

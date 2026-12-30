@@ -1,10 +1,10 @@
 import SwiftUI
 
 private enum Drill: String, CaseIterable {
-  case clock, doubles, bobs27, shanghai, killer, halveIt, baseball
+  case clock, targets, doubles, bobs27, shanghai, killer, halveIt, baseball
   case triples, checkout, sprint, lights, coach, ghost, x01, cricket
 
-  var groupGame: Bool { [.clock, .shanghai, .killer, .halveIt, .baseball].contains(self) }
+  var groupGame: Bool { [.clock, .targets, .shanghai, .killer, .halveIt, .baseball].contains(self) }
 
   var bot: Bool { self == .x01 || self == .cricket }
   var timed: Bool { self == .sprint || self == .lights }
@@ -12,6 +12,7 @@ private enum Drill: String, CaseIterable {
   var title: String {
     switch self {
     case .clock: L("Around the clock")
+    case .targets: L("Target practice")
     case .shanghai: L("Shanghai")
     case .killer: L("Killer")
     case .halveIt: L("Halve-It")
@@ -31,6 +32,10 @@ private enum Drill: String, CaseIterable {
 
   var hint: String {
     switch self {
+    case .targets:
+      L(
+        "Pick up to 12 targets in order. Each player gets three darts per target and one point per exact hit. Play solo or add players to compare results."
+      )
     case .clock: L("Hit 1 through 20 in order, then either bull. Any multiplier counts.")
     case .shanghai:
       L(
@@ -97,6 +102,7 @@ struct DartsLab: View {
   @State private var finish = "40"
   @State private var doubleOut = true
   @State private var multiplier = 1
+  @State private var targets: [Int] = []
   @State private var confirm = false
   @State private var failed = false
   @State private var token = UUID().uuidString
@@ -107,7 +113,7 @@ struct DartsLab: View {
   }
   private var missing: Bool {
     (mode == .ghost && ghostID.isEmpty) || (mode == .coach && coachID.isEmpty)
-      || (mode == .killer && players.count < 2)
+      || (mode == .killer && players.count < 2) || (mode == .targets && targets.isEmpty)
   }
   private var ownsBoard: Bool { board.matchID == token }
   private var connection: GranBoard.Status { ownsBoard ? board.status : .idle }
@@ -178,7 +184,11 @@ struct DartsLab: View {
       } else if session.mode == "checkout" {
         finish = String(session.start)
       }
-      multiplier = mode == .bobs27 ? 2 : 1
+      if mode == .targets {
+        multiplier = session.target.hasPrefix("D") ? 2 : session.target.hasPrefix("T") ? 3 : 1
+      } else {
+        multiplier = mode == .bobs27 ? 2 : 1
+      }
       if ownsBoard {
         board.feedback(lights: result.boardWrites, sound: result.sound, audienceSound: result.audienceSound)
         if session.status != "active" { board.finish() }
@@ -320,7 +330,8 @@ struct DartsLab: View {
       }
     } else {
       DisclosureGroup(
-        L("Playing order") + " · " + (players.isEmpty ? L("Solo") : "\(players.count) / 8")
+        (mode == .targets ? L("Challenge players") : L("Playing order")) + " · "
+          + (players.isEmpty ? L("Solo") : "\(players.count) / 8")
       ) {
         ForEach(store.library.players) { player in
           let place = players.firstIndex(of: player.id)
@@ -356,6 +367,13 @@ struct DartsLab: View {
       .onChange(of: drill) { _ in prepare() }
       Text(mode.hint).helpText()
       if mode.groupGame { roster }
+      if mode == .targets {
+        metric(L("Target sequence"), "\(targets.count) / 12")
+        if !targets.isEmpty {
+          Text(targets.map(targetLabel).joined(separator: " · ")).font(.headline).foregroundStyle(Color.ocean)
+        }
+        practicePad(selecting: true)
+      }
       if mode == .ghost { recordings }
       if mode == .coach { personalPlan }
       if mode == .checkout {
@@ -404,6 +422,7 @@ struct DartsLab: View {
           "players": String(
             decoding: (try? JSONEncoder().encode(players)) ?? Data(), as: UTF8.self),
           "history": mode.bot ? records : "",
+          "targets": targets.map(String.init).joined(separator: ","),
           "ghost": ghostID, "coach": coachID,
           "start": mode == .checkout ? finish : startScore, "doubleOut": String(doubleOut),
         ])
@@ -443,7 +462,7 @@ struct DartsLab: View {
         Text(difficulty + format).helpText()
       }
       if let table = round.table {
-        gameTable(table, active: active, waiting: round.waiting)
+        gameTable(table, active: active, waiting: round.waiting, aim: round.target)
       } else {
         if !active {
           Label(
@@ -508,7 +527,7 @@ struct DartsLab: View {
         }
         .buttonStyle(ActionStyle(primary: true))
       } else {
-        pad
+        practicePad(selecting: false)
       }
     }
     HStack {
@@ -532,12 +551,15 @@ struct DartsLab: View {
     if round.darts > 0 { HitMap(rows: round.distribution) }
   }
 
-  @ViewBuilder private func gameTable(_ table: DartLabView.Table, active: Bool, waiting: Bool)
+  @ViewBuilder private func gameTable(
+    _ table: DartLabView.Table, active: Bool, waiting: Bool, aim: String
+  )
     -> some View
   {
     if active {
       let target: String =
         switch table.goal {
+        case _ where mode == .targets: aim
         case -2: L("Double")
         case -3: L("Triple")
         case 0: mode == .killer ? L("Rival doubles") : L("Free scoring")
@@ -553,6 +575,7 @@ struct DartsLab: View {
       )
       .font(.headline)
     }
+    if mode == .targets { Text(L("Target accuracy")).font(.caption.bold()).foregroundStyle(Color.muted) }
     ForEach(table.players.indices, id: \.self) { i in
       let player = table.players[i]
       let current = active && i == table.index
@@ -568,7 +591,13 @@ struct DartsLab: View {
           }
         }
         Spacer()
-        Text(String(player.score)).font(.title3.bold()).monospacedDigit()
+        if mode == .targets {
+          Text("\(player.score)/\(player.attempts)").monospacedDigit()
+          Text(player.attempts > 0 ? percent(player.score, player.attempts) : "—")
+            .font(.headline).monospacedDigit()
+        } else {
+          Text(String(player.score)).font(.title3.bold()).monospacedDigit()
+        }
         if mode == .killer { Image(systemName: "heart.fill") }
       }
       .foregroundStyle(current || player.winner ? Color.ocean : Color.ink)
@@ -608,34 +637,52 @@ struct DartsLab: View {
     }.font(.subheadline.bold()).monospacedDigit().foregroundStyle(color)
   }
 
-  @ViewBuilder private var pad: some View {
+  private func targetLabel(_ code: Int) -> String {
+    let bed = code / 10 == 25 ? L("Bull") : String(code / 10)
+    return (code % 10 == 2 ? "D" : code % 10 == 3 ? "T" : "") + bed
+  }
+
+  @ViewBuilder private func practicePad(selecting: Bool) -> some View {
     Picker(L("Score"), selection: $multiplier) {
       Text(L("Single")).tag(1)
       Text(L("Double")).tag(2)
       Text(L("Triple")).tag(3)
     }.pickerStyle(.segmented)
     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 5), spacing: 7) {
-      ForEach(1...20, id: \.self) { digit in dart(String(digit), digit, multiplier) }
+      ForEach(1...20, id: \.self) { digit in dart(String(digit), digit, multiplier, selecting) }
     }
     HStack {
-      dart(L("Miss"), 0, 1)
-      dart("Bull", 25, 1)
-      dart(L("Double bull"), 25, 2)
+      if !selecting { dart(L("Miss"), 0, 1, false) }
+      dart(L("Bull"), 25, 1, selecting)
+      dart(L("Double bull"), 25, 2, selecting)
     }
   }
 
-  private func dart(_ title: String, _ number: Int, _ factor: Int) -> some View {
-    let lit =
-      mode == .bobs27
-      ? factor == 2 && session?.target == (number == 25 ? "DBull" : "D\(number)")
-      : mode == .lights && session?.target.filter(\.isNumber) == String(number)
+  private func dart(_ title: String, _ number: Int, _ factor: Int, _ selecting: Bool) -> some View {
+    let code = number * 10 + factor
+    let selected = targets.firstIndex(of: code)
+    let lit: Bool = switch mode {
+    case .targets where selecting: selected != nil
+    case .targets, .bobs27: session?.target == targetLabel(code)
+    case .lights: session?.target.filter(\.isNumber) == String(number)
+    default: false
+    }
+    let unavailable = selecting && selected == nil && targets.count >= 12
     return Button {
-      send("throw", ["sector": String(number), "multiplier": String(factor)])
+      if !selecting {
+        send("throw", ["sector": String(number), "multiplier": String(factor)])
+      } else if let selected {
+        targets.remove(at: selected)
+      } else {
+        targets.append(code)
+      }
     } label: {
       Text(title).font(.headline).minimumScaleFactor(0.65).lineLimit(1)
         .frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(lit ? Color.onOcean : .ink)
         .background(lit ? Color.ocean : Color.selected, in: RoundedRectangle(cornerRadius: 13))
-    }.buttonStyle(.plain).accessibilityAddTraits(lit ? .isSelected : [])
+    }
+    .buttonStyle(.plain).accessibilityAddTraits(lit ? .isSelected : [])
+    .disabled(unavailable).opacity(unavailable ? 0.45 : 1)
   }
 
 }

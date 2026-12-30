@@ -319,7 +319,8 @@ internal fun RosterScreen(store: Engine) {
                 if (teams) teamSearch = "" else playerSearch = ""
             }
         } else if (search.isNotBlank()) item { Muted(tr(R.string.profile_count, rows.size)) }
-        rows(rows, columns) { row, modifier ->
+        // Let wrapping team badges measure at their actual width, without an intrinsic pass.
+        rows(rows, columns, equalHeight = !teams) { row, modifier ->
             val checked = row.id in selected
             fun choose() { selected = toggleMember(selected, row.id, 256) }
             val change = tr(R.string.score_change, row.name)

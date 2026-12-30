@@ -3,27 +3,46 @@ import SwiftUI
 struct MatchHistory: View {
   @EnvironmentObject private var store: ScoreStore
   @AccessibilityFocusState private var headingFocused: Bool
+  @State private var expanded = false
   @State private var older: HistoryPage?
   @State private var failedPage: Int?
   @State private var editing: HistoryEntry?
   let match: Match
   let scrollToHeading: () -> Void
 
-  private var current: HistoryPage { older ?? match.history }
+  private var current: HistoryPage { expanded ? (older ?? match.history) : match.history }
+  private var visible: ArraySlice<HistoryEntry> {
+    current.entries.prefix(expanded ? current.entries.count : 1)
+  }
 
   @ViewBuilder var body: some View {
     if !current.entries.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        HStack(spacing: 8) {
-          Text(L("Action history")).font(.headline)
-          Text(verbatim: String(current.total))
-            .font(.caption.bold().monospacedDigit()).foregroundStyle(Color.ocean)
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Color.ocean.opacity(0.1), in: Capsule())
+        Group {
+          if current.total > 1 {
+            Button {
+              expanded.toggle()
+              if !expanded {
+                older = nil
+                failedPage = nil
+              }
+            } label: {
+              HStack(spacing: 8) {
+                title
+                Spacer()
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                  .foregroundStyle(Color.ocean)
+              }.frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(expanded ? L("Collapse history") : L("Expand history"))
+            .accessibilityValue(expanded && current.pages > 1 ? pageTitle : String(current.total))
+            .accessibilityIdentifier("history.toggle")
+          } else {
+            title.accessibilityElement(children: .combine)
+          }
         }
-        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityValue(current.pages > 1 ? pageTitle : "")
         .accessibilityFocused($headingFocused)
         .id("history-heading")
         if let failedPage {
@@ -40,11 +59,11 @@ struct MatchHistory: View {
             }.buttonStyle(ScoreButton())
           }
         }
-        if current.pages > 1 { pager }
+        if expanded && current.pages > 1 { pager }
         VStack(alignment: .leading, spacing: 0) {
-          ForEach(current.entries) { entry in
+          ForEach(visible) { entry in
             HStack(alignment: .top, spacing: 4) {
-              HistoryRow(entry: entry, last: entry.sequence == current.entries.last?.sequence)
+              HistoryRow(entry: entry, last: entry.sequence == visible.last?.sequence)
               if entry.correction != nil {
                 Spacer(minLength: 0)
                 Button {
@@ -61,7 +80,7 @@ struct MatchHistory: View {
             }
           }
         }
-        if current.pages > 1 { pager }
+        if expanded && current.pages > 1 { pager }
       }
       .onChange(of: current.page) { _ in
         scrollToHeading()
@@ -70,6 +89,16 @@ struct MatchHistory: View {
       .sheet(item: $editing) { entry in
         CorrectionEditor(match: match, entry: entry)
       }
+    }
+  }
+
+  private var title: some View {
+    HStack(spacing: 8) {
+      Text(L("Action history")).font(.headline)
+      Text(verbatim: String(current.total))
+        .font(.caption.bold().monospacedDigit()).foregroundStyle(Color.ocean)
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(Color.ocean.opacity(0.1), in: Capsule())
     }
   }
 

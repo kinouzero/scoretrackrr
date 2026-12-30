@@ -34,6 +34,33 @@ private struct SetupDisclosure: DisclosureGroupStyle {
   }
 }
 
+extension Game {
+  func setupSummary(_ config: FormValues, teams: Bool, deckName: String?) -> String {
+    let series = winningLegs(config) > 1
+    var items = [teams ? L("Teams") : L("Individual")]
+    if let deckName { items.append(deckName) }
+    for field in options {
+      if field.id == "cork" || (field.id == "startingRule" && !series)
+        || (field.id == "sets" && !allowsSets(config))
+        || (usesSurprises(config) && ["passCards", "variableRows"].contains(field.id)) { continue }
+      let value = config[field.id] ?? field.value
+      if field.type == "toggle" {
+        if value == "true" {
+          items.append(field.label)
+        } else if field.value == "true" {
+          items.append(field.label + " · " + L("Off"))
+        }
+      } else if let choice = field.choices?.first(where: { $0.id == value }) {
+        items.append(choice.name)
+      } else if !value.isEmpty {
+        items.append(field.label + " · " + value)
+      }
+    }
+    if items.count == 1 { items.append(L("Standard rules")) }
+    return items.joined(separator: "  ·  ")
+  }
+}
+
 struct GameSetup: View {
   @EnvironmentObject private var store: ScoreStore
   @Environment(\.dismiss) private var dismiss
@@ -47,16 +74,17 @@ struct GameSetup: View {
   @State private var values: FormValues
   @State private var add = false
   @State private var settingsExpanded = false
-  @State private var favoriteExpanded = false
-  @State private var saved: FormValues?
-  @State private var didSave = false
+  @State private var presets: [NamedSetup]
+  @State private var naming = false
+  @State private var presetName: String
+  private let preset: NamedSetup?
   @State private var customStraights: Bool
   @State private var customScores: FormValues = [:]
   @State private var partyDeck = ""
 
   init(
     game: Game, event: Competition? = nil, initial: [String] = [], grouped: Bool? = nil,
-    tableName: String? = nil, cancelFixture: (() -> Void)? = nil
+    tableName: String? = nil, preset: NamedSetup? = nil, cancelFixture: (() -> Void)? = nil
   ) {
     self.game = game
     self.event = event
@@ -67,8 +95,17 @@ struct GameSetup: View {
       lineup.members = event?.next?.ids ?? initial
       _lineup = State(initialValue: lineup)
     }
-    let config = UserDefaults.standard.dictionary(forKey: "setup." + game.id) as? FormValues
-    _saved = State(initialValue: config)
+    self.preset = preset
+    _presetName = State(initialValue: preset?.name ?? "")
+    var presets = NamedSetup.read(game.id)
+    let defaults = UserDefaults.standard
+    if presets.isEmpty, let old = defaults.dictionary(forKey: "setup." + game.id) as? FormValues {
+      let order = defaults.stringArray(forKey: "setupOrder." + game.id) ?? []
+      presets = [NamedSetup(name: L("Favorite setup"), options: old, order: order)]
+    }
+    _presets = State(initialValue: presets)
+    let replay = event?.next?.presets?.first { $0.gameId == game.id }
+    let config = replay?.values ?? preset?.options ?? presets.first?.options
     _partyDeck = State(initialValue: config?["partyDeck"] ?? "")
     _teams = State(
       initialValue: event?.teams ?? grouped
@@ -162,28 +199,7 @@ struct GameSetup: View {
   }
 
   private var settingsSummary: String {
-    let config = lineupValues
-    var items = [teams ? L("Teams") : L("Individual")]
-    if let deck = selectedDeck { items.append(deck.name) }
-    for field in game.options {
-      if field.id == "cork" || (field.id == "startingRule" && !series)
-        || (field.id == "sets" && !game.allowsSets(config))
-        || (game.usesSurprises(config) && ["passCards", "variableRows"].contains(field.id)) { continue }
-      let value = config[field.id] ?? field.value
-      if field.type == "toggle" {
-        if value == "true" {
-          items.append(field.label)
-        } else if field.value == "true" {
-          items.append(field.label + " · " + L("Off"))
-        }
-      } else if let choice = field.choices?.first(where: { $0.id == value }) {
-        items.append(choice.name)
-      } else if !value.isEmpty {
-        items.append(field.label + " · " + value)
-      }
-    }
-    if items.count == 1 { items.append(L("Standard rules")) }
-    return items.joined(separator: "  ·  ")
+    game.setupSummary(lineupValues, teams: teams, deckName: selectedDeck?.name)
   }
 
   private var optionIssue: String? {
@@ -211,6 +227,7 @@ struct GameSetup: View {
             }
           }
           if let tableName { Label(tableName, systemImage: "square.grid.2x2").font(.headline) }
+          if !presets.isEmpty && event == nil { presetPicker }
           if configurable {
             DisclosureGroup(isExpanded: $settingsExpanded) {
               VStack(alignment: .leading, spacing: 12) { settings }.padding(.top, 4)
@@ -235,10 +252,11 @@ struct GameSetup: View {
                 add = true
               } label: {
                 Label(teams ? L("Add team") : L("Add player"), systemImage: "plus.circle")
+                  .frame(minHeight: 44)
               }.font(.subheadline.bold()).buttonStyle(.borderless)
             }
           }
-          if lineup.adjusted && saved != nil && !didSave {
+          if lineup.adjusted && !didSave {
             Label(
               L("Some saved participants could not be added. Check the playing order."),
               systemImage: "info.circle"
@@ -263,14 +281,37 @@ struct GameSetup: View {
       .onAppear {
         guard !seeded else { return }
         seeded = true
-        if event == nil, game.teams != "only", let owner = store.primaryPlayerID,
+        if let preset {
+          apply(preset)
+        } else if event == nil, game.teams != "only", let owner = store.primaryPlayerID,
           !seated.contains(owner)
         {
           lineup.seed(owner, teams: teams)
         }
       }
-      .onChange(of: members) { _ in didSave = false }
-      .onChange(of: values) { _ in didSave = false }
+      .sheet(isPresented: $naming) {
+        NavigationStack {
+          Form {
+            Section {
+              TextField(L("Setup name"), text: $presetName)
+            } footer: {
+              Text(L("Choose a name of up to 40 characters. Save up to 20 setups per game."))
+            }
+          }
+          .navigationTitle(L("Save setup")).navigationBarTitleDisplayMode(.inline)
+          .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+              Button(L("Cancel")) { naming = false }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+              Button(replacing ? L("Replace setup") : L("Save")) {
+                save()
+                naming = false
+              }.disabled(!canSave)
+            }
+          }
+        }.presentationDetents([.medium, .large])
+      }
       .sheet(isPresented: $add, onDismiss: { store.problem = nil }) {
         Group {
           if teams {
@@ -291,6 +332,10 @@ struct GameSetup: View {
           .font(.footnote.weight(.medium)).foregroundStyle(Color.negative)
           .padding(.horizontal, 10).padding(.vertical, 6)
           .background(Color.paper, in: RoundedRectangle(cornerRadius: 12))
+      } else if members.count < game.min {
+        let prompt = teams ? L("Teams · %d (min. %d)") : L("Players · %d (min. %d)")
+        Text(String(format: prompt, members.count, game.min))
+          .font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(Color.muted)
       }
       HStack(spacing: 10) {
         Button {
@@ -298,9 +343,9 @@ struct GameSetup: View {
         } label: {
           Label(L("Cancel"), systemImage: "xmark").labelStyle(.iconOnly)
         }.buttonStyle(ScoreButton()).frame(width: 46)
-        if configurable && event == nil {
+        if event == nil {
           Button {
-            save()
+            naming = true
           } label: {
             Label(
               didSave ? L("Saved") : L("Save setup"), systemImage: didSave ? "checkmark" : "star"
@@ -326,40 +371,35 @@ struct GameSetup: View {
       + members.compactMap { id in names[id].map { Choice(id: id, name: $0) } }
   }
 
-  @ViewBuilder private var settings: some View {
-    if let saved, event == nil {
-      DisclosureGroup(isExpanded: $favoriteExpanded) {
-        Text(
-          game.options.contains { $0.id == "cork" }
-            ? L("Apply the saved settings and playing order. Replay the cork before starting.")
-            : L("Apply the saved settings and playing order.")
-        )
-        .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 10)
-        HStack {
-          Button {
-            apply(saved)
-            favoriteExpanded = false
-          } label: {
-            Label(L("Apply"), systemImage: "checkmark")
-          }
-          .buttonStyle(ScoreButton())
-          Button {
-            for key in [orderKey, configurationKey] {
-              UserDefaults.standard.removeObject(forKey: key)
-            }
-            favoriteExpanded = false
-            self.saved = nil
-            didSave = false
-          } label: {
-            Label(L("Delete"), systemImage: "trash")
-          }.buttonStyle(ScoreButton(color: .negative))
-        }
-      } label: {
-        Label(L("Favorite setup"), systemImage: "star").font(.subheadline.bold())
+  private var cleanName: String { presetName.trimmingCharacters(in: .whitespacesAndNewlines) }
+  private var replacing: Bool {
+    presets.contains { $0.name.lowercased() == cleanName.lowercased() }
+  }
+  private var canSave: Bool {
+    (1...40).contains(cleanName.count) && (replacing || presets.count < NamedSetup.limit)
+  }
+
+  private var presetPicker: some View {
+    Menu {
+      ForEach(presets) { preset in
+        Button { apply(preset) } label: { Label(preset.name, systemImage: "play") }
       }
-      .disclosureGroupStyle(SetupDisclosure())
-      .matchBox(Color.ocean.opacity(0.085), padding: 8)
-    }
+      Divider()
+      Menu {
+        ForEach(presets) { preset in
+          Button(role: .destructive) {
+            persist(presets.filter { $0.id != preset.id })
+            if presetName == preset.name { presetName = "" }
+          } label: { Label(preset.name, systemImage: "trash") }
+        }
+      } label: { Label(L("Delete"), systemImage: "trash") }
+    } label: {
+      Label(L("Saved setups") + " · \(presets.count)", systemImage: "star")
+        .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 44)
+    }.buttonStyle(.borderless)
+  }
+
+  @ViewBuilder private var settings: some View {
     if game.id == "times-up" {
       PartySetup(selected: selectedDeck) { deck in
         partyDeck = deck?.id ?? ""
@@ -431,11 +471,12 @@ struct GameSetup: View {
   private func changeMode(_ asTeams: Bool) {
     guard teams != asTeams else { return }
     teams = asTeams
-    didSave = false
     lineup.switchMode()
   }
 
-  private func apply(_ config: FormValues) {
+  private func apply(_ preset: NamedSetup) {
+    presetName = preset.name
+    let config = preset.options
     partyDeck = config["partyDeck"] ?? ""
     let teamMode = game.teams == "only" || (game.teams == "optional" && config["teams"] == "true")
     let restored = game.restoredOptions(config)
@@ -444,17 +485,26 @@ struct GameSetup: View {
     customScores = [:]
     customStraights = !["30/40", "25/30"].contains(Self.straights(restored, game))
     let available = options.map(\.id)
-    let savedOrder = UserDefaults.standard.stringArray(forKey: orderKey) ?? []
-    lineup.apply(savedOrder, available: Set(available), limit: game.participantLimit(restored))
+    lineup.apply(preset.order, available: Set(available), limit: game.participantLimit(restored))
   }
 
-  private func save() {
+  private func persist(_ choices: [NamedSetup]) {
+    presets = choices
+    NamedSetup.write(choices, for: game.id)
+    UserDefaults.standard.set(choices.first?.options, forKey: configurationKey)
+    UserDefaults.standard.set(choices.first?.order, forKey: orderKey)
+  }
+
+  private var currentSetup: NamedSetup {
     var config = lineupValues
     config["teams"] = String(teams)
-    UserDefaults.standard.set(config, forKey: configurationKey)
-    UserDefaults.standard.set(members, forKey: orderKey)
-    saved = config
-    didSave = true
+    return NamedSetup(name: cleanName, options: config, order: members)
+  }
+
+  private var didSave: Bool { !cleanName.isEmpty && presets.contains(currentSetup) }
+
+  private func save() {
+    persist([currentSetup] + presets.filter { $0.name.lowercased() != cleanName.lowercased() })
   }
 
   private func start() {
@@ -504,6 +554,7 @@ struct OrderedRoster: View {
       ForEach(available.dropFirst(index * pageSize).prefix(pageSize)) { candidate in
         Button {
           guard ordered.count < maximum, !ordered.contains(candidate.id) else { return }
+          store.selectionFeedback()
           withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
             ordered.append(candidate.id)
             query = ""
@@ -523,35 +574,33 @@ struct OrderedRoster: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      if useGroups && !teams {
-        FriendPicker(options: options, maximum: maximum, ordered: $ordered)
-      }
-      if ordered.count < maximum { candidates }
-      let layout =
-        type.isAccessibilitySize
-        ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-      layout {
-        Text(L("Playing order") + " (\(ordered.count)/\(maximum))").font(.subheadline.bold())
-        if !type.isAccessibilitySize { Spacer() }
-        Button {
-          var next = ordered.shuffled()
-          if next == ordered && next.count > 1 { next.swapAt(0, 1) }
-          withAnimation(reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.68)) {
-            ordered = next
+    if !ordered.isEmpty {
+      VStack(alignment: .leading, spacing: 10) {
+        let layout =
+          type.isAccessibilitySize
+          ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        layout {
+          Text(L("Playing order") + " (\(ordered.count)/\(maximum))").font(.subheadline.bold())
+          if !type.isAccessibilitySize { Spacer() }
+          if ordered.count > 1 {
+            Button {
+              store.selectionFeedback()
+              var next = ordered.shuffled()
+              if next == ordered && next.count > 1 { next.swapAt(0, 1) }
+              withAnimation(reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.68)) {
+                ordered = next
+              }
+            } label: {
+              Label(L("Shuffle"), systemImage: "shuffle")
+            }.buttonStyle(ScoreButton(compact: true))
+              .frame(maxWidth: type.isAccessibilitySize ? .infinity : 120)
           }
-        } label: {
-          Label(L("Shuffle"), systemImage: "shuffle")
-        }.buttonStyle(ScoreButton(compact: true))
-          .frame(maxWidth: type.isAccessibilitySize ? .infinity : 120).disabled(ordered.count < 2)
-      }
-      if ordered.count > 1 {
-        Text(L("Drag the handles to change the playing order.")).font(.footnote).foregroundStyle(
-          .secondary)
-      }
-    }.setupRow().onChange(of: teams) { _ in
-      query = ""
-      page = 0
+        }
+        if ordered.count > 1 {
+          Text(L("Drag the handles to change the playing order.")).font(.footnote).foregroundStyle(
+            .secondary)
+        }
+      }.setupRow()
     }
     Section {
       ForEach(ordered, id: \.self) { id in
@@ -563,6 +612,7 @@ struct OrderedRoster: View {
             Text(option.name).font(.subheadline.bold()).frame(
               maxWidth: .infinity, alignment: .leading)
             Button {
+              store.selectionFeedback()
               ordered.removeAll { $0 == id }
             } label: {
               Image(systemName: "xmark").frame(width: 44, height: 44)
@@ -570,6 +620,18 @@ struct OrderedRoster: View {
           }.matchBox(Color.ocean.opacity(0.09), padding: 6).setupRow()
         }
       }.onMove { ordered.move(fromOffsets: $0, toOffset: $1) }
+    }.onChange(of: teams) { _ in
+      query = ""
+      page = 0
+    }
+    let showGroups = useGroups && !teams && store.library.friendGroups?.isEmpty == false
+    if showGroups || ordered.count < maximum {
+      VStack(alignment: .leading, spacing: 10) {
+        if showGroups {
+          FriendPicker(options: options, maximum: maximum, ordered: $ordered)
+        }
+        if ordered.count < maximum { candidates }
+      }.setupRow()
     }
   }
 

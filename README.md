@@ -18,7 +18,7 @@ Version 0.3.0 has new native screens for iOS, iPadOS and Android. All 32 games r
 
 Sync is optional. On iPhone and iPad, use iCloud Drive with the same Apple Account. On Android, sign in with the same Google Account to use Scoretrackrr’s private space in Google Drive.
 
-iCloud also syncs your app preferences, favorite setups, playing order and match goals. For example, change the accent color on your iPhone and your iPad will use it after the next sync. On Android, these settings stay on each device.
+Both services sync your game collection, saved setups, playing order, match goals and preferences such as colors and sounds. Your primary profile and device permissions stay on each device. The two services keep separate libraries.
 
 In **Settings → iCloud** or **Settings → Google Drive**, [choose which library to keep](https://github.com/kinouzero/scoretrackrr/wiki/Backups#set-up-sync) and confirm the first transfer on each device. **Sending replaces the cloud copy. Retrieving replaces the local copy.** After setup, changes sync automatically while the app is open and no match is active. If both copies change, sync pauses for you to choose one. The app never merges them.
 
@@ -28,8 +28,10 @@ Scoretrackrr opens on **Games**. Your last game appears first, followed by the o
 
 1. Open **Players** to add names. Use **Teams** to share a score or **Groups** to save a regular lineup.
 2. In **Games**, search for a game and tap its name. Check **Match settings**, select the participants and arrange the playing order. Tap **Create match** at the bottom.
-3. Enter scores as you play. In turn-based games, the app highlights the next player. Use **Undo** to fix an entry or **Pause** to take a break.
+3. Enter scores as you play. In turn-based games, the app highlights the next player. Tap **Undo** right after saving, or **Correct score** later. Use **Pause** to take a break.
 4. Open **Matches** to return to the current match. To find an earlier one, tap the clock in **Games**. Expand **Match series** to find a rematch.
+
+Press and hold the app icon to resume a match, open favorites or start darts practice. You can also [save named setups, pick who is here and replay a game night](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide). Try outdoor mode for larger scores in Pétanque and Mölkky, or suspense mode for a gradual reveal at the end of a card game.
 
 Use your own cards, dice, darts or board. Scoretrackrr keeps track of the results. [See the user guide](https://github.com/kinouzero/scoretrackrr/wiki/Home).
 
@@ -45,7 +47,7 @@ Open **Games → Events** (called **Game nights & tournaments** on larger screen
 
 Save a lineup under **Players → Groups** and tap its name during match setup. When several games are running on one device, open **Tables** or **Game tables** to seat different players and switch between scorecards.
 
-Tap the lightning bolt next to a game to reuse a lineup. Tap **Rematch** after a result to keep a running tally of wins and draws. During play, the app keeps unfinished entries on the same device. You can correct an earlier score in **Action history** and share a picture of the final result.
+Check the lineup and settings beside the lightning bolt, then tap it to play again. Tap **Rematch** after a result to keep a running tally of wins and draws. During play, the app keeps unfinished entries on the same device. You can correct an earlier score in **Action history** and share a picture of the final result.
 
 ## Pick a game for your group
 

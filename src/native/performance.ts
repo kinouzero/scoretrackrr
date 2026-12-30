@@ -60,3 +60,53 @@ export function formByParticipant(
   }
   return { forms, rivals };
 }
+
+type Partner = { id: string; name: string; played: number; wins: number };
+
+// Use the lineup at match time. A renamed or edited team is still the same player pairing.
+export function partnerships(
+  results: MatchResult[],
+  lineups: Map<MatchResult, readonly { id: string; playerIds: readonly string[] }[]>,
+) {
+  const partners = new Map<string, Map<string, Partner>>();
+  for (const result of results) {
+    if (result.mode !== 'teams') continue;
+    const people = new Map(result.players.map((p) => [p.id, p.name]));
+    for (const team of lineups.get(result)!) {
+      const side = result.teams.find((t) => t.id === team.id);
+      if (!side) continue;
+      const ids = team.playerIds.filter((id) => people.has(id));
+      for (const id of ids) {
+        const teammates = partners.get(id) ?? new Map<string, Partner>();
+        for (const other of ids) {
+          if (other === id) continue;
+          const pair = teammates.get(other) ?? {
+            id: other,
+            name: people.get(other)!,
+            played: 0,
+            wins: 0,
+          };
+          pair.played++;
+          if (side.outcome === 'wins') pair.wins++;
+          teammates.set(other, pair);
+        }
+        partners.set(id, teammates);
+      }
+    }
+  }
+  return partners;
+}
+
+// Prefer more decisive results, then the better rate. Preserve the existing order on ties.
+export function strongest<T extends { name: string; played: number }>(
+  rows: Iterable<T>,
+  count: (row: T) => number,
+) {
+  let best: T | undefined;
+  for (const row of rows) {
+    const n = count(row);
+    if (n && (!best || n > count(best) || (n === count(best) && row.played < best.played)))
+      best = row;
+  }
+  return best && { name: best.name, count: count(best), played: best.played };
+}

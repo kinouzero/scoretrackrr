@@ -43,6 +43,7 @@ import kotlin.math.*
 
 private val drills = mapOf(
     "clock" to (R.string.lab_clock to R.string.lab_clock_help),
+    "targets" to (R.string.lab_targets to R.string.lab_targets_help),
     "doubles" to (R.string.lab_doubles to R.string.lab_doubles_help),
     "bobs27" to (R.string.lab_bobs27 to R.string.lab_bobs27_help),
     "shanghai" to (R.string.lab_shanghai to R.string.lab_shanghai_help),
@@ -263,6 +264,7 @@ private fun BoardControls(board: GranBoard, available: Boolean, toggle: (() -> U
 private fun Setup(lab: Practice, store: Engine, toggle: (() -> Unit)?) {
     val available = store.canDiagnose
     val players = remember(store.view) { store.view.list("players") }
+    var targets by rememberSaveable { mutableStateOf(emptyList<Int>()) }
     var order by rememberSaveable { mutableStateOf(listOfNotNull(store.primaryPlayerId)) }
     var seconds by rememberSaveable { mutableStateOf("0") }
     var level by rememberSaveable { mutableStateOf("progressive") }
@@ -275,9 +277,9 @@ private fun Setup(lab: Practice, store: Engine, toggle: (() -> Unit)?) {
     var coachID by rememberSaveable { mutableStateOf("") }
     val ghost = lab.ghosts.find { it.id == ghostID } ?: lab.ghosts.firstOrNull()
     val coach = lab.coaches.find { it.id == coachID } ?: lab.coaches.firstOrNull()
-    val group = mode in listOf("clock", "killer", "baseball", "shanghai", "halveIt")
+    val group = mode in listOf("clock", "targets", "killer", "baseball", "shanghai", "halveIt")
     val missing = (mode == "ghost" && ghost == null) || (mode == "coach" && coach == null) ||
-        (mode == "killer" && order.size < 2)
+        (mode == "killer" && order.size < 2) || (mode == "targets" && targets.isEmpty())
     val timer = !bot && mode != "ghost" && (!group || (mode == "clock" && order.size < 2))
     val timed = mode == "sprint" || mode == "lights"
     val time = if (!timer) "0" else if (timed && seconds == "0") "60" else seconds
@@ -293,7 +295,8 @@ private fun Setup(lab: Practice, store: Engine, toggle: (() -> Unit)?) {
         if (group && players.isNotEmpty()) {
             var expanded by rememberSaveable { mutableStateOf(false) }
             val count = if (order.isEmpty()) tr(R.string.lab_solo) else "${order.size} / 8"
-            OutlineButton(tr(R.string.lab_order) + " · " + count,
+            val title = if (mode == "targets") R.string.lab_target_players else R.string.lab_order
+            OutlineButton(tr(title) + " · " + count,
                 if (expanded) LineIcons.ChevronUp else LineIcons.ChevronDown, Modifier.fillMaxWidth()) { expanded = !expanded }
             if (expanded) players.forEach { player ->
                 val position = order.indexOf(player.id)
@@ -301,6 +304,13 @@ private fun Setup(lab: Practice, store: Engine, toggle: (() -> Unit)?) {
                 Toggle(label, position >= 0, position >= 0 || order.size < 8) { selected ->
                     order = if (selected) order + player.id else order - player.id
                 }
+            }
+        }
+        if (mode == "targets") {
+            PairLine(R.string.lab_target_sequence, "${targets.size} / 12")
+            if (targets.isNotEmpty()) FieldLabel(targets.joinToString(" · ", transform = ::targetLabel))
+            Pad(lab, targets) { code ->
+                targets = if (code in targets) targets - code else targets + code
             }
         }
         if (mode == "killer" && missing) Muted(tr(if (players.size < 2) R.string.lab_killer_empty else R.string.lab_killer_pick))
@@ -340,6 +350,7 @@ private fun Setup(lab: Practice, store: Engine, toggle: (() -> Unit)?) {
         Primary(tr(R.string.lab_start), LineIcons.Play, !lab.board.connecting && !missing) {
             lab.send("start", mapOf("mode" to mode, "start" to if (mode == "checkout") finish else start,
                 "ghost" to ghost?.id.orEmpty(), "coach" to coach?.id.orEmpty(),
+                "targets" to targets.joinToString(","),
                 "level" to if (bot) level else "2", "players" to JSONArray(order).toString(),
                 "doubleOut" to doubleOut.toString(), "seconds" to time))
         }
@@ -437,7 +448,7 @@ private fun ScorePanel(state: JSONObject, left: Long) {
             Muted(level + start + out)
         }
         if (table != null) {
-            PracticeTable(mode, table, status == null, state.optBoolean("waiting"))
+            PracticeTable(mode, table, status == null, state.optBoolean("waiting"), state.optString("target"))
         } else {
             if (status != null) Section(LineIcons.Flag, tr(status))
             Row(horizontalArrangement = spacing) {
@@ -487,10 +498,10 @@ private fun computerLevel(level: Int) = tr(when (level) {
 })
 
 @Composable
-private fun PracticeTable(mode: String, table: JSONObject, active: Boolean, waiting: Boolean) {
+private fun PracticeTable(mode: String, table: JSONObject, active: Boolean, waiting: Boolean, aim: String) {
     val players = table.list("players")
     if (active) {
-        val target = when (val goal = table.getInt("goal")) {
+        val target = if (mode == "targets") aim else when (val goal = table.getInt("goal")) {
             -2 -> tr(R.string.lab_double)
             -3 -> tr(R.string.lab_triple)
             0 -> tr(if (mode == "killer") R.string.lab_rivals else R.string.lab_free)
@@ -503,6 +514,7 @@ private fun PracticeTable(mode: String, table: JSONObject, active: Boolean, wait
     } else {
         Section(LineIcons.Flag, tr(if (players.any { it.optBoolean("winner") }) R.string.lab_finished else R.string.lab_limit))
     }
+    if (mode == "targets") Muted(tr(R.string.lab_hit_rate))
     players.forEachIndexed { index, player ->
         val current = active && index == table.getInt("index")
         val won = player.optBoolean("winner")
@@ -515,7 +527,13 @@ private fun PracticeTable(mode: String, table: JSONObject, active: Boolean, wait
                 val armed = points > 0 && player.optBoolean("armed")
                 Text("D" + player.getInt("number") + if (armed) " · " + tr(R.string.lab_armed) else "", color = tint)
             }
-            Text(points.toString() + if (mode == "killer") " ♥" else "", color = tint, fontWeight = FontWeight.Bold)
+            if (mode == "targets") {
+                val attempts = player.getInt("attempts")
+                Text("$points/$attempts", color = tint)
+                Text(if (attempts > 0) percent(points, attempts) else "—", color = tint, fontWeight = FontWeight.Bold)
+            } else {
+                Text(points.toString() + if (mode == "killer") " ♥" else "", color = tint, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -589,15 +607,38 @@ private fun PairLine(label: Int, value: String, error: Boolean = false) {
     }
 }
 
+private fun targetLabel(code: Int): String {
+    val bed = if (code / 10 == 25) "Bull" else (code / 10).toString()
+    return when (code % 10) {
+        2 -> "D$bed"
+        3 -> "T$bed"
+        else -> bed
+    }
+}
+
 @Composable
-private fun Pad(lab: Practice) {
-    val doubles = lab.mode == "bobs27"
-    val initial = if (doubles) 2 else 1
+private fun Pad(lab: Practice, targets: List<Int> = emptyList(), select: ((Int) -> Unit)? = null) {
     val target = lab.session?.optString("target")
+    val initial = when {
+        lab.mode == "bobs27" || (lab.mode == "targets" && target?.startsWith("D") == true) -> 2
+        lab.mode == "targets" && target?.startsWith("T") == true -> 3
+        else -> 1
+    }
     var factor by remember(initial) { mutableIntStateOf(initial) }
-    fun hit(sector: Int, multiplier: Int) {
-        lab.send("throw", mapOf("sector" to sector.toString(), "multiplier" to multiplier.toString()))
-        factor = initial
+    @Composable fun RowScope.DartKey(label: String, sector: Int, multiplier: Int) {
+        val code = sector * 10 + multiplier
+        val lit = when {
+            select != null -> code in targets
+            lab.mode == "targets" || lab.mode == "bobs27" -> target == targetLabel(code)
+            else -> lab.mode == "lights" && target?.filter { it.isDigit() } == sector.toString()
+        }
+        TonalKey(label, lit, enabled = select == null || lit || targets.size < 12) {
+            if (select != null) select(code)
+            else {
+                lab.send("throw", mapOf("sector" to sector.toString(), "multiplier" to multiplier.toString()))
+                factor = initial
+            }
+        }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -608,25 +649,23 @@ private fun Pad(lab: Practice) {
         repeat(4) { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (n in (row * 5 + 1)..(row * 5 + 5)) {
-                    val lit = if (doubles) factor == 2 && target == "D$n"
-                        else lab.mode == "lights" && target?.filter { it.isDigit() } == n.toString()
-                    TonalKey(n.toString(), lit) { hit(n, factor) }
+                    DartKey(n.toString(), n, factor)
                 }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TonalKey(tr(R.string.lab_miss)) { hit(0, 1) }
-            TonalKey(tr(R.string.match_bull)) { hit(25, 1) }
-            TonalKey(tr(R.string.diag_double_bull), doubles && target == "DBull") { hit(25, 2) }
+            if (select == null) DartKey(tr(R.string.lab_miss), 0, 1)
+            DartKey(tr(R.string.match_bull), 25, 1)
+            DartKey(tr(R.string.diag_double_bull), 25, 2)
         }
     }
 }
 
 @Composable
-private fun RowScope.TonalKey(label: String, lit: Boolean = false, tap: () -> Unit) {
+private fun RowScope.TonalKey(label: String, lit: Boolean = false, enabled: Boolean = true, tap: () -> Unit) {
     val colors = if (lit) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors()
     FilledTonalButton(tap, Modifier.weight(1f).heightIn(min = 45.dp).semantics { if (lit) selected = true },
-        colors = colors, contentPadding = PaddingValues(4.dp)) {
+        colors = colors, enabled = enabled, contentPadding = PaddingValues(4.dp)) {
         FieldLabel(label)
     }
 }

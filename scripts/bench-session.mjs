@@ -13,7 +13,14 @@ class GameClock extends Date {
     return now;
   }
 }
-const context = { Intl: undefined, Date: GameClock };
+// Repeat the same ID lengths on every run. Offsets affect which save blocks align.
+let seed = 42;
+const math = Object.create(Math);
+math.random = () => {
+  seed = (seed * 16807) % 2147483647;
+  return seed / 2147483647;
+};
+const context = { Intl: undefined, Date: GameClock, Math: math };
 runInNewContext(await readFile('dist/native/scoretrackrr.js', 'utf8'), context, { timeout: 10000 });
 const compact = !process.argv.includes('--full');
 let base = 0;

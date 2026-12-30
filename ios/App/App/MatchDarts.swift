@@ -4,6 +4,19 @@ private let green = Color(red: 0.39, green: 0.97, blue: 0.83)
 private let pale = Color(red: 0.81, green: 0.87, blue: 1)
 private let navy = Color(red: 0.055, green: 0.106, blue: 0.238)
 
+private struct DartScore: View {
+  let score: String
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  @ViewBuilder var body: some View {
+    if #available(iOS 17, *), !reduceMotion {
+      Text(score).contentTransition(.numericText()).animation(.easeOut(duration: 0.18), value: score)
+    } else {
+      Text(score)
+    }
+  }
+}
+
 enum CricketDisplay {
   static let targets = ["20", "19", "18", "17", "16", "15", "25"]
 
@@ -16,6 +29,7 @@ struct DartEntryHeader: View {
   let match: Match
   let theme: GameTheme
   @Environment(\.dynamicTypeSize) private var textSize
+  @ScaledMetric(relativeTo: .title) private var pointsSize = 32.0
 
   var body: some View {
     if let player = match.thrower {
@@ -23,10 +37,13 @@ struct DartEntryHeader: View {
         ? AnyLayout(VStackLayout(spacing: 5)) : AnyLayout(HStackLayout(spacing: 12))
       layout {
         HStack(spacing: 8) {
-          Text(player.score).font(.system(size: 38, weight: .heavy, design: .rounded))
-            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
-          VStack(alignment: .leading, spacing: 2) {
+          Avatar(name: player.name, photo: player.photo, size: 28, avatar: player.avatar,
+            color: player.color)
+          VStack(alignment: .leading, spacing: 1) {
             Text(player.name).font(.subheadline.bold())
+            DartScore(score: player.score)
+              .font(.system(size: pointsSize, weight: .heavy, design: .rounded))
+              .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
             if let member = player.member { Text(member).font(.caption.bold()) }
             if !match.hint.isEmpty { Text(match.hint).font(.caption.bold()) }
           }.lineLimit(2)
@@ -41,6 +58,7 @@ struct DartEntryHeader: View {
 
 private struct DartSlots: View {
   let match: Match
+  @State private var editing: HistoryEntry?
   private var suggestion: [String] { match.lastThrower == nil ? match.bestCheckout ?? [] : [] }
   var body: some View {
     VStack(spacing: 4) {
@@ -54,9 +72,14 @@ private struct DartSlots: View {
             past
             ? match.dartsThrown[index]
             : suggestion.indices.contains(offset) ? suggestion[offset] : "—"
-          Text(value).font(.subheadline.bold()).foregroundStyle(past ? green : .white)
-            .lineLimit(1).minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity, minHeight: 34)
+          let entries = match.dartCorrections ?? []
+          let entry = entries.indices.contains(index) ? entries[index] : nil
+          let label = HStack(spacing: 4) {
+            Text(value).lineLimit(1).minimumScaleFactor(0.7)
+            if entry?.correction != nil { Image(systemName: "pencil").font(.caption) }
+          }
+            .font(.subheadline.bold()).foregroundStyle(past ? green : .white)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background(
               past || value == "—" ? navy : Color(red: 0.20, green: 0.34, blue: 0.67),
               in: RoundedRectangle(cornerRadius: 8)
@@ -64,8 +87,21 @@ private struct DartSlots: View {
             .overlay(
               RoundedRectangle(cornerRadius: 8).strokeBorder(
                 match.lastThrower == nil && offset == 0 ? green : pale.opacity(0.24)))
+          if let entry, entry.correction != nil {
+            Button { editing = entry } label: { label }
+              .buttonStyle(.plain)
+              .accessibilityLabel(String(format: L("Correct dart %d"), index + 1))
+              .accessibilityValue(value)
+              .accessibilityIdentifier("darts.correct.\(index + 1)")
+          } else {
+            label
+          }
         }
       }
+    }
+    .onChange(of: match.revision) { _ in editing = nil }
+    .sheet(item: $editing) { entry in
+      CorrectionEditor(match: match, entry: entry)
     }
   }
 }
@@ -173,7 +209,7 @@ struct DartsBoard: View {
           size == .regular
           ? AnyLayout(VStackLayout(spacing: 5)) : AnyLayout(HStackLayout(spacing: 14))
         arrangement {
-          Text(player.score).font(.system(size: connected ? (size == .regular ? 114 : 82) : 56,
+          DartScore(score: player.score).font(.system(size: connected ? (size == .regular ? 114 : 82) : 56,
             weight: .heavy, design: .rounded))
             .monospacedDigit().minimumScaleFactor(0.52).lineLimit(1)
           VStack(alignment: size == .regular ? .center : .leading, spacing: 3) {
@@ -212,7 +248,7 @@ struct DartsBoard: View {
         Text(player.rankedName).font(.footnote.bold()).lineLimit(2).minimumScaleFactor(0.8)
       }
       HStack(spacing: 4) {
-        Text(player.score).font(.title2.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(
+        DartScore(score: player.score).font(.title2.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(
           0.65)
         Spacer(minLength: 0)
         if player.winner {
@@ -303,22 +339,42 @@ struct DartsBoard: View {
 }
 
 struct DartPad: View {
+  @EnvironmentObject private var store: ScoreStore
   @AppStorage("leftHanded") private var leftHanded = false
   let sector: Field
   let multiplier: Field
   @Binding var values: FormValues
+  @Binding var quick: Bool
+  var record: ((String, String) -> Void)?
+  // The pad is keyed by entry revision. A new dart always starts on single.
+  @State private var quickFactor = "1"
   @Environment(\.dynamicTypeSize) private var textSize
 
   private var columns: Int {
-    textSize.isAccessibilitySize ? 4 : 5
+    textSize.isAccessibilitySize ? 3 : 5
   }
 
   var body: some View {
     let choices = sector.choices ?? []
-    let current = values[sector.id]
-    let factor = values[multiplier.id] ?? multiplier.value
     VStack(alignment: .leading, spacing: 10) {
-      Text(sector.label).font(.headline)
+      if record != nil {
+        Toggle(isOn: $quick) {
+          Label(L("Quick entry"), systemImage: "bolt.fill").font(.subheadline.bold())
+        }
+        .tint(.ocean)
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("darts.quickEntry")
+        .onChange(of: quick) { _ in
+          quickFactor = "1"
+          store.selectionFeedback()
+        }
+      }
+      if quick {
+        factors
+        Text(L("Tap a sector to record the dart.")).font(.subheadline.bold())
+      } else {
+        Text(sector.label).font(.headline)
+      }
       LazyVGrid(
         columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: columns), spacing: 7
       ) {
@@ -332,29 +388,48 @@ struct DartPad: View {
           sectorButton(option)
         }
       }
-      Text(multiplier.label).font(.subheadline.bold()).padding(.top, 4)
-      let layout =
-        textSize.isAccessibilitySize
-        ? AnyLayout(VStackLayout(spacing: 7)) : AnyLayout(HStackLayout(spacing: 7))
-      layout {
-        let options = multiplier.choices ?? []
-        ForEach(leftHanded && !textSize.isAccessibilitySize ? Array(options.reversed()) : options) {
-          option in
-          padButton(option.name, active: factor == option.id) {
+      if !quick {
+        Text(multiplier.label).font(.subheadline.bold()).padding(.top, 4)
+        factors
+      }
+    }
+  }
+
+  private var factors: some View {
+    let options = multiplier.choices ?? []
+    let factor = quick ? quickFactor : values[multiplier.id] ?? multiplier.value
+    let layout = textSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(spacing: 7)) : AnyLayout(HStackLayout(spacing: 7))
+    return layout {
+      ForEach(leftHanded && !textSize.isAccessibilitySize ? Array(options.reversed()) : options) {
+        option in
+        padButton(option.name, active: factor == option.id) {
+          if option.id != factor { store.selectionFeedback() }
+          if quick {
+            quickFactor = option.id
+          } else {
             values[multiplier.id] = option.id
-          }.disabled(!DartSelection.allows(option.id, for: current))
+          }
         }
+        .disabled(!quick && !DartSelection.allows(option.id, for: values[sector.id]))
       }
     }
   }
 
   private func sectorButton(_ choice: Choice) -> some View {
-    padButton(choice.name, active: values[sector.id] == choice.id) {
+    padButton(choice.name, active: !quick && values[sector.id] == choice.id) {
+      if quick {
+        record?(choice.id, quickFactor)
+        return
+      }
+      if values[sector.id] != choice.id { store.selectionFeedback() }
       values[sector.id] = choice.id
       if let factor = values[multiplier.id], !DartSelection.allows(factor, for: choice.id) {
-        values[multiplier.id] = multiplier.value
+        values[multiplier.id] = "1"
       }
     }
+    .disabled(quick && !DartSelection.allows(quickFactor, for: choice.id))
+    .accessibilityHint(quick ? L("Tap a sector to record the dart.") : "")
   }
 
   private func padButton(_ name: String, active: Bool, action: @escaping () -> Void) -> some View {

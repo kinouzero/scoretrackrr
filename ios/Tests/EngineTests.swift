@@ -27,6 +27,7 @@ struct EngineTests {
         try verifyBoardHandoff(script: script)
         try await verifyBoardRematch(script: script, root: root)
         try verifyYams(script: script)
+        try verifyScoreNavigation(script: script)
         try verifyGameCatalog(script: script)
         try await verifyPracticeActivity(script: script, root: root)
         try verifyCompetition(script: script)
@@ -72,6 +73,26 @@ struct EngineTests {
         try verifyCloud(legacyBackup: portable, script: script)
     }
 
+    static func verifyScoreNavigation(script: URL) throws {
+        let scenario = try Scenario(script: script)
+        let members = try scenario.addPlayers(["Ana", "Ben", "Cam"])
+        func firstAction(_ game: String) throws -> ScoreAction {
+            let created = try scenario.view("create", ["gameId": game, "members": members])
+            guard let action = created.match?.actions.first else { throw Check("Missing collective scorecard") }
+            return action
+        }
+        let penalties = try firstAction("6-qui-prend")
+        try require(
+            penalties.scoreFields(excluding: []) == ["p0", "p1", "p2"],
+            "Next must follow the player order on a penalty sheet")
+        let sheet = try firstAction("qwixx")
+        let visible = sheet.scoreFields(excluding: [1])
+        try require(
+            visible.count == 10 && visible[4] == "p0_penalties" && visible[5] == "p2_red",
+            "Next must go from the last field of one player to the next expanded player")
+        try require(sheet.scoreFields(excluding: [0, 1, 2]).isEmpty, "A hidden score must not receive focus")
+    }
+
     static func verifyX01(_ scenario: Scenario, members: [String]) throws -> String {
         let game = try scenario.view(
             "create",
@@ -89,6 +110,15 @@ struct EngineTests {
         try require(!dart.isReady(["sector": "25", "multiplier": "3"]), "Triple bull was accepted")
         try require(!dart.isReady(["sector": "0", "multiplier": "2"]), "Double miss was accepted")
         try require(dart.isReady(["sector": "0"]), "An explicit miss must be valid")
+        try require(
+            dart.quickDart(sector: "20", multiplier: "3") == ["sector": "20", "multiplier": "3"]
+                && dart.quickDart(sector: "0", multiplier: "1") != nil,
+            "Quick entry must record the selected multiplier and accept an explicit miss")
+        try require(
+            dart.quickDart(sector: "25", multiplier: "3") == nil
+                && dart.quickDart(sector: "0", multiplier: "2") == nil
+                && dart.quickDart(sector: "21", multiplier: "1") == nil,
+            "Quick entry bypassed dart validation")
         let total = ScoreAction(
             id: "visit", label: "",
             fields: [
@@ -97,6 +127,7 @@ struct EngineTests {
                     scoresByCategory: nil)
             ])
         try require(!total.isReady([:]) && !total.isReady(["total": ""]), "Empty visit accepted")
+        try require(total.quickDart(sector: "20", multiplier: "1") == nil, "Quick entry on a visit")
         try require(total.isReady(["total": "0"]) && !total.isReady(["total": "181"]), "Visit bounds")
 
         func hit(_ frame: String) throws -> EngineReply {

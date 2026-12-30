@@ -19,6 +19,7 @@ internal object LineIcons {
                 strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round
             ).build()
 
+    val Menu by lazy { icon("Menu", "M3 5h18M3 12h18M3 19h18") }
     val Tables by lazy { icon("Tables", "M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z") }
     val Search by lazy { icon("Search", "M20.5 20.5 16 16M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z") }
     val Save by lazy { icon("Save", "M5 3h12l4 4v14H3V3Zm2 0v6h9V3M7 21v-8h10v8") }
@@ -47,6 +48,7 @@ internal object LineIcons {
     val Check by lazy { icon("Check", "m5 12 4 4L19 6") }
     val Trash by lazy { icon("Trash", "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7") }
     val Edit by lazy { icon("Edit", "m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15Z") }
+    val Lock by lazy { icon("Lock", "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3") }
     val Eye by lazy { icon("Eye", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z") }
     val ArrowLeft by lazy { icon("ArrowLeft", "M20 12H4m7-7-7 7 7 7") }
     val ArrowRight by lazy { icon("ArrowRight", "M4 12h16m-7-7 7 7-7 7") }

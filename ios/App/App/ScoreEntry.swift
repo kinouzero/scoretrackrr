@@ -12,6 +12,7 @@ struct OptionPicker: View {
   @Binding var value: String
   var inline = false
   var hideLabel = false
+  @EnvironmentObject private var store: ScoreStore
 
   var body: some View {
     let layout =
@@ -23,7 +24,14 @@ struct OptionPicker: View {
         Text(title).font(.subheadline.bold()).frame(maxWidth: .infinity, alignment: .leading)
       }
       ChoiceMenu(
-        title: title, choices: choices, selected: $value, showsTitle: false, fallback: value)
+        title: title, choices: choices,
+        selected: Binding(
+          get: { value },
+          set: { choice in
+            if value != choice { store.selectionFeedback() }
+            value = choice
+          }),
+        showsTitle: false, fallback: value)
     }
   }
 }
@@ -34,18 +42,20 @@ private struct NumberInput: View {
   var compact = false
   var placeholder: String?
   var category: String?
-  @FocusState private var editing: Bool
+  var sequence: FocusState<String?>.Binding?
+  @FocusState private var ownFocus: String?
   var body: some View {
+    let focus = sequence ?? $ownFocus
     let valid = value.isEmpty || field.accepts(value, category: category)
     // Keep an untouched zero valid, regardless of which side of the digit was tapped.
-    let zero = editing && value == "0"
+    let zero = focus.wrappedValue == field.id && value == "0"
     TextField(
       zero ? "0" : placeholder ?? field.label,
       text: Binding(
         get: { zero ? "" : value }, set: { value = $0 }
       )
     )
-    .focused($editing)
+    .focused(focus, equals: field.id)
     .keyboardType((field.min ?? 0) < 0 ? .numbersAndPunctuation : .numberPad)
     .multilineTextAlignment(.center).font(.body.bold().monospacedDigit())
     .frame(minHeight: 44).padding(.horizontal, 4)
@@ -100,10 +110,13 @@ struct MatchField: View {
   }
 }
 
-struct ScoreEntry: View {
+struct ScoreEntry<Content: View>: View {
   let match: Match
   let entries: [ScoreAction]
   let submit: (ScoreAction, FormValues) -> Void
+  let content: (AnyView) -> Content
+  @AppStorage("dartsQuickEntry") private var quickEntry = false
+  @FocusState private var focusedScore: String?
   @State private var values: FormValues = [:]
   @State private var mode = ""
   @State private var showBonuses = false
@@ -120,17 +133,46 @@ struct ScoreEntry: View {
 
   @EnvironmentObject private var store: ScoreStore
   @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(\.verticalSizeClass) private var height
   @State private var preview: (draft: ScoreDraft, text: String)?
-  @State private var loadedDraft = false
+  @State private var loadedRevision: String?
   @State private var restored: ScoreDraft?
 
   var body: some View {
+    // Both the form and the fixed bar use the same draft. Keep the parent scroll
+    // position when the engine advances to a new turn.
+    VStack(spacing: 0) {
+      content(AnyView(editor.id(match.entryRevision)))
+      if !gridEntry, let action = primary, !(action.id == "dart" && quickEntry) {
+        VStack(spacing: 6) {
+          if let draw = match.party {
+            Text(String(format: L("Correct answers · %d"), draw.points)).font(.subheadline.bold())
+            PartySubmit(match: match, draw: draw, score: action)
+          } else {
+            submissionBar(action)
+          }
+        }
+          .id(match.entryRevision)
+          .padding(.horizontal, 14).padding(.vertical, 7)
+          .frame(maxWidth: 1120).frame(maxWidth: .infinity)
+          .background(.regularMaterial)
+      }
+    }
+  }
+
+  @ViewBuilder private var editor: some View {
+    if !entries.isEmpty {
+      fields.frame(maxWidth: .infinity)
+    }
+  }
+
+  private var fields: some View {
     VStack(alignment: .leading, spacing: 12) {
       if match.gameId == "times-up" {
         timerControls
       }
       if let party = match.party {
-        PartyTurn(match: match, draw: party, score: primary)
+        PartyTurn(match: match, draw: party, canSubmit: primary != nil)
       }
       if restored != nil && match.party == nil {
         HStack(spacing: 8) {
@@ -170,7 +212,6 @@ struct ScoreEntry: View {
           SecretBids(fields: action.fields, values: $values)
         }
         inputs(action)
-        if !gridEntry { submission(action) }
       }
     }
     .sheet(isPresented: $editingYams) {
@@ -184,11 +225,9 @@ struct ScoreEntry: View {
             }
           }
           ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-              yamsValues(action)
-              submission(action)
-            }
+            VStack(alignment: .leading, spacing: 12) { yamsValues(action) }
           }.scrollDismissesKeyboard(.interactively)
+          submissionBar(action)
         }
         .padding(16)
         .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(410), .large])
@@ -196,8 +235,17 @@ struct ScoreEntry: View {
       }
     }
     .onAppear {
-      guard !loadedDraft, match.party == nil else { return }
-      loadedDraft = true
+      guard loadedRevision != match.entryRevision else { return }
+      loadedRevision = match.entryRevision
+      values = [:]
+      mode = ""
+      showBonuses = false
+      editingYams = false
+      collapsed.removeAll()
+      focusedScore = nil
+      preview = nil
+      restored = nil
+      guard match.party == nil else { return }
       guard let draft = store.draft(for: match), entries.contains(where: { $0.id == draft.action })
       else { return }
       mode = draft.action
@@ -205,9 +253,42 @@ struct ScoreEntry: View {
       restored = draft
     }
     .onChange(of: ScoreDraft(action: primary?.id ?? "", values: values)) { draft in
-      guard loadedDraft, restored != draft else { return }
+      guard loadedRevision == match.entryRevision, restored != draft else { return }
       restored = nil
       store.saveDraft(draft, for: match)
+    }
+  }
+
+  private func submissionBar(_ action: ScoreAction) -> some View {
+    let order = focusedScore == nil ? [] : action.scoreFields(excluding: collapsed)
+    // Keep room for the focused row above a landscape keyboard.
+    let layout = height == .compact && !textSize.isAccessibilitySize
+      ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 6))
+    return layout {
+      if let focusedScore, let index = order.firstIndex(of: focusedScore) {
+        HStack(spacing: 8) {
+          Text("\(index + 1) / \(order.count)").font(.subheadline.bold()).monospacedDigit()
+          Spacer(minLength: 0)
+          if order.indices.contains(index + 1) {
+            Button {
+              self.focusedScore = order[index + 1]
+            } label: {
+              Label(L("Next field"), systemImage: "chevron.down")
+            }
+            .accessibilityIdentifier("score.nextField")
+          }
+          Button {
+            self.focusedScore = nil
+          } label: {
+            Label(L("Done"), systemImage: "keyboard.chevron.compact.down")
+          }
+          .accessibilityIdentifier("score.finishFields")
+        }
+        .buttonStyle(ScoreButton(compact: true))
+      }
+      if order.isEmpty || !textSize.isAccessibilitySize {
+        submission(action)
+      }
     }
   }
 
@@ -230,14 +311,16 @@ struct ScoreEntry: View {
       }
     }
     let secondary = entries.first { ["bust", "bank"].contains($0.id) }
-    HStack(spacing: 8) {
+    let layout = textSize.isAccessibilitySize && secondary != nil
+      ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
+    layout {
       Group {
         if match.gameId == "yams" {
           button(action, primary: true).accessibilityIdentifier("yams.submit")
         } else {
           button(action, primary: true)
         }
-      }.disabled(!ready || result == "")
+      }.disabled(!ready || result == "" || loadedRevision != match.entryRevision)
       if let secondary { button(secondary) }
     }.groupedControls()
   }
@@ -312,7 +395,10 @@ struct ScoreEntry: View {
   }
 
   private func radio(_ title: String, selected: Bool, perform: @escaping () -> Void) -> some View {
-    Button(action: perform) {
+    Button {
+      if !selected { store.selectionFeedback() }
+      perform()
+    } label: {
       HStack(spacing: 7) {
         Image(systemName: selected ? "largecircle.fill.circle" : "circle")
         Text(title).font(.footnote.bold()).multilineTextAlignment(.leading)
@@ -334,7 +420,11 @@ struct ScoreEntry: View {
       if let sector = action.fields.first(where: { $0.id == "sector" }),
         let factor = action.fields.first(where: { $0.id == "multiplier" })
       {
-        DartPad(sector: sector, multiplier: factor, values: $values)
+        DartPad(sector: sector, multiplier: factor, values: $values, quick: $quickEntry) {
+          hit, multiplier in
+          guard let values = action.quickDart(sector: hit, multiplier: multiplier) else { return }
+          submit(action, values)
+        }
       }
     case ("darts", "visit"):
       ForEach(action.fields) { field in
@@ -396,7 +486,8 @@ struct ScoreEntry: View {
       MatchField(field: field, values: $values)
     }
     if !individual.isEmpty {
-      LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 10)], spacing: 10) {
+      // Keep all fields mounted while the keyboard resizes the scoring area.
+      AdaptiveGridLayout(minimum: 210) {
         ForEach(individual) { field in
           ScoreRow(spacing: 8) {
             if let i = Int(field.id.dropFirst()), match.players.indices.contains(i) {
@@ -410,7 +501,7 @@ struct ScoreEntry: View {
             if match.gameId == "skull-king" {
               counter(field)
             } else {
-              NumberInput(field: field, value: field.binding($values), compact: true)
+              collectiveInput(field)
             }
           }.matchBox(padding: 9)
         }
@@ -438,6 +529,7 @@ struct ScoreEntry: View {
           ForEach(min...max, id: \.self) { number in
             let selected = binding.wrappedValue == String(number)
             Button {
+              if !selected { store.selectionFeedback() }
               binding.wrappedValue = String(number)
             } label: {
               Text(number > 0 ? "+ \(number)" : "0").monospacedDigit()
@@ -533,6 +625,7 @@ struct ScoreEntry: View {
   private func flipButton(_ key: String, label: String) -> some View {
     let selected = values[key] == "true"
     return Button {
+      store.selectionFeedback()
       values[key] = String(!selected)
     } label: {
       Text(label).font(.body.bold().monospacedDigit())
@@ -594,6 +687,20 @@ struct ScoreEntry: View {
     }
   }
 
+  private func collectiveInput(_ field: Field) -> some View {
+    NumberInput(
+      field: field, value: field.binding($values), compact: true, sequence: $focusedScore
+    )
+    .onSubmit {
+      let order = primary?.scoreFields(excluding: collapsed) ?? []
+      if let index = order.firstIndex(of: field.id), order.indices.contains(index + 1) {
+        focusedScore = order[index + 1]
+      } else {
+        focusedScore = nil
+      }
+    }
+  }
+
   private func scoreSheet(_ fields: [Field]) -> some View {
     VStack(spacing: 12) {
       ForEach(match.players.indices, id: \.self) { index in
@@ -606,7 +713,7 @@ struct ScoreEntry: View {
               if expanded { collapsed.remove(index) } else { collapsed.insert(index) }
             })
         ) {
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: 208), spacing: 15)], spacing: 8) {
+          AdaptiveGridLayout(minimum: 208) {
             ForEach(fields.filter { $0.id.hasPrefix(prefix) }) { field in
               let key = String(field.id.dropFirst(prefix.count))
               let color = [
@@ -627,7 +734,7 @@ struct ScoreEntry: View {
                       set: { choice.wrappedValue = String($0) })
                   ).labelsHidden().tint(.ocean)
                 } else {
-                  NumberInput(field: field, value: field.binding($values), compact: true)
+                  collectiveInput(field)
                 }
               }
             }
@@ -710,12 +817,17 @@ private struct PreviewBox: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 5) {
-      Text(L("Before saving")).textCase(.uppercase).tracking(0.9).font(.caption.bold())
-        .foregroundStyle(Color.ocean)
-      Text(message).font(.subheadline.weight(.medium))
-        .foregroundStyle(validationError != nil || preview == "" ? Color.negative : Color.ink)
-    }.matchBox()
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 8) {
+        if preview?.isEmpty == false {
+          Text(L("Before saving")).font(.caption.bold()).foregroundStyle(Color.ocean)
+        }
+        Text(message).font(.subheadline.weight(.medium)).monospacedDigit()
+          .foregroundStyle(validationError != nil || preview == "" ? Color.negative : Color.ink)
+      }
+      .accessibilityElement(children: .combine)
+    }
+    .fixedSize(horizontal: false, vertical: true)
   }
 }
 
@@ -785,7 +897,10 @@ struct YamsTotals: View {
         HStack(spacing: 7) {
           ForEach(match.players) { player in
             HStack(spacing: 6) {
-              if player.active { Image(systemName: "play.fill").font(.caption) }
+              if player.active {
+                Avatar(name: player.name, photo: player.photo, size: 24, avatar: player.avatar,
+                  color: player.color)
+              }
               Text(player.name).lineLimit(1).frame(maxWidth: 140)
               Text(player.score).monospacedDigit()
             }

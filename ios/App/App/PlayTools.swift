@@ -48,18 +48,26 @@ struct PlayTools: View {
   }
 }
 
-private struct PlayPicker: View {
+struct PlayPicker: View {
   @EnvironmentObject private var store: ScoreStore
   @Environment(\.dismiss) private var dismiss
   var event: Competition?
   @State var members: [String] = []
   @State var teams = false
+  @State private var owned = GameCollection.read()
   @State private var minutes = "60"
   @State private var count = 2
   @State private var response: EngineReply?
   @State private var names: [String] = []
   @State private var game: Game?
   @State private var add = false
+
+  private var maximum: Int { event == nil ? 64 : 16 }
+
+  private func appendMember(_ id: String?) {
+    guard let id, !id.isEmpty, members.count < maximum, !members.contains(id) else { return }
+    members.append(id)
+  }
 
   private var choices: [Choice] {
     if teams { return store.library.teams.map { Choice(id: $0.id, name: $0.name) } }
@@ -94,8 +102,13 @@ private struct PlayPicker: View {
             }
             .buttonStyle(ActionStyle(primary: true))
             .disabled(names.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-          } else if let rows = response?.suggestions {
-            if rows.isEmpty { Text(L("No games fit. Try more time or change the lineup.")) }
+          } else if let suggestions = response?.suggestions {
+            GameCollection(owned: $owned)
+            let rows = suggestions.filter { owned.isEmpty || owned.contains($0.id) }
+            if rows.isEmpty {
+              Text(suggestions.isEmpty ? L("No games fit. Try more time or change the lineup.")
+                : L("None of my games fit this lineup."))
+            }
             ForEach(rows) { row in
               if let choice = store.library.games.first(where: { $0.id == row.id }) {
                 Button {
@@ -112,6 +125,7 @@ private struct PlayPicker: View {
             }
           } else {
             if event == nil {
+              GameCollection(owned: $owned)
               PeopleTabs(teams: $teams).onChange(of: teams) { _ in members = [] }
               ChoiceMenu(
                 title: L("Time available"),
@@ -128,9 +142,8 @@ private struct PlayPicker: View {
               add = true
             } label: {
               Label(teams ? L("Add team") : L("Add player"), systemImage: "plus")
-            }.buttonStyle(.borderless)
-            OrderedRoster(
-              options: choices, ordered: $members, maximum: event == nil ? 64 : 16, teams: teams)
+            }.buttonStyle(.borderless).disabled(members.count >= maximum)
+            OrderedRoster(options: choices, ordered: $members, maximum: maximum, teams: teams)
           }
         }
         .environment(\.editMode, .constant(response == nil ? .active : .inactive))
@@ -139,9 +152,9 @@ private struct PlayPicker: View {
         .safeAreaInset(edge: .bottom) { buttons.padding().background(.regularMaterial) }
         .sheet(isPresented: $add) {
           if teams {
-            TeamEditor { if let id = $0 { members.append(id) } }
+            TeamEditor(onSave: appendMember)
           } else {
-            PlayerEditor { if let id = $0 { members.append(id) } }
+            PlayerEditor(onSave: appendMember)
           }
         }
       }

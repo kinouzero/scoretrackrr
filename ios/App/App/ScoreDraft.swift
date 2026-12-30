@@ -6,6 +6,26 @@ struct ScoreDraft: Equatable {
   let values: [String: String]
 }
 
+extension ScoreAction {
+  // Quick entry is an explicit hit. Never reuse the previous sector or a manual draft.
+  func quickDart(sector: String, multiplier: String) -> [String: String]? {
+    let values = ["sector": sector, "multiplier": multiplier]
+    guard id == "dart", isReady(values) else { return nil }
+    return values
+  }
+
+  // A collective sheet uses p0, p1, ... or p0_field, p1_field, ... in playing order.
+  func scoreFields(excluding collapsed: Set<Int>) -> [String] {
+    fields.compactMap { field in
+      guard field.type == "number", field.id.first == "p",
+        let player = Int(field.id.dropFirst().prefix(while: { $0 != "_" })),
+        !collapsed.contains(player)
+      else { return nil }
+      return field.id
+    }
+  }
+}
+
 struct ScoreDrafts {
   private let defaults: UserDefaults
   private let key = "scoreDrafts.v1"

@@ -71,7 +71,8 @@ function doubleBull(): LightPattern {
 export const readyLight = () => ring(palette().primary);
 // The color signals the required ring even when the phone is out of sight.
 export function challengeLight({ sector, multiplier }: BoardHit) {
-  return spot(sector, multiplier === 3 ? violet : multiplier === 2 ? green : yellow);
+  const color = multiplier === 3 ? violet : multiplier === 2 ? green : yellow;
+  return sector === 25 ? ring(color) : spot(sector, color);
 }
 
 export function checkoutLight(sector: number) {

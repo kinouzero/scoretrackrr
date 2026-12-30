@@ -350,6 +350,102 @@ it('treats a spoken fifty as the inner bull and hands off a finished visit witho
   expect(call('snapshot').export).toEqual(backup);
 });
 
+it.each(['undo', 'remote', 'reconnect', 'early button'])(
+  'holds a physical bust created by a correction after %s',
+  (action) => {
+    const { call, board, members, reload } = game('darts', { start: '101' });
+    let partial;
+    if (action === 'reconnect') {
+      board('3.4@3.3@');
+      reload();
+      partial = board('READY').view.match;
+    } else {
+      const turn = board(action === 'early button' ? '3.4@3.3@BTN@' : '3.4@3.3@3.3@').view.match;
+      partial =
+        action === 'remote'
+          ? call('remote', { action: 'undo', entryRevision: turn.entryRevision }).view.match
+          : call('undo').view.match;
+    }
+    const bust = call('correct', {
+      revision: partial.revision,
+      sequence: partial.dartCorrections[1].sequence,
+      values: { sector: '20', multiplier: '3' },
+    }).view.match;
+    expect(bust.pendingOwner).toBe(members[0]);
+    expect(board('3.3@').state).toBeUndefined();
+    const next = board('BTN@').view.match;
+    expect(next.history).toEqual(bust.history);
+    expect(next.players[1].active).toBe(true);
+  },
+);
+
+it.each(['two undos', 'reconnect between turns', 'reopened bust'])(
+  'tracks the board through an empty visit after %s',
+  (scenario) => {
+    const { call, board, members, reload } = game('darts', { start: '101' });
+    let partial;
+    if (scenario === 'reopened bust') {
+      const first = board('3.4@3.4@').view.match;
+      const next = board('BTN@').view.match;
+      partial = call('correct', {
+        revision: next.revision,
+        sequence: first.dartCorrections[1].sequence,
+        values: { sector: '20', multiplier: '1' },
+      }).view.match;
+    } else {
+      board('3.4@3.3@OUT@BTN@');
+      if (scenario === 'two undos') {
+        board('3.3@');
+        expect(call('undo').view.match.pendingOwner).toBeUndefined();
+      } else {
+        reload();
+        board('READY');
+      }
+      partial = call('undo').view.match;
+    }
+    const bust = call('correct', {
+      revision: partial.revision,
+      sequence: partial.dartCorrections[1].sequence,
+      values: { sector: '20', multiplier: '3' },
+    }).view.match;
+    expect(bust.pendingOwner).toBe(members[0]);
+    expect(board('3.3@').state).toBeUndefined();
+    expect(board('BTN@').view.match.history).toEqual(bust.history);
+  },
+);
+
+it('does not make a spoken handoff require a board after a manual correction', () => {
+  const { call } = game('darts', { start: '101' });
+  const dart = (multiplier: string) =>
+    call('score', { action: 'dart', values: { sector: '20', multiplier } }).view.match;
+  dart('3');
+  const second = dart('1');
+  call('remote', { action: 'next', entryRevision: second.entryRevision });
+  const partial = call('undo').view.match;
+  const corrected = call('correct', {
+    revision: partial.revision,
+    sequence: partial.dartCorrections[1].sequence,
+    values: { sector: '20', multiplier: '3' },
+  }).view.match;
+  expect(corrected.pendingOwner).toBeUndefined();
+  expect(dart('1').players[1].score).toBe('81');
+});
+
+it('keeps an earlier correction from taking over the opponent’s physical visit', () => {
+  const { board, call, members } = game('darts');
+  const previous = board('3.4@3.3@3.3@').view.match;
+  board('BTN@3.4@3.3@');
+  const partial = call('undo').view.match;
+  const edited = call('correct', {
+    revision: partial.revision,
+    sequence: previous.dartCorrections[0].sequence,
+    values: { sector: '19', multiplier: '3' },
+  }).view.match;
+  expect(edited.pendingOwner).toBeUndefined();
+  expect(edited.dartsThrown).toEqual(['T20']);
+  expect(board('3.3@3.3@').view.match.pendingOwner).toBe(members[1]);
+});
+
 it('ends a match by correcting the final dart without lighting the next turn', () => {
   const { board, call } = game('darts', { start: '101' });
   const { revision, history } = board('3.4@3.6@OUT@').view.match;
@@ -430,4 +526,24 @@ it('uses the completed visit for the crowd, with busts and wins taking priority'
     sound: 'triple',
     audienceSound: 'maximum',
   });
+});
+
+it.each(['darts', 'cricket'])('keeps %s throw edits in slot order across history pages', (kind) => {
+  const { call, board, reload } = game(kind);
+  let match = board('3.4@3.6@3.3@').view.match;
+  const [first, middle, last] = match.dartCorrections;
+  expect(middle.correction).toMatchObject([
+    { id: 'sector', value: '20' },
+    { id: 'multiplier', value: '2' },
+  ]);
+  for (let i = 0; i < 11; i++) {
+    match = call('correct', {
+      revision: match.revision,
+      sequence: match.dartCorrections[1].sequence,
+      values: { sector: i % 2 === 0 ? '19' : '18', multiplier: '2' },
+    }).view.match;
+  }
+  expect(reload().dartCorrections).toEqual([first, match.history.entries[0], last]);
+  expect(match.dartsThrown).toEqual(['T20', 'D19', '20']);
+  expect(board('BTN@').view.match.dartCorrections).toBeUndefined();
 });

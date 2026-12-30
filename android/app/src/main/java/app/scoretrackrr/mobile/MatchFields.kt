@@ -3,6 +3,7 @@ package app.scoretrackrr.mobile
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -11,15 +12,20 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
@@ -31,6 +37,11 @@ internal fun draftFormSaver(restoreValues: (Map<String, String>) -> Map<String, 
     )
 
 internal val formSaver = draftFormSaver { it }
+
+// A tablet may put the score sheet and controls side by side.
+internal val LocalScoreWidth = staticCompositionLocalOf<Dp?> { null }
+@Composable internal fun scoreWidth() = LocalScoreWidth.current ?: screenWidth()
+@Composable internal fun wideScore() = scoreWidth() >= 720.dp
 
 internal val JSONObject.label get() = getString("label")
 internal fun JSONObject.value(values: Map<String, String>) = values[id] ?: getString("value")
@@ -72,6 +83,7 @@ internal fun MatchToggle(label: String, on: Boolean, change: (Boolean) -> Unit) 
 @Composable
 internal fun MatchChoice(text: String, checked: Boolean, enabled: Boolean = true,
                          filled: Boolean = false, description: String? = null, change: () -> Unit) {
+    val pulse = LocalScoreSelection.current
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
     val color = when {
@@ -89,7 +101,7 @@ internal fun MatchChoice(text: String, checked: Boolean, enabled: Boolean = true
     Row(Modifier.fillMaxWidth().clip(shape).background(fill)
         .border(1.dp, if (checked) colors.primary else colors.outlineVariant, shape)
         .semantics { selected = checked }
-        .clickable(enabled = enabled, onClick = change)
+        .clickable(enabled = enabled, role = Role.Button) { pulse(); change() }
         .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
@@ -136,7 +148,8 @@ internal fun Counter(field: JSONObject, values: MutableMap<String,String>) {
 
 @Composable
 internal fun NumberEditor(field: JSONObject, values: MutableMap<String, String>, modifier: Modifier,
-                          invalid: Boolean, enabled: Boolean = true) {
+                          invalid: Boolean, enabled: Boolean = true, next: FocusRequester? = null) {
+    val focus = LocalFocusManager.current
     val signed = field.getLong("min") < 0
     var editing by remember(field.id) { mutableStateOf(false) }
     val value = field.value(values)
@@ -150,13 +163,28 @@ internal fun NumberEditor(field: JSONObject, values: MutableMap<String, String>,
         placeholder = if (zero) { { Text("0", Modifier.fillMaxWidth(), textAlign = TextAlign.Center) } } else null,
         shape = RoundedCornerShape(14.dp), textStyle = LocalTextStyle.current.copy(
             fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-        isError = invalid, keyboardOptions = KeyboardOptions(
+        isError = invalid,
+        keyboardActions = KeyboardActions(onNext = { next?.requestFocus() }, onDone = { focus.clearFocus() }),
+        keyboardOptions = KeyboardOptions(imeAction = if (next != null) ImeAction.Next else ImeAction.Done,
             keyboardType = if (signed) KeyboardType.Text else KeyboardType.Number))
+}
+
+internal class ScoreFocus(ids: List<String>) {
+    private val requesters = ids.associateWith { FocusRequester() }
+    private val next = ids.zipWithNext().associate { (current, following) -> current to requesters.getValue(following) }
+    fun requester(id: String) = requesters[id]
+    fun next(id: String) = next[id]
+}
+
+@Composable
+internal fun scoreFocus(fields: List<JSONObject>): ScoreFocus {
+    val ids = fields.filter { it.optString("type") == "number" }.map { it.id }
+    return remember(ids) { ScoreFocus(ids) }
 }
 
 @Composable
 internal fun NumericField(field: JSONObject, values: MutableMap<String,String>, label: String = field.label,
-                          allowBlank: Boolean = false) {
+                          allowBlank: Boolean = false, focus: ScoreFocus? = null) {
     val value = field.value(values)
     val min = field.getLong("min")
     val max = field.getLong("max")
@@ -165,7 +193,9 @@ internal fun NumericField(field: JSONObject, values: MutableMap<String,String>, 
         ScoreRow(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp)
-            NumberEditor(field, values, Modifier.width(110.dp), invalid)
+            val editor = Modifier.width(110.dp)
+            val modifier = focus?.requester(field.id)?.let { editor.focusRequester(it) } ?: editor
+            NumberEditor(field, values, modifier, invalid, next = focus?.next(field.id))
         }
         if (invalid) Text(tr(R.string.invalid_number, min, max), color = MaterialTheme.colorScheme.error)
     }
@@ -188,7 +218,7 @@ internal fun CardCount(field: JSONObject, values: MutableMap<String, String>, en
     val count = raw.toLongOrNull() ?: 0L
     val max = field.getLong("max")
     val invalid = raw.isNotEmpty() && !field.accepts(raw)
-    val stacked = screenWidth() < 360.dp * LocalDensity.current.fontScale
+    val stacked = scoreWidth() < 360.dp * LocalDensity.current.fontScale
     val zero: @Composable () -> Unit = {
         OutlinedButton({ values[field.id] = "0" }, enabled = enabled, contentPadding = PaddingValues(8.dp)) {
             Text("0")
@@ -222,6 +252,7 @@ internal fun CardCount(field: JSONObject, values: MutableMap<String, String>, en
 
 @Composable
 internal fun Form(fields: List<JSONObject>, values: MutableMap<String,String>) {
+    val focus = scoreFocus(fields)
     fields.forEach { field ->
         key(field.id) {
             val value = field.value(values)
@@ -230,7 +261,7 @@ internal fun Form(fields: List<JSONObject>, values: MutableMap<String,String>) {
                 "select" -> Choice(field.label, value, field.list("choices").map { it.id to it.name }) {
                     values[field.id] = it
                 }
-                "number" -> NumericField(field, values)
+                "number" -> NumericField(field, values, focus = focus)
                 else -> OutlinedTextField(value, { values[field.id] = it }, label = { Text(field.label) },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
             }

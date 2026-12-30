@@ -14,6 +14,7 @@ import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -43,14 +44,14 @@ internal fun TurnClock(match: JSONObject, active: JSONObject?) {
     val summary: @Composable () -> Unit = {
         Muted(match.optString("round"))
         if (active != null) {
-            Title(tr(R.string.match_turn, active.name))
+            if (running) Title(tr(R.string.match_turn, active.name))
             if (active.optString("detail").isNotBlank()) Text(tr(R.string.match_clue, active.getString("detail")),
                 color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         }
         Text(match.optString("hint"), color = accent, fontWeight = FontWeight.SemiBold)
     }
     val clock: @Composable () -> Unit = {
-        val size = if (running) (screenWidth().value / (3.8f * LocalDensity.current.fontScale))
+        val size = if (running) (scoreWidth().value / (3.8f * LocalDensity.current.fontScale))
             .coerceIn(40f, 104f) else 48f
         Text(tr(R.string.match_clock, remaining / 60, remaining % 60), fontSize = size.sp,
             lineHeight = (size + 4).sp, maxLines = 1, fontWeight = FontWeight.Black,
@@ -59,7 +60,7 @@ internal fun TurnClock(match: JSONObject, active: JSONObject?) {
     Column(Modifier.fillMaxWidth().clip(cardShape).background(MaterialTheme.colorScheme.primaryContainer)
         .padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (screenWidth() >= (if (running) 540.dp else 350.dp) * LocalDensity.current.fontScale) {
+        if (scoreWidth() >= (if (running) 540.dp else 350.dp) * LocalDensity.current.fontScale) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
                 Column(Modifier.weight(1f)) { summary() }
                 clock()
@@ -73,8 +74,15 @@ internal fun TurnClock(match: JSONObject, active: JSONObject?) {
     }
 }
 
+internal class ScoreEntryPanels(
+    val editor: @Composable () -> Unit,
+    val footer: (@Composable (Boolean) -> Unit)? = null
+)
+
+// Keep the draft in the screen scope. Scrolling the editor out of view must not reset the pinned controls.
 @Composable
-internal fun ScoreEntry(store: Engine, match: JSONObject, actions: List<JSONObject>) {
+internal fun rememberScoreEntry(store: Engine, match: JSONObject, actions: List<JSONObject>): ScoreEntryPanels? {
+    if (actions.isEmpty()) return null
     val game = match.getString("gameId")
     val timer = game == "times-up"
     val focus = LocalFocusManager.current
@@ -84,10 +92,10 @@ internal fun ScoreEntry(store: Engine, match: JSONObject, actions: List<JSONObje
         store.run("score", "id" to match.id, "entryRevision" to match.getString("entryRevision"),
             "action" to id, "values" to data)
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = spacing) {
+    val clockControls: @Composable () -> Unit = {
         if (timer) {
             val buttons = actions.filter { it.id != "score" }
-            val columns = if (screenWidth() < 340.dp * LocalDensity.current.fontScale) 1 else 2
+            val columns = if (scoreWidth() < 340.dp * LocalDensity.current.fontScale) 1 else 2
             MatchGrid(buttons, columns) { action ->
                 Box(Modifier.semantics { contentDescription = action.label }) {
                     when (action.id) {
@@ -102,82 +110,100 @@ internal fun ScoreEntry(store: Engine, match: JSONObject, actions: List<JSONObje
                 }
             }
         }
-        val party = match.optJSONObject("party")
-        if (timer && party != null) {
-            PartyTurn(store, match, party, actions.find { it.id == "score" })
-            return@Column
+    }
+    val party = match.optJSONObject("party")
+    if (timer && party != null) {
+        val score = actions.find { it.id == "score" }
+        return ScoreEntryPanels(editor = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = spacing) {
+                clockControls()
+                PartyTurn(store, match, party, score != null)
+            }
+        }, footer = {
+            if (score != null) PartySubmit(store, match, party, score)
+        })
+    }
+    val choices = actions.filterNot { it.id == "bust" || it.id == "bank" || (timer && it.id != "score") }
+    if (choices.isEmpty()) return ScoreEntryPanels(clockControls)
+    val initial = choices.firstOrNull { game == "yams" && it.id == "score" } ?: choices.first()
+    val revision = match.getString("draftRevision")
+    val yamsPanel = rememberSaveable(match.id, revision) { mutableStateOf(false) }
+    var draft by remember(match.id, revision) { mutableStateOf(store.drafts.read(match)) }
+    var selected by remember(match.id, revision) { mutableStateOf(draft?.action ?: initial.id) }
+    var restored by remember(match.id, revision) { mutableStateOf(draft != null) }
+    var reset by remember { mutableIntStateOf(0) }
+    val action = choices.firstOrNull { it.id == selected } ?: initial
+    return key(match.id, revision, action.id, reset) {
+        val values = remember {
+            mutableStateMapOf<String, String>().apply {
+                putAll(ScoreDraft.defaults(action.id))
+                val fields = action.list("fields").map { it.id }.toSet()
+                putAll(draft?.values?.get(action.id).orEmpty().filterKeys { it in fields })
+            }
         }
-        val choices = actions.filterNot { it.id == "bust" || it.id == "bank" || (timer && it.id != "score") }
-        if (choices.isEmpty()) return@Column
-        val initial = choices.firstOrNull { game == "yams" && it.id == "score" } ?: choices.first()
-        val revision = match.getString("draftRevision")
-        val yamsPanel = rememberSaveable(match.id, revision) { mutableStateOf(false) }
-        var draft by remember(match.id, revision) { mutableStateOf(store.drafts.read(match)) }
-        var selected by remember(match.id, revision) { mutableStateOf(draft?.action ?: initial.id) }
-        var restored by remember(match.id, revision) { mutableStateOf(draft != null) }
-        var reset by remember { mutableIntStateOf(0) }
-        val action = choices.firstOrNull { it.id == selected } ?: initial
-        if (restored) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
-                Text(tr(R.string.draft_restored), Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
-                OutlineButton(tr(R.string.draft_clear), LineIcons.Trash, enabled = enabled) {
-                    store.drafts.write(match.id, null)
-                    draft = null
-                    selected = initial.id
+        val snapshot = values.toMap()
+        // Write edits only. Recomposition for a timer tick or preview has no storage side effects.
+        LaunchedEffect(snapshot) {
+            if (store.current?.id == match.id && store.current?.optString("draftRevision") == revision) {
+                val next = ScoreDraft.edit(draft, match.id, revision, action.id, initial.id, snapshot)
+                if (next != draft) {
+                    store.drafts.write(match.id, next)
+                    draft = next
                     restored = false
-                    reset++
                 }
             }
         }
-        if (choices.size > 1) {
-            Title(tr(if (game == "petanque") R.string.match_choices else R.string.match_options))
-            MatchGrid(choices, if (wideScreen()) 3 else 2) { option ->
-                val label = if (game == "petanque" && option.id == "points")
-                    option.list("fields").firstOrNull { it.id == "points" }?.label ?: option.label
-                else option.label
-                MatchChoice(label, option.id == action.id, enabled) { selected = option.id }
-            }
-        }
-        key(match.id, revision, action.id, reset) {
-            val values = remember {
-                mutableStateMapOf<String, String>().apply {
-                    putAll(ScoreDraft.defaults(action.id))
-                    val fields = action.list("fields").map { it.id }.toSet()
-                    putAll(draft?.values?.get(action.id).orEmpty().filterKeys { it in fields })
-                }
-            }
-            val snapshot = values.toMap()
-            // Write edits only. Recomposition for a timer tick or preview has no storage side effects.
-            LaunchedEffect(snapshot) {
-                if (store.current?.id == match.id && store.current?.optString("draftRevision") == revision) {
-                    val next = ScoreDraft.edit(draft, match.id, revision, action.id, initial.id, snapshot)
-                    if (next != draft) {
-                        store.drafts.write(match.id, next)
-                        draft = next
-                        restored = false
-                    }
-                }
-            }
-            if (game == "petanque") CameraTool(0, enabled)
-            if (game in listOf("yams", "421", "5000-10000")) {
-                val roll = choices.firstOrNull { it.id == "dice" || it.id == "roll" }
-                if (roll != null) {
-                    val count = roll.list("fields").count { it.id.matches(Regex("d[1-6]")) }
-                    CameraTool(count, enabled) { faces ->
-                        if (store.current?.id == match.id && store.current?.optString("draftRevision") == revision) {
-                            val next = scannedRoll(faces, count, values) ?: return@CameraTool
-                            draft = ScoreDraft.edit(draft, match.id, revision, roll.id, initial.id, next)
-                            store.drafts.write(match.id, draft)
-                            selected = roll.id
-                            if (game == "yams") yamsPanel.value = "category" in next
+        val extra = actions.firstOrNull { it.id == "bank" || it.id == "bust" }
+        val editor: @Composable () -> Unit = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = spacing) {
+                clockControls()
+                if (restored) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
+                        Text(tr(R.string.draft_restored), Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+                        OutlineButton(tr(R.string.draft_clear), LineIcons.Trash, enabled = enabled) {
+                            store.drafts.write(match.id, null)
+                            draft = null
+                            selected = initial.id
                             restored = false
                             reset++
                         }
                     }
                 }
+                if (choices.size > 1) {
+                    Title(tr(if (game == "petanque") R.string.match_choices else R.string.match_options))
+                    MatchGrid(choices, if (wideScore()) 3 else 2) { option ->
+                        val label = if (game == "petanque" && option.id == "points")
+                            option.list("fields").firstOrNull { it.id == "points" }?.label ?: option.label
+                        else option.label
+                        MatchChoice(label, option.id == action.id, enabled) { selected = option.id }
+                    }
+                }
+                if (game == "petanque") CameraTool(0, enabled)
+                if (game in listOf("yams", "421", "5000-10000")) {
+                    val roll = choices.firstOrNull { it.id == "dice" || it.id == "roll" }
+                    if (roll != null) {
+                        val count = roll.list("fields").count { it.id.matches(Regex("d[1-6]")) }
+                        CameraTool(count, enabled) { faces ->
+                            if (store.current?.id == match.id && store.current?.optString("draftRevision") == revision) {
+                                val next = scannedRoll(faces, count, values) ?: return@CameraTool
+                                draft = ScoreDraft.edit(draft, match.id, revision, roll.id, initial.id, next)
+                                store.drafts.write(match.id, draft)
+                                selected = roll.id
+                                if (game == "yams") yamsPanel.value = "category" in next
+                                restored = false
+                                reset++
+                            }
+                        }
+                    }
+                }
+                ScoreForm(store, match, action, extra, values, yamsPanel, ::submit)
             }
-            ScoreForm(store, match, action, actions.firstOrNull { it.id == "bank" || it.id == "bust" }, values, yamsPanel, ::submit)
         }
+        val pinned = game != "yams" && !(action.id == "dart" && store.quickDarts)
+        val footer: (@Composable (Boolean) -> Unit)? = if (!pinned) null else {
+            { preview -> ConfirmScore(store, match, action, extra, values, true, ::submit, preview) }
+        }
+        ScoreEntryPanels(editor, footer)
     }
 }
 
@@ -191,7 +217,7 @@ private fun ScoreForm(store: Engine, match: JSONObject, action: JSONObject, extr
     val enabled = !store.busy
     val manual = if (game == "yams" && action.id == "score") YamsScores(fields, values) else null
     Column(Modifier.fillMaxWidth(), verticalArrangement = spacing) {
-        val wide = wideScreen()
+        val wide = wideScore()
         when {
             fields.isEmpty() -> Unit
             game == "times-up" -> CardCount(fields.single(), values, enabled)
@@ -221,7 +247,19 @@ private fun ScoreForm(store: Engine, match: JSONObject, action: JSONObject, extr
                 if (action.id == "bids" && fields.isNotEmpty()) SecretBids(fields, values)
                 SkullEntry(fields, values, action.id == "bids")
             }
-            action.id == "dart" -> DartKeypad(fields, values)
+            action.id == "dart" -> {
+                val quick = store.quickDarts
+                MatchToggle(tr(R.string.match_quick_entry), quick) {
+                    values.remove("sector")
+                    values.remove("multiplier")
+                    store.toggleQuickDarts()
+                }
+                if (quick) Muted(tr(R.string.match_quick_tip))
+                val quickSubmit: ((Map<String, String>) -> Unit)? = if (quick) {
+                    { hit -> submit(action.id, hit) }
+                } else null
+                DartKeypad(fields, values, enabled, quickSubmit)
+            }
             action.id == "visit" -> {
                 NumericField(fields.first(), values, allowBlank = true)
                 Form(fields.drop(1), values)
@@ -245,15 +283,15 @@ private fun ScoreForm(store: Engine, match: JSONObject, action: JSONObject, extr
                         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding()) {
                             YamsTotals(match)
-                            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                                 verticalArrangement = spacing) {
                                 if (manual != null) key(manual.category) { YamsPoints(manual, values, enabled) }
                                 else {
                                     Title(cell.name)
                                     DiceRoll(fields.drop(1), values)
                                 }
-                                ConfirmScore(store, match, action, extra, values, manual?.valid != false, submit)
                             }
+                            ConfirmScore(store, match, action, extra, values, manual?.valid != false, submit)
                         }
                     }
                 }
@@ -263,24 +301,26 @@ private fun ScoreForm(store: Engine, match: JSONObject, action: JSONObject, extr
             else -> {
                 val participantScores = fields.filter { it.id.matches(Regex("p[0-9]+")) }
                 Form(fields.filter { it !in participantScores && it.id != "end" }, values)
-                MatchGrid(participantScores, if (wide) 2 else 1) { field -> NumericField(field, values) }
+                val focus = scoreFocus(participantScores)
+                MatchGrid(participantScores, if (wide) 2 else 1) { field ->
+                    NumericField(field, values, focus = focus)
+                }
                 Form(fields.filter { it.id == "end" }, values)
             }
         }
-        if (game != "yams") ConfirmScore(store, match, action, extra, values, true, submit)
     }
 }
 
 @Composable
 private fun ConfirmScore(store: Engine, match: JSONObject, action: JSONObject, extra: JSONObject?,
                          values: Map<String, String>, legal: Boolean,
-                         submit: (String, Map<String, String>) -> Unit) {
+                         submit: (String, Map<String, String>) -> Unit, showPreview: Boolean = true) {
     val fields = action.list("fields")
     val enabled = !store.busy
     val draft = values.toMap()
     val ready = legal && valid(fields, draft) && (action.id != "dart" || "sector" in draft)
     val preview = rememberPreview(store, match, action.id, draft, ready && fields.isNotEmpty())
-    if (fields.isNotEmpty()) MatchPreview(action.id, preview, ready)
+    if (fields.isNotEmpty() && (showPreview || preview == "")) MatchPreview(action.id, preview, ready)
     val canSave = enabled && ready && preview != ""
     if (extra != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) {
@@ -306,26 +346,30 @@ private fun rememberPreview(store: Engine, match: JSONObject, action: String, va
 
 @Composable
 private fun MatchPreview(action: String, preview: String?, ready: Boolean) {
-    CardFrame(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            FieldLabel(tr(R.string.match_before))
-            val label = when {
-                !ready && action == "dart" -> tr(R.string.match_choose_sector)
-                !ready -> tr(R.string.match_preview_incomplete)
-                preview == "" -> tr(R.string.match_invalid_score)
-                else -> preview ?: tr(R.string.match_checking)
-            }
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                color = if (preview == "") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-        }
+    val label = when {
+        !ready && action == "dart" -> tr(R.string.match_choose_sector)
+        !ready -> tr(R.string.match_preview_incomplete)
+        preview == "" -> tr(R.string.match_invalid_score)
+        else -> preview ?: tr(R.string.match_checking)
     }
+    var details by remember(label) { mutableStateOf(false) }
+    var clipped by remember(label) { mutableStateOf(false) }
+    Text(label, Modifier.fillMaxWidth().then(if (clipped) Modifier.clickable { details = true } else Modifier)
+        .padding(vertical = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+        onTextLayout = { clipped = it.hasVisualOverflow },
+        fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+        color = if (preview == "") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+    if (details) AlertDialog(onDismissRequest = { details = false }, title = { Title(tr(R.string.match_before)) },
+        text = { Text(label, Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = { TextButton({ details = false }) { Text(tr(R.string.close)) } })
 }
 
 @Composable
 private fun MultiSheet(match: JSONObject, fields: List<JSONObject>, values: MutableMap<String,String>) {
     val players = match.list("players")
+    val focus = scoreFocus(fields)
     val byOwner = fields.groupBy { it.id.substringBefore('_') }
-    MatchGrid(players.indices.toList(), if (wideScreen()) 2 else 1) { i ->
+    MatchGrid(players.indices.toList(), if (wideScore()) 2 else 1) { i ->
         val p = players[i]
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
@@ -336,7 +380,7 @@ private fun MultiSheet(match: JSONObject, fields: List<JSONObject>, values: Muta
                 val label = field.label.removePrefix(p.name + " · ")
                 if (field.getString("type") == "toggle") {
                     MatchToggle(label, field.value(values) == "true") { values[field.id] = it.toString() }
-                } else NumericField(field, values, label)
+                } else NumericField(field, values, label, focus = focus)
             }
         }
     }

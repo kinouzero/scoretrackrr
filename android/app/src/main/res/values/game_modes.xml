@@ -1,0 +1,14 @@
+<resources>
+    <string name="toughest_rival">Toughest rival</string>
+    <string name="best_teammate">Best teammate</string>
+    <string name="totals_hidden">Totals hidden</string>
+    <string name="outdoor_mode">Outdoor mode</string>
+    <string name="back_in_play">Back in play</string>
+    <string name="reveal_place">Reveal next place</string>
+    <string name="reveal_winners">Reveal winners</string>
+    <string name="last_score">Last score</string>
+    <string name="entry_in_progress">Entry in progress</string>
+    <string name="shortcut_resume">Resume match</string>
+    <string name="shortcut_favorite">Play a favorite</string>
+    <string name="shortcut_practice">Darts practice</string>
+</resources>

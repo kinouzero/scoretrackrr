@@ -1,0 +1,11 @@
+<resources>
+    <string name="match_show_nav">Afficher le menu</string>
+    <string name="match_hide_nav">Masquer le menu</string>
+    <string name="match_undo_score">Corriger</string>
+    <string name="match_score_saved">Score enregistré</string>
+    <string name="match_quick_entry">Saisie rapide</string>
+    <string name="match_quick_tip">Choisissez le multiplicateur puis touchez le secteur pour marquer.</string>
+    <string name="match_expand_history">Afficher tout l’historique</string>
+    <string name="match_collapse_history">Afficher uniquement la dernière action</string>
+    <string name="match_winner">Victoire</string>
+</resources>

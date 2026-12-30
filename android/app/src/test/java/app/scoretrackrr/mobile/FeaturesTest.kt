@@ -67,13 +67,17 @@ class FeaturesTest {
     @Test fun quickStartUsesTheWholeSavedOrderOrFallsBackToTheLastAvailableGame() {
         val game = payload("id" to "skull-king", "min" to 2, "max" to 8, "teams" to "none",
             "options" to listOf(payload("id" to "loot", "type" to "toggle", "value" to "true")),
-            "quickId" to "last")
-        val players = indexedProfiles("ana", "bea", "cam")
+            "quickId" to "last", "quickParticipants" to "Bea · Ana")
+        val players = indexedProfiles("ana", "bea", "cam").mapValues { (id, player) ->
+            player.put("name", id.replaceFirstChar(Char::uppercase))
+        }
         fun launch(vararg ids: String) = quickStart(game,
             payload("order" to ids.toList(), "loot" to "true"), players, emptyMap())
         val pair = launch("cam", "ana")
-        assertEquals(listOf("cam", "ana"), pair?.get("members"))
-        assertEquals(mapOf("loot" to "false"), pair?.get("values"))
+        assertEquals("Cam · Ana", quickNames(game, requireNotNull(pair), players, emptyMap()))
+        assertEquals("Bea · Ana", quickNames(game, requireNotNull(launch("cam", "deleted")), players, emptyMap()))
+        assertEquals(listOf("cam", "ana"), pair["members"])
+        assertEquals(mapOf("loot" to "false"), pair["values"])
         assertEquals(mapOf("loot" to "true"), launch("bea", "ana", "cam")?.get("values"))
         assertEquals(mapOf("repeatId" to "last"), launch("cam", "ana", "deleted"))
         assertEquals(mapOf("repeatId" to "last"), launch("cam", "ana", "ana"))
@@ -85,13 +89,16 @@ class FeaturesTest {
         val game = payload("id" to "times-up", "teams" to "only", "min" to 2, "max" to 4)
         val players = indexedProfiles("ana", "bea", "cam", "dan")
         val saved = payload("teams" to true, "order" to listOf("blue", "red"))
-        fun launch(vararg members: String) = quickStart(game, saved, players, mapOf(
-            "blue" to payload("id" to "blue", "members" to listOf("ana", "bea")),
-            "red" to payload("id" to "red", "members" to members.toList())))
+        fun teams(members: List<String>) = mapOf(
+            "blue" to payload("id" to "blue", "name" to "Wave", "members" to listOf("ana", "bea")),
+            "red" to payload("id" to "red", "name" to "Fox", "members" to members))
+        fun launch(vararg members: String) = quickStart(game, saved, players, teams(members.toList()))
         assertNull(launch("cam"))
         assertNull(launch("cam", "ana"))
         assertNull(launch("cam", "deleted"))
-        assertEquals(true, launch("cam", "dan")?.get("teams"))
+        val valid = requireNotNull(launch("cam", "dan"))
+        assertEquals(true, valid["teams"])
+        assertEquals("Wave · Fox", quickNames(game, valid, players, teams(listOf("cam", "dan"))))
     }
 
     @Test fun profilesKeepRecordsAndTrendsOptionalAndShowDuelsInChronologicalOrder() {

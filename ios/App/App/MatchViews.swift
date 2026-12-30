@@ -53,6 +53,18 @@ struct MatchScreen: View {
   @SceneStorage("awakeMatch") private var awakeMatch = ""
   @AppStorage("gameTheme") private var gameTheme = GameTheme.standard
   let match: Match
+  @Binding var navigationVisible: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @AppStorage("outdoorMode") private var outdoorMode = false
+  @Environment(\.scenePhase) private var phase
+  @State private var revealed = 0
+  @State private var revealPending = false
+  private var outdoors: Bool { match.gameId == "petanque" || match.gameId == "molkky" }
+  private var sunlight: Bool { outdoors && outdoorMode }
+  private var revealing: Bool { revealPending && match.status == "finished" }
+  private var conceal: Bool { match.suspense == true && (match.status != "finished" || revealing) }
+  @State private var undoOffer: String?
   private enum Confirmation {
     case undo(revision: String)
     case cancel(revision: String)
@@ -80,20 +92,41 @@ struct MatchScreen: View {
   private var countdown: Bool { live && match.gameId == "times-up" && (match.timer ?? 0) > 0 }
   @State private var contentWidth: CGFloat = 0
 
-  @ViewBuilder private var editor: some View {
-    if live && !entries.isEmpty {
-      ScoreEntry(match: match, entries: entries, submit: submit)
-        .id(match.entryRevision)
-        .frame(maxWidth: .infinity)
+  private var split: Bool {
+    live && !entries.isEmpty && !textSize.isAccessibilitySize && !liveGrid
+      && (!match.darts || manualDarts) && contentWidth >= (match.darts ? 680 : 720)
+  }
+
+  private var pinnedRound: Bool {
+    live && !liveGrid && !match.darts && !match.round.isEmpty
+      && !match.players.contains(where: \.active)
+  }
+
+  private var scoreSummary: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if match.status != "finished" && !countdown && !liveGrid { scoreStrip }
+      if !countdown, let dealer = match.dealer {
+        Label(L("Dealer") + " · " + dealer, systemImage: "rectangle.stack.fill")
+          .font(.subheadline.bold())
+      }
+      if live && !liveGrid { context }
     }
   }
 
-  private func scorecard(_ reader: ScrollViewProxy) -> some View {
+  private func scorecard(_ reader: ScrollViewProxy, editor: AnyView) -> some View {
+    VStack(spacing: 0) {
+      if live { turnBar }
+      scrollingContent(reader, editor: editor)
+    }
+  }
+
+  private func scrollingContent(_ reader: ScrollViewProxy, editor: AnyView) -> some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 15) {
         if !countdown {
           banner
-          if let series = match.series {
+          if live && store.recapRevision == match.draftRevision { recap }
+          if !revealing, let series = match.series {
             let scores = series.standings.map { $0.name + " " + String($0.wins) }
             Label(
               L("Series wins") + " · " + scores.joined(separator: " · ")
@@ -105,34 +138,30 @@ struct MatchScreen: View {
             TablesButton(table: table.name)
           }
         }
-        if match.darts {
-          let split = manualDarts && contentWidth >= 680 && !textSize.isAccessibilitySize
-          let layout = split
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
-            : AnyLayout(VStackLayout(spacing: 12))
-          layout {
+        if revealing { revealResults }
+        else if match.status == "finished" { results }
+        let layout = split
+          ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+          : AnyLayout(VStackLayout(spacing: 12))
+        layout {
+          if match.darts {
             DartsBoard(match: match, connected: connected, manual: manualDarts, theme: gameTheme)
               .frame(maxWidth: .infinity)
-            editor
+          } else if match.status != "finished" && !liveGrid {
+            scoreSummary.frame(maxWidth: split ? contentWidth * 0.44 : .infinity)
           }
-          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
-        } else {
-          if match.status != "finished" && !countdown && !liveGrid { scoreStrip }
-          if !countdown, let dealer = match.dealer {
-            Label(L("Dealer") + " · " + dealer, systemImage: "rectangle.stack.fill").font(
-              .subheadline.bold())
-          }
-          if live && !liveGrid { context }
-          editor
+          if live && !entries.isEmpty { editor }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
         if !countdown {
-          if match.status == "finished" { results }
           if !live && match.gameId == "yams" && !match.categories.isEmpty {
             YamsGrid(match: match, category: nil, selection: .constant(""))
           }
-          TimelineButton(match: match)
-          MatchHistory(match: match) { reader.scrollTo("history-heading", anchor: .top) }
-            .id(match.revision + ":" + appLanguage)
+          if !conceal { TimelineButton(match: match) }
+          if !revealing {
+            MatchHistory(match: match) { reader.scrollTo("history-heading", anchor: .top) }
+              .id(match.revision + ":" + appLanguage)
+          }
           if let game = store.library.games.first(where: { $0.id == match.gameId }) {
             DisclosureGroup {
               Text(game.rules).font(.subheadline).lineSpacing(4).frame(
@@ -146,18 +175,8 @@ struct MatchScreen: View {
         }
       }.page().id("match-top")
     }
-    .safeAreaInset(edge: .top, spacing: 0) {
-      if manualDarts || liveGrid {
-        Group {
-          if manualDarts {
-            DartEntryHeader(match: match, theme: gameTheme)
-          } else {
-            YamsTotals(match: match)
-          }
-        }
-        .frame(maxWidth: 1120).padding(.horizontal, 14).padding(.vertical, 5)
-        .frame(maxWidth: .infinity).background(.regularMaterial)
-      }
+    .onChange(of: match.status) { status in
+      if status == "finished" { reader.scrollTo("match-top", anchor: .top) }
     }
     .onChange(of: countdown) { started in
       if started { reader.scrollTo("match-top", anchor: .top) }
@@ -166,13 +185,32 @@ struct MatchScreen: View {
 
   var body: some View {
     ScrollViewReader { reader in
-      scorecard(reader).onReceive(
+      ScoreEntry(match: match, entries: live ? entries : [], submit: submit) { editor in
+        scorecard(reader, editor: editor)
+      }.onReceive(
         NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)
       ) { _ in
         if live && match.gameId == "times-up" {
-          // Leave room for both the countdown above and the tab bar below the entry.
+          // Keep the countdown and fixed score controls clear of the keyboard.
           reader.scrollTo(match.entryRevision, anchor: UnitPoint(x: 0.5, y: 0.85))
         }
+      }
+      // Handing off the board or restarting a timer changes the revision, not the score.
+      .onChange(of: match.draftRevision) { draft in
+        guard let current = store.library.match, current.id == match.id,
+          current.draftRevision == draft, current.status == "in_progress", current.canUndo,
+          current.latestIsScore
+        else {
+          undoOffer = nil
+          return
+        }
+        undoOffer = current.revision
+      }
+      .task(id: undoOffer) {
+        guard let revision = undoOffer else { return }
+        do { try await Task.sleep(nanoseconds: voiceOver ? 12_000_000_000 : 5_000_000_000) }
+        catch { return }
+        if revision == undoOffer { undoOffer = nil }
       }
       .onChange(of: match.entryRevision) { _ in
         if match.gameId == "times-up" { reader.scrollTo("match-top", anchor: .top) }
@@ -197,15 +235,16 @@ struct MatchScreen: View {
             awakeMatch = ""
             board.stop()
           }
-        case .undo(let revision):
-          if let reply = store.run("undo", ["id": match.id, "revision": revision]), connected {
-            board.corrected(reply)
-          }
+        case .undo(let revision): undo(revision)
         }
       }
       Button(L("Back"), role: .cancel) {}
     }
+    .onChange(of: phase) { phase in
+      if phase == .background && live { store.recapRevision = match.draftRevision }
+    }
     .onAppear {
+      if live && match.suspense == true { revealPending = true }
       UIApplication.shared.isIdleTimerDisabled = keepAwake && live && store.foreground
       store.attachBoard(board, to: match)
     }
@@ -219,6 +258,8 @@ struct MatchScreen: View {
     }
     .onChange(of: match.status) { status in
       if status == "in_progress" {
+        revealed = 0
+        revealPending = match.suspense == true
         store.attachBoard(board, to: match)
       } else {
         // Keep the live link through the result screen, but ignore all throws.
@@ -228,6 +269,72 @@ struct MatchScreen: View {
       }
     }
 
+  }
+
+  private func undo(_ revision: String) {
+    guard live, store.openMatch == match.id, store.library.match?.revision == revision,
+      let reply = store.run("undo", ["id": match.id, "revision": revision])
+    else { return }
+    undoOffer = nil
+    if connected { board.corrected(reply) }
+  }
+
+  private var turnBar: some View {
+    VStack(spacing: 2) {
+      HStack(spacing: 8) {
+        Button {
+          store.selectionFeedback()
+          navigationVisible.toggle()
+        } label: {
+          Image(systemName: navigationVisible ? "sidebar.left" : "line.3.horizontal")
+            .font(.headline).frame(width: 44, height: 44)
+            .background(Color.ocean.opacity(0.10), in: Circle())
+        }
+        .foregroundStyle(Color.ocean)
+        .accessibilityLabel(navigationVisible ? L("Hide navigation") : L("Show navigation"))
+        if manualDarts {
+          DartEntryHeader(match: match, theme: gameTheme)
+        } else if liveGrid {
+          YamsTotals(match: match)
+        } else if let player = match.players.first(where: \.active) {
+          HStack(spacing: 10) {
+            Avatar(name: player.name, photo: player.photo, size: 30, avatar: player.avatar,
+              color: player.color)
+            VStack(alignment: .leading, spacing: 1) {
+              Text(player.name).font(.headline)
+              if let member = player.member, !member.isEmpty {
+                Text(member).font(.subheadline.weight(.medium)).foregroundStyle(Color.ocean)
+              }
+            }.lineLimit(2)
+            Spacer(minLength: 0)
+            Text(player.score).font((sunlight ? Font.largeTitle : .title2).bold().monospacedDigit())
+              .lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
+          }
+          .accessibilityElement(children: .combine)
+          .accessibilityHint(L("Current player"))
+          .id(player.id).transition(.opacity)
+        } else {
+          Text(pinnedRound ? match.round : match.name).font(.headline).lineLimit(2)
+          Spacer(minLength: 0)
+        }
+      }
+      .animation(reduceMotion ? nil : .easeInOut(duration: 0.18),
+        value: match.players.first(where: \.active)?.id)
+      if let offered = undoOffer, offered == match.revision, match.canUndo {
+        HStack(spacing: 6) {
+          Label(L("Score saved"), systemImage: "checkmark.circle.fill")
+            .foregroundStyle(Color.positive)
+          Spacer(minLength: 0)
+          Button { undo(offered) } label: {
+            Label(L("Undo"), systemImage: "arrow.uturn.backward")
+              .frame(minHeight: 44).contentShape(Rectangle())
+          }
+          .foregroundStyle(Color.ocean).accessibilityIdentifier("score.quickUndo")
+        }.font(.footnote.bold())
+      }
+    }
+    .frame(maxWidth: 1120).padding(.horizontal, 14).padding(.vertical, 4)
+    .frame(maxWidth: .infinity).background(.regularMaterial)
   }
 
   private var banner: some View {
@@ -265,6 +372,18 @@ struct MatchScreen: View {
           }.buttonStyle(ScoreButton()).frame(width: 44)
         }
       }
+      if live && outdoors {
+        Button {
+          outdoorMode.toggle()
+        } label: {
+          Label(L("Outdoor mode"), systemImage: sunlight ? "checkmark.circle.fill" : "sun.horizon.fill")
+        }.buttonStyle(ScoreButton(primary: sunlight, compact: true))
+          .accessibilityValue(sunlight ? L("On") : L("Off"))
+          .accessibilityIdentifier("match.outdoor")
+      }
+      if live && conceal {
+        Label(L("Totals hidden"), systemImage: "eye.slash").font(.subheadline.bold())
+      }
       if !match.darts && !match.options.isEmpty {
         Text(match.options).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
@@ -295,12 +414,14 @@ struct MatchScreen: View {
   }
 
   @ViewBuilder private var matchActions: some View {
-    action(L("Undo"), icon: "arrow.uturn.backward") { command = .undo(revision: match.revision) }
+    action(L("Correct score"), icon: "arrow.uturn.backward") { command = .undo(revision: match.revision) }
       .disabled(!match.canUndo)
     action(L("Pause"), icon: "pause") {
       store.pause(match, board: board)
     }
-    action(L("Cancel"), icon: "xmark.circle") { command = .cancel(revision: match.revision) }
+    action(L("Cancel match"), icon: "xmark.circle", color: .negative) {
+      command = .cancel(revision: match.revision)
+    }
     if match.darts {
       action(
         "GranBoard",
@@ -321,7 +442,7 @@ struct MatchScreen: View {
         ? AnyLayout(HStackLayout(spacing: 7)) : AnyLayout(VStackLayout(spacing: 4))
       layout {
         Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(
-          selected ? .onOcean : Color.ocean)
+          selected ? .onOcean : color == .primary ? .ocean : color)
         Text(label).font(size == .regular ? .footnote.bold() : .caption.bold())
           .lineLimit(2).minimumScaleFactor(0.85)
       }
@@ -329,37 +450,114 @@ struct MatchScreen: View {
   }
 
   private var scoreStrip: some View {
-    LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 8)], spacing: 8) {
+    LazyVGrid(columns: [GridItem(textSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 138), spacing: 8)], spacing: 8) {
       ForEach(match.scoreRows) { player in
-        VStack(alignment: .leading, spacing: 6) {
-          HStack(spacing: 6) {
-            Avatar(
-              name: player.name, photo: player.photo, size: 23, avatar: player.avatar,
-              color: player.color)
-            Text(player.rankedName).font(.footnote.bold()).lineLimit(2)
-            Spacer(minLength: 0)
-            if player.winner { Image(systemName: "trophy.fill").foregroundStyle(.orange) }
-            Text(player.score).font(.title3.bold().monospacedDigit()).lineLimit(1)
-              .minimumScaleFactor(0.65).layoutPriority(1)
-          }
-          if let progress = player.progress {
-            ProgressView(value: min(1, max(0, progress))).tint(.ocean)
-          }
-          if let detail = player.detail, !detail.isEmpty,
-            !["yams", "times-up"].contains(match.gameId), detail != "🏆"
-          {
-            Text(detail).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-          }
+        if sunlight {
+          VStack(alignment: .leading, spacing: 3) {
+            HStack {
+              if player.active { Image(systemName: "arrowtriangle.right.fill") }
+              Text(player.name).font(.headline).lineLimit(2)
+            }
+            Text(player.score).font(.system(.largeTitle, design: .rounded, weight: .black))
+              .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+            if let detail = player.detail, !detail.isEmpty { Text(detail).font(.subheadline.bold()) }
+          }.frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(player.active ? Color.black : Color.white)
+            .matchBox(player.active ? .yellow : .black, edge: .white)
+            .accessibilityElement(children: .combine)
+        } else {
+          regularScore(player)
         }
-        .matchBox(
-          player.active ? Color.selected : .paper, edge: player.active ? .ocean : .clear,
-          padding: 9)
       }
     }
-    .padding(gameTheme == .standard ? 0 : 10)
+    .padding(gameTheme == .standard || sunlight ? 0 : 10)
     .background {
-      if gameTheme != .standard {
+      if gameTheme != .standard && !sunlight {
         RoundedRectangle(cornerRadius: 19).fill(gameTheme.gradient)
+      }
+    }
+  }
+
+  private func regularScore(_ player: Participant) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 6) {
+        Avatar(
+          name: player.name, photo: player.photo, size: 23, avatar: player.avatar,
+          color: player.color)
+        Text(player.rankedName).font(.footnote.bold()).lineLimit(textSize.isAccessibilitySize ? nil : 2)
+        Spacer(minLength: 0)
+        if player.winner { Image(systemName: "trophy.fill").foregroundStyle(.orange) }
+        Text(player.score).font(.title3.bold().monospacedDigit()).lineLimit(1)
+          .minimumScaleFactor(0.65).layoutPriority(1)
+          .contentTransition(.numericText())
+          .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: player.score)
+      }
+      if let progress = player.progress {
+        ProgressView(value: min(1, max(0, progress))).tint(.ocean)
+      }
+      if let detail = player.detail, !detail.isEmpty,
+        !["yams", "times-up"].contains(match.gameId), detail != "🏆"
+      {
+        Text(detail).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+      }
+    }
+    .matchBox(
+      player.active ? Color.selected : .paper, edge: player.active ? .ocean : .clear,
+      padding: 9)
+    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: player.active)
+  }
+
+  private var recap: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Label(L("Back in play"), systemImage: "clock.arrow.circlepath").font(.headline)
+        Spacer()
+        Button { store.recapRevision = nil } label: {
+          Label(L("Close"), systemImage: "xmark").labelStyle(.iconOnly)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+      }
+      if let last = match.lastScore { Text(L("Last score") + " · " + last) }
+      if let next = match.players.first(where: \.active) {
+        Text(L("Current player") + " · " + [next.name, next.member].compactMap { $0 }.joined(separator: " · ")).bold()
+      }
+      if !match.round.isEmpty { Text(match.round) }
+      if let waiting = match.waitForButton { Text(waiting) }
+      if store.draft(for: match) != nil { Text(L("Entry in progress")).bold() }
+    }.font(.subheadline).matchBox(Color.selected).accessibilityIdentifier("match.recap")
+  }
+
+  private var revealResults: some View {
+    let places = Array(Set(match.players.map(\.resultPosition))).sorted(by: >)
+    let visible = Set(places.prefix(revealed))
+    let results = match.scoreRows.filter { visible.contains($0.resultPosition) }
+    let hidden = match.players.filter { !visible.contains($0.resultPosition) }
+    return VStack(alignment: .leading, spacing: 12) {
+      HStack {
+        Label(L("Standings"), systemImage: "list.number").font(.headline)
+        Spacer()
+        Text("\(results.count) / \(match.players.count)").font(.headline.monospacedDigit())
+      }
+      ProgressView(value: Double(results.count), total: Double(match.players.count))
+      Button {
+        if revealed + 1 >= places.count { revealPending = false }
+        else { revealed += 1 }
+      } label: {
+        Label(revealed + 1 >= places.count ? L("Reveal winners") : L("Reveal next place"),
+          systemImage: "trophy.fill")
+      }.buttonStyle(ScoreButton(primary: true)).accessibilityIdentifier("match.reveal")
+      ForEach(results) { row in
+        LabeledContent(row.rankedName, value: row.score).font(.headline.monospacedDigit()).matchBox()
+      }
+      // Hidden players stay in their original seat order, never in finishing order.
+      ForEach(hidden) { row in
+        HStack(spacing: 10) {
+          Avatar(name: row.name, photo: row.photo, size: 32, avatar: row.avatar, color: row.color)
+          Text(row.name).font(.headline)
+          Spacer()
+          Image(systemName: "lock.fill").foregroundStyle(Color.muted)
+        }.matchBox().accessibilityElement(children: .combine)
+          .accessibilityValue(L("Totals hidden"))
       }
     }
   }
@@ -368,18 +566,16 @@ struct MatchScreen: View {
     if match.gameId == "times-up" {
       TurnClock(match: match)
     } else {
-      VStack(alignment: .leading, spacing: 7) {
-        if !match.round.isEmpty { Text(match.round).font(.subheadline.bold()) }
-        if let active = match.players.first(where: \.active) {
-          Label(active.name, systemImage: "play.fill").font(.headline)
-          if let member = active.member, !member.isEmpty {
-            Text(member).font(.body.bold()).foregroundStyle(Color.ocean)
+      let showRound = !pinnedRound && !match.round.isEmpty
+      let showHint = !match.hint.isEmpty && match.gameId != "flip-7"
+      if showRound || showHint {
+        VStack(alignment: .leading, spacing: 7) {
+          if showRound { Text(match.round).font(.subheadline.bold()) }
+          if showHint {
+            Text(match.hint).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
           }
-        }
-        if !match.hint.isEmpty && match.gameId != "flip-7" {
-          Text(match.hint).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-        }
-      }.matchBox(Color.ocean.opacity(0.085))
+        }.matchBox(Color.ocean.opacity(0.085))
+      }
     }
   }
 
@@ -388,10 +584,6 @@ struct MatchScreen: View {
       FinalPodium(match: match)
       let event = store.library.competitions?.first { $0.played.contains { $0.id == match.id } }
       if let event { CompetitionButton(event: event) }
-      if let owner = store.primaryPlayerID {
-        PersonalResult(playerID: owner, matchID: match.id).id(match.id)
-      }
-      MatchShare(match: match, theme: gameTheme)
       if let issue = match.rematchIssue {
         Label(issue, systemImage: "person.2").font(.callout).foregroundStyle(Color.muted)
       } else {
@@ -402,6 +594,10 @@ struct MatchScreen: View {
         }
         .buttonStyle(ScoreButton(primary: event == nil))
       }
+      if let owner = store.primaryPlayerID {
+        PersonalResult(playerID: owner, matchID: match.id).id(match.id)
+      }
+      MatchShare(match: match, theme: gameTheme)
     }
   }
 

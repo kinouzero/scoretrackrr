@@ -133,6 +133,7 @@ private fun TransferDetails(comparison: DriveComparison, warning: String) {
             }
         }
         displayDate(plan.head?.modifiedTime)?.let { Text(tr(R.string.drive_modified, it)) }
+        Text(tr(if (comparison.includesPreferences) R.string.drive_settings_included else R.string.drive_settings_legacy))
         if (!plan.newCopy) Text(tr(R.string.drive_replace), style = MaterialTheme.typography.titleSmall)
     }
 }

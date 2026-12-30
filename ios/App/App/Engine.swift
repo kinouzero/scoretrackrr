@@ -10,6 +10,43 @@ struct GameListing: Decodable, Identifiable {
   var matchGame: Game?
 }
 
+struct NamedSetup: Codable, Equatable, Identifiable, Sendable {
+  let name: String
+  let options: [String: String]
+  let order: [String]
+  var id: String { name }
+
+  static let limit = 20
+
+  static func read(_ gameID: String, defaults: UserDefaults = .standard) -> [NamedSetup] {
+    guard let data = defaults.data(forKey: "namedSetups." + gameID),
+      let saved = try? JSONDecoder().decode([NamedSetup].self, from: data)
+    else { return [] }
+    var seen = Set<String>()
+    return saved.prefix(limit).filter {
+      (1...40).contains($0.name.count)
+        && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        && seen.insert($0.name.lowercased()).inserted
+    }
+  }
+
+  static func write(_ presets: [NamedSetup], for gameID: String, defaults: UserDefaults = .standard) {
+    let key = "namedSetups." + gameID
+    if presets.isEmpty {
+      defaults.removeObject(forKey: key)
+    } else if let data = try? JSONEncoder().encode(Array(presets.prefix(limit))) {
+      defaults.set(data, forKey: key)
+    }
+  }
+
+  func replacingPlayer(_ source: String, with keep: String) -> Self {
+    guard options["teams"] != "true", order.contains(source) else { return self }
+    var seen = Set<String>()
+    let next = order.map { $0 == source ? keep : $0 }.filter { seen.insert($0).inserted }
+    return Self(name: name, options: options, order: next)
+  }
+}
+
 struct Game: Decodable, Identifiable {
   let id: String
   let name: String
@@ -24,15 +61,19 @@ struct Game: Decodable, Identifiable {
   let maxLegsPerSet: Int?
   let surprisesMax: Int?
   var quickId: String?
+  var quickParticipants: String?
+  var quickSettings: String?
 
   var listing: GameListing {
     GameListing(
       id: id, name: name, kind: kind, description: description, favorite: favorite, matchGame: self)
   }
 
-  func quickStart(in library: Library, defaults: UserDefaults = .standard) -> [String: Any]? {
-    if let config = defaults.dictionary(forKey: "setup." + id) as? [String: String],
-      let members = defaults.stringArray(forKey: "setupOrder." + id)
+  func quickStart(
+    in library: Library, defaults: UserDefaults = .standard, preset: NamedSetup? = nil
+  ) -> [String: Any]? {
+    if let config = preset?.options ?? (defaults.dictionary(forKey: "setup." + id) as? [String: String]),
+      let members = preset?.order ?? defaults.stringArray(forKey: "setupOrder." + id)
     {
       let grouped = teams == "only" || (teams == "optional" && config["teams"] == "true")
       let available = Set(library.players.map(\.id))
@@ -40,10 +81,13 @@ struct Game: Decodable, Identifiable {
       let groups = grouped ? library.teams.filter { chosen.contains($0.id) } : []
       let people = grouped ? groups.flatMap(\.members) : members
       var values = restoredOptions(config)
-      if id == "times-up", let deck = config["partyDeck"],
-        library.partyDecks?.contains(where: { $0.id == deck }) == true
-      {
-        values["partyDeck"] = deck
+      if id == "skull-king" && members.count == 2 { values["loot"] = "false" }
+      if id == "times-up", let deckID = config["partyDeck"], !deckID.isEmpty {
+        // A synced draw size can outgrow the private deck on this device.
+        guard let deck = library.partyDecks?.first(where: { $0.id == deckID }),
+          !deck.exceedsDrawLimit(values["cardCount"])
+        else { return nil }
+        values["partyDeck"] = deck.id
       }
       if grouped == (config["teams"] == "true"), members.count >= min,
         members.count <= participantLimit(values), chosen.count == members.count,
@@ -56,7 +100,15 @@ struct Game: Decodable, Identifiable {
         return ["gameId": id, "teams": grouped, "members": members, "values": values]
       }
     }
-    return quickId.map { ["repeatId": $0] }
+    return preset == nil ? quickId.map { ["repeatId": $0] } : nil
+  }
+
+  func quickNames(_ request: [String: Any], in library: Library) -> String {
+    guard let members = request["members"] as? [String] else { return quickParticipants ?? "" }
+    let names = Dictionary(
+      uniqueKeysWithValues: request["teams"] as? Bool == true
+        ? library.teams.map { ($0.id, $0.name) } : library.players.map { ($0.id, $0.name) })
+    return members.compactMap { names[$0] }.joined(separator: " · ")
   }
 
   func winningLegs(_ values: [String: String]) -> Int {
@@ -264,6 +316,11 @@ struct Statistic: Decodable, Identifiable {
 }
 
 struct PersonalForm: Decodable {
+  struct Pairing: Decodable {
+    let name: String
+    let count, played: Int
+  }
+  var rival, partner: Pairing?
   let current: Int
   let best: Int
   let trend: Int?
@@ -305,12 +362,26 @@ struct Competition: Decodable, Identifiable {
     let points, played, wins, rank: Int
   }
   struct Fixture: Decodable {
+    struct Preset: Decodable {
+      let gameId: String
+      let values: [String: String]
+    }
+    var presets: [Preset]?
     let stage: String
     let ids, names, games: [String]
     var round: Int?
     var bye: String?
     var pairs: [[String]]?
     var vote: Vote?
+
+    func preferredGame(in choices: [Game], selected: String, played: Int) -> Game? {
+      if let choice = choices.first(where: { $0.id == selected }) { return choice }
+      let allowed = Set(choices.map(\.id))
+      let rotation = (presets ?? []).map(\.gameId).filter(allowed.contains)
+      guard !rotation.isEmpty else { return choices.first }
+      let id = rotation[played % rotation.count]
+      return choices.first { $0.id == id }
+    }
   }
   struct Round: Decodable, Identifiable {
     let id, stage, name, summary: String
@@ -322,6 +393,7 @@ struct Competition: Decodable, Identifiable {
   let table: [Standing]
   let next: Fixture?
   let played: [Round]
+  var members: [String]?
   var schedule: [MatchDay]?
 }
 
@@ -459,6 +531,8 @@ struct Match: Decodable, Identifiable {
   struct Highlights: Decodable {
     let seconds, entries: Int
   }
+  var suspense: Bool?
+  var lastScore: String?
   var highlights: Highlights?
   var series: RematchSeries?
   let audience: AudienceScore?
@@ -478,6 +552,7 @@ struct Match: Decodable, Identifiable {
   let hint: String
   let actions: [ScoreAction]
   let canUndo: Bool
+  let latestIsScore: Bool
   let rematchIssue: String?
   let revision: String
   let entryRevision: String
@@ -490,6 +565,7 @@ struct Match: Decodable, Identifiable {
   let checkoutPage: Int
   let checkoutTotal: Int
   let dartsThrown: [String]
+  let dartCorrections: [HistoryEntry]?
   let visit: Int?
   let categories: [String]
   let seconds: Int?
@@ -1007,7 +1083,7 @@ struct DartLabView: Decodable {
   struct Table: Decodable {
     struct Player: Decodable {
       let name: String
-      let number, score: Int
+      let number, score, attempts: Int
       let winner, armed: Bool
     }
     let index, goal, round, rounds: Int

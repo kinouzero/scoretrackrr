@@ -243,11 +243,13 @@ internal fun Shortcuts(actions: List<Shortcut>, captions: List<String> = emptyLi
     }
 }
 
-internal fun LazyListScope.rows(data: List<JSONObject>, columns: Int,
+internal fun LazyListScope.rows(data: List<JSONObject>, columns: Int, equalHeight: Boolean = true,
                                block: @Composable (JSONObject, Modifier) -> Unit) {
     items(data.chunked(columns), key = { "group-" + it.first().id }) { group ->
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = spacing) {
-            for (record in group) key(record.id) { block(record, Modifier.weight(1f).fillMaxHeight()) }
+        val width = Modifier.fillMaxWidth()
+        Row(if (equalHeight) width.height(IntrinsicSize.Min) else width, horizontalArrangement = spacing) {
+            val cell = Modifier.weight(1f)
+            for (record in group) key(record.id) { block(record, if (equalHeight) cell.fillMaxHeight() else cell) }
             repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
         }
     }

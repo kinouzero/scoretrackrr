@@ -45,6 +45,43 @@ class DriveSyncTest {
         return sync.transfer(token, local, previous, plan).checkpoint
     }
 
+    @Test fun upgradingALibraryOnlyCheckpointDoesNotConflictWithNewerRemoteData() {
+        val previous = send(first)
+        cloud.change(edited)
+        val local = driveSnapshot(first, JSONObject(), mapOf("accent" to "gold"))
+        assertEquals(edited, sync.transfer(token, local, previous).download)
+        val changed = driveSnapshot(playerLibrary("Max"), JSONObject(), mapOf("accent" to "gold"))
+        assertDriveFailure(DriveProblem.CHANGED) { sync.transfer(token, changed, previous) }
+    }
+
+    @Test fun libraryOnlyCheckpointProtectsUntrackedLocalPreferencesDuringUpgrade() {
+        val previous = send(first)
+        val local = driveSnapshot(first, JSONObject(), mapOf("accent" to "gold"))
+        val remote = driveSnapshot(edited, JSONObject(), mapOf("accent" to "red"))
+        cloud.change(remote)
+        assertDriveFailure(DriveProblem.CHANGED) { sync.transfer(token, local, previous) }
+        val fresh = driveSnapshot(first, JSONObject(), emptyMap<String, Any>())
+        assertEquals(remote, sync.transfer(token, fresh, previous).download)
+        val matching = driveSnapshot(edited, JSONObject(), mapOf("accent" to "gold", "theme" to "dark"))
+        cloud.change(matching)
+        assertEquals(matching, sync.transfer(token, local, previous).download)
+    }
+
+    @Test fun settingsOnlyEditsParticipateInUploadConfirmationAndConflictChecks() {
+        fun copy(accent: String) = driveSnapshot(first, JSONObject(), mapOf("accent" to accent))
+        val previous = send(copy("blue"))
+        val plan = uploadPlan(copy("red"), previous)
+        assertDriveFailure(DriveProblem.CHANGED) { sync.transfer(token, copy("cyan"), previous, plan) }
+        val next = sync.transfer(token, copy("red"), previous).checkpoint
+        assertEquals(copy("red"), cloud.remote)
+        cloud.change(copy("lime"))
+        assertDriveFailure(DriveProblem.CHANGED) { sync.transfer(token, copy("gold"), next) }
+        assertEquals(copy("lime"), sync.transfer(token, copy("red"), next).download)
+        assertDriveFailure(DriveProblem.EMPTY) {
+            send(driveSnapshot(empty, JSONObject(), mapOf("accent" to "pink")))
+        }
+    }
+
     @Test fun confirmationUsesTheCheckedPreviewOnlyForTheSameFileAndAccount() {
         cloud.change(first)
         var reads = 0

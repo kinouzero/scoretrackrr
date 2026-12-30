@@ -9,7 +9,10 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
-internal class DriveComparison(val plan: DrivePlan, val device: LibraryOverview, val remote: LibraryOverview?)
+internal class DriveComparison(
+    val plan: DrivePlan, val device: LibraryOverview, val remote: LibraryOverview?,
+    val includesPreferences: Boolean
+)
 
 internal class LibraryOverview(data: JSONObject) {
     val players = data.getInt("players")
@@ -31,11 +34,19 @@ internal suspend fun compareLibraries(
         return if (result.optBoolean("ok")) LibraryOverview(result.getJSONObject("overview")) else null
     }
     val device = inspect(null) ?: throw DriveFailure(DriveProblem.INVALID)
-    val remote = plan.preview?.let { inspect(it) }
+    val copy = plan.preview?.let {
+        try {
+            DriveSnapshot.read(it)
+        } catch (e: DriveFailure) {
+            if (!plan.sending || e.reason != DriveProblem.INVALID) throw e
+            null
+        }
+    }
+    val remote = copy?.let { inspect(it.library) }
     if (!plan.sending && remote == null) throw DriveFailure(DriveProblem.INVALID)
     // A file can pass the checksum check but fail inspection by the rules engine.
     val checked = if (plan.preview != null && remote == null) plan.unreadable() else plan
-    return DriveComparison(checked, device, remote)
+    return DriveComparison(checked, device, remote, plan.sending || copy?.preferences != null)
 }
 
 private const val DRIVE_ENABLED = "drive.enabled"
@@ -54,19 +65,22 @@ internal suspend fun applyDriveDownload(
     snapshot: suspend () -> String,
     call: suspend (JSONObject) -> JSONObject,
     save: (String) -> Unit,
-    pruneDrafts: (JSONObject) -> Unit = {}
+    pruneDrafts: (JSONObject) -> Unit = {},
+    installSettings: (JSONObject, Map<String, Any>?) -> Unit = { _, _ -> }
 ): Pair<JSONObject, String> {
     val data = result.download ?: throw DriveFailure(DriveProblem.MISSING)
     if (snapshot() != expected) throw DriveFailure(DriveProblem.CHANGED)
-    val response = call(payload("op" to "replace", "data" to data))
+    val copy = DriveSnapshot.read(data)
+    val response = call(payload("op" to "replace", "data" to copy.library))
     if (!response.optBoolean("ok")) throw DriveFailure(DriveProblem.INVALID)
     save(response.getString("state"))
+    val view = response.getJSONObject("view")
+    installSettings(view, copy.preferences)
     // The engine has already replaced its state. A failed export now requires
     // reloading from disk, unlike a rejected download that changed nothing.
     val saved = try { snapshot() } catch (e: DriveFailure) {
         throw IllegalStateException("Cannot verify the restored library", e)
     }
-    val view = response.getJSONObject("view")
     pruneDrafts(view)
     return view to result.checkpointFor(saved)
 }
@@ -170,8 +184,10 @@ internal class DriveSession(
         // A local edit can start and finish during the upload handshake. Every committed
         // edit replaces the view, even when the editor has already closed.
         val original = engine.view
+        // Appearance and setup changes do not replace the engine view.
+        val before = preferences.all
         val sync = DriveSync(GoogleDrive(
-            canWrite = { available && !engine.busy && engine.view === original },
+            canWrite = { available && !engine.busy && engine.view === original && preferences.all == before },
             // Automatic uploads already require the last acknowledged revision.
             // A manual overwrite can also target a damaged, unreadable head.
             allowEarlyCleanup = comparison == null || comparison.remote != null

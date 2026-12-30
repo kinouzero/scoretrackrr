@@ -1,7 +1,69 @@
 import SwiftUI
 
+private enum HomeAction: String, CaseIterable {
+  case resume, favorite, practice
+
+  @MainActor var item: UIApplicationShortcutItem {
+    let title: String
+    let icon: String
+    switch self {
+    case .resume:
+      title = L("Resume match")
+      icon = "play.fill"
+    case .favorite:
+      title = L("Play a favorite")
+      icon = "star.fill"
+    case .practice:
+      title = L("Darts practice")
+      icon = "target"
+    }
+    return UIApplicationShortcutItem(type: rawValue, localizedTitle: title, localizedSubtitle: nil,
+      icon: UIApplicationShortcutIcon(systemImageName: icon), userInfo: nil)
+  }
+}
+
+@MainActor
+private final class ShortcutScene: NSObject, UIWindowSceneDelegate {
+  func windowScene(
+    _ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+    completionHandler: @escaping (Bool) -> Void
+  ) {
+    guard let action = HomeAction(rawValue: shortcutItem.type) else {
+      completionHandler(false)
+      return
+    }
+    HomeShortcuts.inbox.pending = action
+    completionHandler(true)
+  }
+}
+
+@MainActor
+private final class HomeShortcuts: NSObject, UIApplicationDelegate {
+  // A launch shortcut can arrive before the first window has loaded its library.
+  static let inbox = Inbox()
+  final class Inbox: ObservableObject {
+    @Published var pending: HomeAction?
+  }
+
+  func application(
+    _ application: UIApplication, configurationForConnecting session: UISceneSession,
+    options: UIScene.ConnectionOptions
+  ) -> UISceneConfiguration {
+    let configuration = session.configuration
+    // Keep the dedicated external scoreboard scene and its delegate untouched.
+    if session.role == .windowApplication {
+      configuration.delegateClass = ShortcutScene.self
+      if let item = options.shortcutItem {
+        Self.inbox.pending = HomeAction(rawValue: item.type)
+      }
+    }
+    return configuration
+  }
+}
+
 @main
 struct ScoretrackrrApp: App {
+  @UIApplicationDelegateAdaptor(HomeShortcuts.self) private var shortcuts
   @StateObject private var store = ScoreStore()
   @StateObject private var board = GranBoard()
   @Environment(\.scenePhase) private var phase
@@ -56,6 +118,9 @@ struct ScoretrackrrApp: App {
         }
       }
       .onAppear { store.scoreOutput.board = board }
+      .task(id: store.language) {
+        UIApplication.shared.shortcutItems = HomeAction.allCases.map(\.item)
+      }
       .onOpenURL { store.openLiveScore($0) }
       .environment(\.locale, Locale(identifier: appLanguage))
       .preferredColorScheme(store.theme == "dark" ? .dark : store.theme == "light" ? .light : nil)
@@ -123,6 +188,44 @@ private struct MainScreen: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Namespace private var navigation
   @State private var filters = BrowserFilters()
+  @ObservedObject private var shortcuts = HomeShortcuts.inbox
+  @State private var shortcutGame: GameListing?
+
+  private func openShortcut(_ action: HomeAction) {
+    guard !store.editing, store.transfer == nil else { return }
+    shortcuts.pending = nil
+    let library = store.library
+    if action == .resume {
+      if let record = library.active ?? library.matches.first(where: { $0.playable }) {
+        if store.openMatch == record.id { store.recapRevision = library.match?.draftRevision }
+        else { store.show(record) }
+      } else {
+        filters.clearHistoryFilters()
+        store.openMatch = nil
+        store.area = .matches
+      }
+      return
+    }
+    filters.game = ""
+    filters.favorites = false
+    store.openMatch = nil
+    store.area = .games
+    if action == .practice {
+      shortcutGame = library.dartsPractice
+    } else {
+      let favorites = (library.games.map(\.listing) + [library.dartsPractice].compactMap { $0 })
+        .filter(\.favorite)
+      if favorites.count == 1 { shortcutGame = favorites.first }
+      else { filters.favorites = !favorites.isEmpty }
+    }
+  }
+  @State private var menuVisible = false
+
+  private var liveID: String? {
+    guard let match = store.library.match, store.openMatch == match.id,
+      match.status == "in_progress" else { return nil }
+    return match.id
+  }
 
   private var current: Area { store.openMatch == nil ? store.area : .matches }
 
@@ -201,7 +304,7 @@ private struct MainScreen: View {
 
   @ViewBuilder private var content: some View {
     if let match = store.library.match, store.openMatch == match.id {
-      MatchScreen(match: match).id(match.id)
+      MatchScreen(match: match, navigationVisible: $menuVisible).id(match.id)
     } else {
       switch store.area {
       case .games: GameBrowser(filters: $filters)
@@ -215,15 +318,16 @@ private struct MainScreen: View {
 
   var body: some View {
     GeometryReader { geo in
+      let showNavigation = liveID == nil || menuVisible
       let short = geo.size.height <= 448
       let narrow = geo.size.width < 576
       let wide = geo.size.width >= 1120 && !short
       VStack(spacing: 0) {
-        if wide || (!short && store.openMatch == nil && (!narrow || current == .games)) {
+        if (wide && showNavigation) || (!short && store.openMatch == nil && (!narrow || current == .games)) {
           header(wide)
         }
         HStack(alignment: .top, spacing: 0) {
-          if !narrow && !wide {
+          if showNavigation && !narrow && !wide {
             ScrollView(showsIndicators: false) {
               tabs(vertical: true, compact: true, iconOnly: short).padding(
                 .vertical, short ? 4 : 12)
@@ -232,12 +336,26 @@ private struct MainScreen: View {
           content.frame(maxWidth: .infinity, maxHeight: .infinity).id(store.area)
         }
         // Keep scrollable controls and their accessibility frames above the tab bar.
-        if narrow {
+        if showNavigation && narrow {
           tabs(compact: true).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 10).padding(.vertical, 6)
         }
       }
       .foregroundStyle(Color.ink).background(Color.canvas.ignoresSafeArea())
+      .onChange(of: liveID) { _ in menuVisible = false }
+      .task(id: shortcuts.pending) {
+        if let action = shortcuts.pending { openShortcut(action) }
+      }
+      .onChange(of: store.editing || store.transfer != nil) { blocked in
+        if !blocked, let action = shortcuts.pending { openShortcut(action) }
+      }
+      .sheet(item: $shortcutGame) { listing in
+        if let game = listing.matchGame {
+          GameSetup(game: game, preset: NamedSetup.read(game.id).first).editor(store)
+        } else {
+          DartsLab(title: listing.name).editor(store)
+        }
+      }
     }
   }
 }
@@ -245,7 +363,14 @@ private struct MainScreen: View {
 private struct GameBrowser: View {
   @EnvironmentObject private var store: ScoreStore
   @Binding var filters: BrowserFilters
-  @State private var selection: GameListing?
+  private struct Selection: Identifiable {
+    let listing: GameListing
+    var preset: NamedSetup?
+    var id: String { listing.id }
+  }
+  @State private var selection: Selection?
+  @State private var selectedGroup: FriendGroup?
+  @State private var selectedEvent: Competition?
   @State private var profile: Player?
   @State private var searchLimit = 4
   @State private var showRecent = false
@@ -258,6 +383,13 @@ private struct GameBrowser: View {
     let players =
       term.isEmpty ? [] : store.library.players.filter { $0.name.matchesLibraryQuery(term) }
     let matches = term.isEmpty ? [] : store.library.matches.filter { $0.matchesSearch(term) }
+    let groups = term.isEmpty ? [] : (store.library.friendGroups ?? []).filter { $0.name.matchesLibraryQuery(term) }
+    let events = term.isEmpty ? [] : (store.library.competitions ?? []).filter { $0.name.matchesLibraryQuery(term) }
+    let presets: [PresetResult] = term.isEmpty ? [] : store.library.games.flatMap { game in
+      NamedSetup.read(game.id).filter { $0.name.matchesLibraryQuery(term) }
+        .map { PresetResult(game: game, setup: $0) }
+    }
+    let resultCount = max(players.count, matches.count, groups.count, events.count, presets.count)
     let catalog = GameCatalog(
       store.library, search: filters.game, favorites: filters.favorites,
       lastPracticeAt: store.lastPracticeAt)
@@ -277,10 +409,10 @@ private struct GameBrowser: View {
           latest(catalog.recent)
         }
         PlayTools()
-        if !catalog.games.isEmpty && (!matches.isEmpty || !players.isEmpty) {
+        if !catalog.games.isEmpty && resultCount > 0 {
           Text(L("Games")).font(.headline)
         }
-        if catalog.games.isEmpty && players.isEmpty && matches.isEmpty {
+        if catalog.games.isEmpty && resultCount == 0 {
           EmptyCard(icon: Area.games.symbol, title: L("No games found"))
           resetFiltersButton {
             filters.game = ""
@@ -294,35 +426,32 @@ private struct GameBrowser: View {
           spacing: 10
         ) {
           ForEach(catalog.games) { game in
-            HStack(spacing: 4) {
-              Button {
-                searching = false
-                selection = game
-              } label: {
-                HStack(spacing: 12) {
-                  GameIcon(id: game.id, size: 44)
-                  Text(game.name).font(.headline).fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
-                }.padding(.leading, 5).frame(
-                  maxWidth: .infinity, minHeight: 50, alignment: .leading
-                )
-                .contentShape(Rectangle())
-              }.buttonStyle(.plain).accessibilityLabel(String(format: L("Play %@"), game.name))
-              if let request = game.matchGame?.quickStart(in: store.library) {
+            VStack(spacing: 5) {
+              HStack(spacing: 4) {
                 Button {
                   searching = false
-                  store.run("create", request)
+                  selection = Selection(listing: game)
                 } label: {
-                  Image(systemName: "bolt.fill").frame(width: 44, height: 44)
-                }.buttonStyle(.plain).foregroundStyle(Color.ocean)
-                  .accessibilityLabel(L("Quick start") + " · " + game.name)
+                  HStack(spacing: 12) {
+                    GameIcon(id: game.id, size: 44)
+                    Text(game.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                      .multilineTextAlignment(.leading)
+                  }.padding(.leading, 5).frame(
+                    maxWidth: .infinity, minHeight: 50, alignment: .leading
+                  )
+                  .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(String(format: L("Play %@"), game.name))
+                star(game.favorite, label: L("Favorite") + " · " + game.name) {
+                  store.run("favorite", ["id": game.id])
+                }
               }
-              star(game.favorite, label: L("Favorite") + " · " + game.name) {
-                store.run("favorite", ["id": game.id])
+              if let match = game.matchGame, let request = match.quickStart(in: store.library) {
+                quickStart(match, request: request)
               }
             }.card(9)
           }
         }
+        searchResults(presets, groups, events)
         if !players.isEmpty {
           Text(L("Players")).font(.headline)
           ForEach(players.prefix(searchLimit)) { player in
@@ -362,7 +491,7 @@ private struct GameBrowser: View {
             }.buttonStyle(.plain)
           }
         }
-        if players.count > searchLimit || matches.count > searchLimit {
+        if resultCount > searchLimit {
           Button {
             searchLimit += 10
           } label: {
@@ -375,13 +504,83 @@ private struct GameBrowser: View {
     .scrollDismissesKeyboard(.interactively)
     .onChange(of: filters.game) { _ in searchLimit = 4 }
     .sheet(item: $profile) { player in PlayerEditor(player: player).editor(store) }
-    .sheet(item: $selection) { listing in
-      if let game = listing.matchGame {
-        GameSetup(game: game).editor(store)
+    .sheet(item: $selectedGroup) { group in PlayPicker(members: group.members).editor(store) }
+    .sheet(item: $selectedEvent) { event in CompetitionBrowser(selected: event.id).editor(store) }
+    .sheet(item: $selection) { selected in
+      if let game = selected.listing.matchGame {
+        GameSetup(game: game, preset: selected.preset).editor(store)
       } else {
-        DartsLab(title: listing.name).editor(store)
+        DartsLab(title: selected.listing.name).editor(store)
       }
     }
+  }
+
+  private struct PresetResult: Identifiable {
+    let game: Game
+    let setup: NamedSetup
+    var id: String { game.id + "." + setup.name }
+  }
+
+  @ViewBuilder private func searchResults(
+    _ presets: [PresetResult], _ groups: [FriendGroup], _ events: [Competition]
+  ) -> some View {
+    if !presets.isEmpty {
+      Text(L("Saved setups")).font(.headline)
+      ForEach(presets.prefix(searchLimit)) { result in
+        Button {
+          searching = false
+          selection = Selection(listing: result.game.listing, preset: result.setup)
+        } label: { Label(result.setup.name + " · " + result.game.name, systemImage: "star") }
+          .buttonStyle(ActionStyle(outline: true))
+      }
+    }
+    if !groups.isEmpty {
+      Text(L("Friend groups")).font(.headline)
+      ForEach(groups.prefix(searchLimit)) { group in
+        Button {
+          searching = false
+          selectedGroup = group
+        } label: { Label(group.name, systemImage: "person.3") }
+          .buttonStyle(ActionStyle(outline: true))
+      }
+    }
+    if !events.isEmpty {
+      Text(L("Game nights & tournaments")).font(.headline)
+      ForEach(events.prefix(searchLimit)) { event in
+        Button {
+          searching = false
+          selectedEvent = event
+        } label: { Label(event.name, systemImage: "trophy") }
+          .buttonStyle(ActionStyle(outline: true))
+      }
+    }
+  }
+
+  private func quickStart(_ game: Game, request: [String: Any]) -> some View {
+    let names = game.quickNames(request, in: store.library)
+    let settings = (request["values"] as? FormValues).map { values in
+      let deck = store.library.partyDecks?.first { $0.id == values["partyDeck"] }
+      return game.setupSummary(values, teams: request["teams"] as? Bool == true, deckName: deck?.name)
+    } ?? game.quickSettings ?? ""
+    return Button {
+      searching = false
+      store.run("create", request)
+    } label: {
+      HStack(spacing: 9) {
+        Image(systemName: "bolt.fill").foregroundStyle(Color.ocean)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(names).font(.subheadline.bold()).lineLimit(type.isAccessibilitySize ? nil : 2)
+          Text(settings).font(.footnote).foregroundStyle(Color.muted)
+            .lineLimit(type.isAccessibilitySize ? nil : 2)
+        }.multilineTextAlignment(.leading)
+      }
+      .padding(.horizontal, 10).padding(.vertical, 6)
+      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+      .background(Color.ocean.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+      .contentShape(Rectangle())
+    }.buttonStyle(.plain)
+      .accessibilityLabel(L("Quick start") + " · " + game.name)
+      .accessibilityValue(names + " · " + settings)
   }
 
   private func resume(_ record: MatchRecord) -> some View {

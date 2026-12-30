@@ -4,11 +4,14 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
-internal enum class Feedback { Confirm, Error, Victory }
+internal enum class Feedback { Selection, Confirm, Error, Victory }
+
+internal val LocalScoreSelection = staticCompositionLocalOf<() -> Unit> { {} }
 
 internal fun scoreFeedback(op: String, previous: JSONObject?, updated: JSONObject?): Feedback? {
     if (op !in listOf("score", "correct", "board", "remote", "undo") || previous == null ||
@@ -29,7 +32,11 @@ internal fun GameFeedback(store: Engine) {
                 else HapticFeedbackConstants.KEYBOARD_TAP
             val error = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT
                 else HapticFeedbackConstants.LONG_PRESS
-            screen.performHapticFeedback(if (feedback == Feedback.Error) error else confirm)
+            screen.performHapticFeedback(when (feedback) {
+                Feedback.Selection -> HapticFeedbackConstants.CLOCK_TICK
+                Feedback.Error -> error
+                Feedback.Confirm, Feedback.Victory -> confirm
+            })
             if (feedback == Feedback.Victory) {
                 delay(115)
                 if (screen.hasWindowFocus()) screen.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)

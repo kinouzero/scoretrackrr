@@ -137,7 +137,7 @@ internal class DriveSync(private val drive: LibraryDrive = GoogleDrive()) {
 
     private fun checkSend(local: String, checkpoint: String?) {
         if (checkpoint != null && !requiresRecovery(checkpoint)) return
-        val tables = JSONObject(local).getJSONObject("tables")
+        val tables = JSONObject(DriveSnapshot.read(local).library).getJSONObject("tables")
         val populated = listOf("players", "teams", "matches").any { key ->
             tables.list(key).any { it.isNull("deletedAt") && it.isNull("archivedAt") }
         } || tables.list("games").any { it.optBoolean("favorite") }
@@ -177,6 +177,7 @@ internal class DriveSync(private val drive: LibraryDrive = GoogleDrive()) {
         if (plan == null) pauseReason(checkpoint)?.let { throw DriveFailure(it) }
         val library = drive.list(token)
         val link = previous(checkpoint, library.account)
+        var untracked: Map<String, Any>? = null
         val sending = if (plan != null) {
             if (plan.library.account != library.account) throw DriveFailure(DriveProblem.ACCOUNT)
             if (plan.library.files.toSet() != library.files.toSet()) throw DriveFailure(DriveProblem.CHANGED)
@@ -184,13 +185,21 @@ internal class DriveSync(private val drive: LibraryDrive = GoogleDrive()) {
         } else {
             val head = library.requireSingleHead()
             val remoteChanged = library.revision != link!!.getString("remote")
-            val localChanged = hash != link.getString("local")
+            val previousHash = link.getString("local")
+            val localChanged = hash != previousHash
             when {
                 // Idle checks and matching content must not advance the last transfer time.
                 (!remoteChanged && !localChanged) || head.checksum == hash ->
                     return DriveResult(library.account, hash, library.revision,
                         transfer = lastDriveTransfer(checkpoint))
-                remoteChanged && localChanged -> throw DriveFailure(DriveProblem.CHANGED)
+                remoteChanged && localChanged -> {
+                    // Older checkpoints covered only the library. Check the recipient's
+                    // untracked settings against the verified download before installing it.
+                    val current = DriveSnapshot.read(local)
+                    if (fingerprint(current.library) != previousHash) throw DriveFailure(DriveProblem.CHANGED)
+                    untracked = current.preferences
+                    false
+                }
                 else -> localChanged
             }
         }
@@ -209,6 +218,8 @@ internal class DriveSync(private val drive: LibraryDrive = GoogleDrive()) {
         val verified = drive.list(token)
         if (verified.account != library.account) throw DriveFailure(DriveProblem.ACCOUNT)
         if (verified.revision != library.revision || verified.latest != head)
+            throw DriveFailure(DriveProblem.CHANGED)
+        if (untracked != null && DriveSnapshot.read(download).wouldReplaceCustomSettings(untracked))
             throw DriveFailure(DriveProblem.CHANGED)
         return DriveResult(library.account, head.checksum ?: fingerprint(download), library.revision, download)
     }

@@ -30,5 +30,25 @@ export function statePatch(previous: string, next: string) {
     }
     cursor = end;
   }
+  // A large insertion or several edits can exhaust the search budget before
+  // unchanged events and photos. Copy that suffix without searching again.
+  let tail = next.length;
+  let start = previous.length;
+  while (tail - written >= BLOCK && start - source >= BLOCK) {
+    let size = BLOCK;
+    if (/[\uDC00-\uDFFF]/.test(next[tail - size]!)) size++;
+    if (
+      size > tail - written ||
+      size > start - source ||
+      !previous.endsWith(next.slice(tail - size, tail), start)
+    )
+      break;
+    tail -= size;
+    start -= size;
+  }
+  if (start < previous.length) {
+    spans.push({ text: next.slice(written, tail), start, end: previous.length });
+    written = next.length;
+  }
   if (spans.length) return { spans, tail: next.slice(written), length: next.length };
 }

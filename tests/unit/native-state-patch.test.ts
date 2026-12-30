@@ -20,6 +20,18 @@ it('keeps Unicode and repeated sections intact and falls back on unrelated or sm
   expect(statePatch(text, '新'.repeat(10000))).toBeUndefined();
 });
 
+it('reuses an unchanged suffix even when a large edit exceeds the forward search budget', () => {
+  const end = '🎯' + 'x'.repeat(1023) + 'z'.repeat(16 * 1024);
+  const old = 'before' + end;
+  const next = 'a'.repeat(12 * 1024) + end;
+  const patch = statePatch(old, next)!;
+  expect(patch).toBeDefined();
+  expect(restore(old, patch)).toBe(next);
+  expect(patch.tail).toBe('');
+  expect(patch.spans[0]!.text).toBe('a'.repeat(12 * 1024));
+  expect(restore(next, statePatch(next, old)!)).toBe(old);
+});
+
 it('round trips compact score updates and sends a complete snapshot after a missed base', () => {
   const run = nativeClient('fr');
   let base = 0;

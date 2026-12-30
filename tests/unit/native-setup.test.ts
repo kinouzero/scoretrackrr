@@ -22,6 +22,27 @@ function presets(call: NativeClient, entries: [string, Record<string, unknown>, 
   });
 }
 
+it('previews the current lineup and frozen rules of a repeat without carrying over the cork', () => {
+  const call = openSession();
+  const members = addPlayers(call, ['Ana', 'Ben']);
+  const { id } = call('create', {
+    gameId: 'darts',
+    members,
+    values: { start: '101', doubleOut: 'true', cork: '2' },
+  }).view.match;
+  call('pause', { id });
+  const { games, matches } = call('player', { id: members[0], name: 'Ada' }).view;
+  const dart = games.find((game: { id: string }) => game.id === 'darts');
+  expect(dart.quickId).toBe(id);
+  expect(dart.quickSettings).toContain('X01 · 101');
+  expect(dart.quickSettings).toContain('Double-out');
+  expect(dart.quickSettings).not.toContain('Ben');
+  expect(matches[0].participants).toContain('Ana');
+  const next = call('create', { repeatId: dart.quickId }).view.matches[0];
+  expect(dart.quickParticipants).toBe(next.participants);
+  expect(dart.quickParticipants).toContain('Ada');
+});
+
 it('returns the exact saved participant when displayed names are identical', () => {
   const call = openSession();
   const ada = call('player', { name: 'Ada' }),

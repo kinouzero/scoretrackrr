@@ -2523,6 +2523,9 @@
     "defaultMessage": "{players, plural, one {# player} other {# players}}{teams, plural, =0 {} one { · # team} other { · # teams}}",
     "description": "Frozen roster counts. teams=0 hides the team count; players includes team members."
   },
+  "matchOptions.suspense": {
+    "defaultMessage": "Suspense mode"
+  },
   "matchOptions.target": {
     "defaultMessage": "Target · {value, number} points"
   },
@@ -4506,6 +4509,12 @@
   },
   "native.conflict": {
     "defaultMessage": "Backup conflict. Your library has not changed."
+  },
+  "native.suspense": {
+    "defaultMessage": "Suspense mode · hide totals"
+  },
+  "native.hiddenTotals": {
+    "defaultMessage": "Totals hidden"
   },
   "native.rematchRosterChanged": {
     "defaultMessage": "The lineup has changed. Start a new match to choose players or teams."

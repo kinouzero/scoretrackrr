@@ -56,11 +56,25 @@ extension EngineTests {
         guard let defaults = UserDefaults(suiteName: suite) else { throw Check("No preferences") }
         defer { defaults.removePersistentDomain(forName: suite) }
         try require(game.quickStart(in: final, defaults: defaults)?["repeatId"] as? String == id, "No repeat")
+        try require(game.quickParticipants == "Léa · Arthur", "Repeat preview changed player order")
+        try require(game.quickSettings?.isEmpty == false, "Missing repeat rules")
         defaults.set(["teams": "false"], forKey: "setup.qwixx")
         let order = Array(ids.reversed())
         defaults.set(order, forKey: "setupOrder.qwixx")
         guard let request = game.quickStart(in: final, defaults: defaults) else { throw Check("No setup") }
         try require(request["members"] as? [String] == order, "Saved order ignored")
+        try require(game.quickNames(request, in: final) == "Arthur · Léa", "Shortcut preview ignored saved order")
+        let preferred = NamedSetup(name: "Friday", options: ["teams": "false"], order: ids)
+        let stale = NamedSetup(name: "Weekend", options: ["teams": "false"], order: order + ["missing"])
+        NamedSetup.write([preferred, stale], for: game.id, defaults: defaults)
+        try require(NamedSetup.read(game.id, defaults: defaults) == [preferred, stale], "Lost a named lineup")
+        let named = game.quickStart(in: final, defaults: defaults, preset: preferred)
+        try require(named?["members"] as? [String] == ids, "A named setup used the last lineup")
+        try require(game.quickStart(in: final, defaults: defaults, preset: stale) == nil,
+                    "An invalid named setup started the last match")
+        try require(stale.replacingPlayer("missing", with: ids[0]).order == order, "Duplicate after profile merge")
+        NamedSetup.write([], for: game.id, defaults: defaults)
+        try require(NamedSetup.read(game.id, defaults: defaults).isEmpty, "Could not delete saved setups")
         let other = try scenario.view("create", request)
         try require(other.competitions?.first?.played.count == 1, "Quick start altered game night")
         defaults.set(order + ["missing"], forKey: "setupOrder.qwixx")
@@ -75,6 +89,68 @@ extension EngineTests {
         let schedule = championship.competitions?.first?.schedule
         try require(schedule?.first?.day == 20600, "The calendar day changed")
         try require(schedule?.first?.fixtures.first?.active == true, "Missing active fixture")
+        let tournament = try scenario.view("competition", [
+            "name": "Darts", "format": "league", "members": ids, "gameId": "darts",
+        ])
+        guard let source = tournament.competitions?.first,
+              let darts = tournament.games.first(where: { $0.id == "darts" }) else { throw Check("Missing tournament") }
+        let rules = ["start": "501", "doubleOut": "true", "legs": "bestOf2", "cork": "2"]
+        _ = try scenario.view("create", [
+            "competitionId": source.id, "expected": 0, "gameId": darts.id, "values": rules,
+        ])
+        let duplicate = try scenario.view("competition", [
+            "name": "Darts 2", "format": source.format, "members": source.members ?? [],
+            "gameId": source.gameId, "repeatId": source.id,
+        ])
+        guard let copy = duplicate.competitions?.first,
+              let preset = copy.next?.presets?.first(where: { $0.gameId == darts.id })
+        else { throw Check("No replay settings") }
+        let restored = darts.restoredOptions(preset.values)
+        try require(copy.played.isEmpty && copy.pending == nil && copy.members == ids
+            && restored["cork"] == nil && restored["start"] == "501" && restored["legs"] == "bestOf2"
+            && restored["doubleOut"] == "true", "Event replay dropped rules or copied the old cork")
+
+        guard var fixture = night.next else { throw Check("Missing fixture") }
+        fixture.presets = ["petanque", "darts", "qwixx"].map { .init(gameId: $0, values: [:]) }
+        let choices = [game, darts]
+        try require(fixture.preferredGame(in: choices, selected: "", played: 0)?.id == "darts",
+                    "Unavailable games changed the first replay choice")
+        try require(fixture.preferredGame(in: choices, selected: "petanque", played: 1)?.id == "qwixx",
+                    "A stale selection displaced the next available replay game")
+        try require(fixture.preferredGame(in: choices, selected: "darts", played: 1)?.id == "darts",
+                    "Replay replaced a manual choice")
+        try require(fixture.preferredGame(in: [], selected: "darts", played: 0) == nil,
+                    "Offered a game outside the collection")
+        try verifyPartyShortcut(script: script, defaults: defaults)
+    }
+
+    private static func verifyPartyShortcut(script: URL, defaults: UserDefaults) throws {
+        let scenario = try Scenario(script: script)
+        let players = try scenario.addPlayers(["Ana", "Bo", "Cam", "Dan"])
+        try scenario.send("team", ["name": "Blue", "members": Array(players.prefix(2))])
+        try scenario.send("team", ["name": "Red", "members": Array(players.suffix(2))])
+        let library = try scenario.view("partyDeck", [
+            "action": "save", "name": "Friday", "members": ["Moon", "Sun"],
+        ])
+        guard var game = library.games.first(where: { $0.id == "times-up" }),
+              let deck = library.partyDecks?.first else { throw Check("Missing Time’s Up! deck") }
+        game.quickId = "other-match"
+        defaults.set(library.teams.map(\.id), forKey: "setupOrder.times-up")
+        let config = ["teams": "true", "partyDeck": deck.id, "cardCount": "2"]
+        defaults.set(config, forKey: "setup.times-up")
+        let request = game.quickStart(in: library, defaults: defaults)
+        try require((request?["values"] as? [String: String])?["partyDeck"] == deck.id,
+                    "A full-size draw lost its deck")
+        defaults.set(["teams": "true", "partyDeck": deck.id, "cardCount": "3"], forKey: "setup.times-up")
+        try require(game.quickStart(in: library, defaults: defaults) == nil,
+                    "A synced setup tried to draw too many cards from the local deck")
+        defaults.set(config, forKey: "setup.times-up")
+        let deleted = try scenario.view("partyDeck", ["action": "delete", "id": deck.id])
+        try require(game.quickStart(in: deleted, defaults: defaults) == nil,
+                    "A deleted deck started a different match")
+        defaults.set(["teams": "true"], forKey: "setup.times-up")
+        try require(game.quickStart(in: deleted, defaults: defaults)?["members"] as? [String] == library.teams.map(\.id),
+                    "A setup with physical cards still requires a private deck")
     }
 
     private static func verifyLiteralTranslations() throws {

@@ -25,7 +25,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import org.json.JSONArray
 import org.json.JSONObject
+
+internal const val PRESET_LIMIT = 20
+
+internal fun namedSetups(raw: String?): List<Pair<String, JSONObject>> {
+    val data = raw?.let { runCatching { JSONArray(it) }.getOrNull() } ?: return emptyList()
+    val seen = mutableSetOf<String>()
+    return buildList {
+        for (i in 0 until minOf(data.length(), PRESET_LIMIT)) {
+            val item = data.optJSONObject(i) ?: continue
+            val name = (item.opt("name") as? String)?.trim() ?: continue
+            val setup = item.optJSONObject("setup") ?: continue
+            if (name.length in 1..40 && seen.add(name.lowercase())) add(name to setup)
+        }
+    }
+}
+
+internal fun encodeSetups(items: List<Pair<String, JSONObject>>): String = JSONArray().apply {
+    items.take(PRESET_LIMIT).forEach { (name, setup) ->
+        put(JSONObject().put("name", name).put("setup", setup))
+    }
+}.toString()
 
 internal fun savedLineup(saved: JSONObject, teams: Boolean, rows: List<JSONObject>, max: Int): List<String> {
     if (teams != saved.optBoolean("teams")) return emptyList()
@@ -35,6 +57,12 @@ internal fun savedLineup(saved: JSONObject, teams: Boolean, rows: List<JSONObjec
         .filter { it in available }.distinct().take(max).toList()
 }
 
+internal fun JSONObject.droppedParticipants(lineup: List<String>): Boolean =
+    (optJSONArray("order")?.length() ?: 0) > lineup.size
+
+private fun JSONObject.canDraw(cardCount: String?): Boolean =
+    (cardCount?.toIntOrNull() ?: 0) in 1..optInt("count")
+
 internal fun quickStart(game: JSONObject, saved: JSONObject, players: Map<String, JSONObject>,
                         teams: Map<String, JSONObject>, decks: List<JSONObject> = emptyList()): Map<String, Any>? {
     val repeat = (game.opt("quickId") as? String)?.takeIf(String::isNotBlank)?.let { mapOf("repeatId" to it) }
@@ -43,8 +71,11 @@ internal fun quickStart(game: JSONObject, saved: JSONObject, players: Map<String
         (game.optString("teams") == "optional" && saved.optBoolean("teams"))
     if (grouped != saved.optBoolean("teams")) return repeat
     val values = setupOptions(game) { saved.optString(it) }.toMutableMap()
-    if (game.id == "times-up") {
-        decks.firstOrNull { it.id == saved.optString("partyDeck") }?.let { values["partyDeck"] = it.id }
+    if (game.id == "times-up" && saved.optString("partyDeck").isNotEmpty()) {
+        // A synced draw size can outgrow the private deck on this device.
+        val deck = decks.firstOrNull { it.id == saved.optString("partyDeck") } ?: return null
+        if (!deck.canDraw(values["cardCount"])) return null
+        values["partyDeck"] = deck.id
     }
     val limit = game.lineupLimit(values)
     if (order.length() !in game.getInt("min")..limit) return repeat
@@ -152,10 +183,48 @@ internal fun startingPlayers(initial: List<String>, teamSetup: Boolean, primary:
     return listOfNotNull(primary?.takeIf { id -> available.any { it.id == id } })
 }
 
+internal fun quickNames(game: JSONObject, launch: Map<String, Any>, players: Map<String, JSONObject>,
+                        teams: Map<String, JSONObject>): String {
+    val ids = launch["members"] as? List<*> ?: return game.optString("quickParticipants")
+    val rows = if (launch["teams"] == true) teams else players
+    return ids.mapNotNull { rows[it as? String]?.name }.joinToString(" · ")
+}
+
+@Composable
+internal fun setupSummary(game: JSONObject, teams: Boolean, values: Map<*, *>, deckName: String?): String {
+    val winningLegs = (values["legs"] as? String)?.winningLegs() ?: 1
+    val maxLegsPerSet = game.optInt("maxLegsPerSet")
+    val series = winningLegs > 1
+    val surprises = values["expansion"] == "surprises"
+    val mode = tr(if (teams) R.string.teams else R.string.setup_individual)
+    val off = tr(R.string.diag_off)
+    val summary = buildList {
+        add(mode)
+        deckName?.let { add(it) }
+        for (field in game.list("options")) {
+            if (field.id == "cork" || (field.id == "startingRule" && !series) ||
+                (field.id == "sets" && winningLegs !in 2..maxLegsPerSet) ||
+                (surprises && field.id in listOf("variableRows", "passCards"))) continue
+            val value = values[field.id] as? String ?: field.getString("value")
+            val choice = field.list("choices").firstOrNull { it.id == value }
+            when {
+                field.optString("type") == "toggle" -> {
+                    if (value == "true") add(field.label)
+                    else if (field.getString("value") == "true") add(field.label + " · " + off)
+                }
+                choice != null -> add(choice.name)
+                value.isNotBlank() -> add(field.label + " · " + value)
+            }
+        }
+    }
+    return if (summary.size == 1) mode + "  ·  " + tr(R.string.setup_standard)
+        else summary.joinToString("  ·  ")
+}
+
 @Composable
 internal fun SetupScreen(store: Engine, game: JSONObject, cancel: () -> Unit, created: () -> Unit,
                          event: JSONObject? = null, initial: List<String> = emptyList(), grouped: Boolean? = null,
-                         tableName: String? = null) {
+                         tableName: String? = null, preset: JSONObject? = null, presetName: String? = null) {
     // Saving a new match can finish after the activity that submitted it has been replaced.
     val previous by rememberSaveable(game.id) { mutableStateOf(store.current?.id) }
     val current = store.current
@@ -163,8 +232,21 @@ internal fun SetupScreen(store: Engine, game: JSONObject, cancel: () -> Unit, cr
         LaunchedEffect(current.id) { created() }
         return
     }
-    var saved by remember(game.id) { mutableStateOf(store.configuration(game.id)) }
-    var expanded by rememberSaveable(game.id) { mutableStateOf(false) }
+    val saved = remember(game.id) {
+        val replay = event?.optJSONObject("next")?.list("presets")
+            ?.firstOrNull { it.optString("gameId") == game.id }?.optJSONObject("values")
+        replay ?: preset ?: store.configuration(game.id)
+    }
+    val legacy = tr(R.string.match_favorite_setup)
+    var presets by remember(game.id) {
+        mutableStateOf(store.namedSetups(game.id).ifEmpty {
+            val old = store.configuration(game.id)
+            if (old.length() == 0) emptyList() else listOf(legacy to old)
+        })
+    }
+    var presetLabel by rememberSaveable(game.id) { mutableStateOf(presetName.orEmpty()) }
+    var naming by rememberSaveable(game.id) { mutableStateOf(false) }
+    var picking by rememberSaveable(game.id) { mutableStateOf(false) }
     var teams by rememberSaveable {
         mutableStateOf(event?.optBoolean("teams") ?: grouped ?: (game.optString("teams") == "only" ||
             (game.optString("teams") == "optional" && saved.optBoolean("teams"))))
@@ -201,13 +283,18 @@ internal fun SetupScreen(store: Engine, game: JSONObject, cancel: () -> Unit, cr
     var straights by rememberSaveable(game.id) { mutableStateOf(values.straightPreset()) }
     val custom = rememberSaveable(game.id, saver = formSaver) { mutableStateMapOf<String, String>() }
     val soloOrder = rememberSaveable(game.id) {
-        mutableStateOf(startingPlayers(initial, grouped == true, store.primaryPlayerId, players, event != null))
+        mutableStateOf(if (preset != null) savedLineup(preset, false, players, game.lineupLimit(values))
+            else startingPlayers(initial, grouped == true, store.primaryPlayerId, players, event != null))
     }
-    val teamOrder = rememberSaveable(game.id) { mutableStateOf(if (grouped == true) initial else emptyList()) }
+    val teamOrder = rememberSaveable(game.id) {
+        mutableStateOf(if (preset != null) savedLineup(preset, true, availableTeams, game.lineupLimit(values))
+            else if (grouped == true) initial else emptyList())
+    }
     val order = if (teams) teamOrder else soloOrder
     val fixture = event?.optJSONObject("next")?.strings("ids")
     val ordered = teamLineup(fixture ?: order.value, profiles)
     val ids = ordered.map { it.id }
+    var adjusted by rememberSaveable(game.id) { mutableStateOf(preset?.droppedParticipants(ids) == true) }
     val overrides = lineupOverrides(game.id, ids.size)
     val winningLegs = values["legs"]?.winningLegs() ?: 1
     val series = winningLegs > 1
@@ -217,13 +304,15 @@ internal fun SetupScreen(store: Engine, game: JSONObject, cancel: () -> Unit, cr
     var edit by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val warning = lineupWarning(game.id, teams, series, ordered)
     val configurable = fields.isNotEmpty() || (event == null && game.getString("teams") == "optional")
-    val validSize = selectedDeck == null || (values["cardCount"]?.toIntOrNull() ?: 0) in 1..selectedDeck.getInt("count")
+    val validSize = selectedDeck == null || selectedDeck.canDraw(values["cardCount"])
     val canSave = !store.busy && validSize && warning == null && ids.size <= max && valid(fields, values)
     val canBegin = canSave && ids.size >= min && (event == null || ids == fixture)
     // A new match always starts with a fresh cork.
     var winner by rememberSaveable(teams) { mutableStateOf("") }
     fun update(next: List<String>) {
+        if (order.value != next) store.feedback.tryEmit(Feedback.Selection)
         order.value = next
+        adjusted = false
         if (next.corkIndex(winner) == 0) winner = ""
     }
     fun select(id: String) {
@@ -232,32 +321,74 @@ internal fun SetupScreen(store: Engine, game: JSONObject, cancel: () -> Unit, cr
     }
     val options = fields.filterNot { it.id == "cork" }
     var showSettings by rememberSaveable(game.id) { mutableStateOf(false) }
-    val settings: @Composable () -> Unit = {
-        if (configurable) {
-            val mode = tr(if (teams) R.string.teams else R.string.setup_individual)
-            val off = tr(R.string.diag_off)
-            val summary = buildList {
-                add(mode)
-                selectedDeck?.let { add(it.name) }
-                for (field in fields) {
-                    if (field.id == "cork" || (field.id == "startingRule" && !series) ||
-                        (field.id == "sets" && winningLegs !in 2..maxLegsPerSet) ||
-                        (surprises && field.id in listOf("variableRows", "passCards"))) continue
-                    val value = overrides[field.id] ?: field.value(values)
-                    val choice = field.list("choices").firstOrNull { it.id == value }
-                    when {
-                        field.optString("type") == "toggle" -> {
-                            if (value == "true") add(field.label)
-                            else if (field.getString("value") == "true") add(field.label + " · " + off)
+    if (naming) {
+        val clean = presetLabel.trim()
+        val replacing = presets.any { it.first.equals(clean, true) }
+        AlertDialog(onDismissRequest = { naming = false }, title = { Text(tr(R.string.match_save_setup)) },
+            text = {
+                Column(verticalArrangement = spacing) {
+                    OutlinedTextField(presetLabel, { presetLabel = it }, Modifier.fillMaxWidth(),
+                        singleLine = true, label = { Text(tr(R.string.preset_name)) })
+                    Muted(tr(R.string.preset_hint))
+                }
+            },
+            dismissButton = { TextButton({ naming = false }) { Text(tr(R.string.cancel)) } },
+            confirmButton = {
+                TextButton({
+                    val config = JSONObject(values + overrides).put("teams", teams).put("order", JSONArray(ids))
+                    if (selectedDeck != null) config.put("partyDeck", selectedDeck.id)
+                    presets = listOf(clean to config) + presets.filterNot { it.first.equals(clean, true) }
+                    store.setNamedSetups(game.id, presets, saved = true)
+                    adjusted = false
+                    naming = false
+                }, enabled = canSave && clean.length in 1..40 && (replacing || presets.size < PRESET_LIMIT)) {
+                    Text(tr(if (replacing) R.string.preset_replace else R.string.event_save))
+                }
+            })
+    }
+    if (picking) AlertDialog(onDismissRequest = { picking = false }, title = { Text(tr(R.string.preset_title)) },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth()) {
+                items(presets.size) { index ->
+                    val (name, config) = presets[index]
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({
+                            val restored = setupOptions(game) { config.optString(it) }
+                            teams = game.optString("teams") == "only" ||
+                                (game.optString("teams") == "optional" && config.optBoolean("teams"))
+                            val target = if (teams) teamOrder else soloOrder
+                            target.value = savedLineup(config, teams, if (teams) availableTeams else players,
+                                game.lineupLimit(restored))
+                            adjusted = config.droppedParticipants(target.value)
+                            values.clear()
+                            values.putAll(restored)
+                            partyDeck = config.optString("partyDeck").takeIf { id -> decks.any { it.id == id } }.orEmpty()
+                            straights = values.straightPreset()
+                            custom.clear()
+                            winner = ""
+                            presetLabel = name
+                            picking = false
+                        }, Modifier.weight(1f)) { Text(name) }
+                        IconButton({
+                            presets = presets.filterNot { it.first == name }
+                            store.setNamedSetups(game.id, presets)
+                            if (presets.isEmpty()) picking = false
+                            if (presetLabel == name) presetLabel = ""
+                        }) {
+                            Icon(LineIcons.Trash, tr(R.string.score_delete, name), tint = MaterialTheme.colorScheme.error)
                         }
-                        choice != null -> add(choice.name)
-                        value.isNotBlank() -> add(field.label + " · " + value)
                     }
                 }
             }
+        }, confirmButton = { TextButton({ picking = false }) { Text(tr(R.string.cancel)) } })
+    val settings: @Composable () -> Unit = {
+        if (event == null && presets.isNotEmpty()) {
+            SoftButton(tr(R.string.preset_title) + " · " + presets.size, LineIcons.Star,
+                Modifier.fillMaxWidth()) { picking = true }
+        }
+        if (configurable) {
             val label = tr(R.string.match_setup)
-            val details = if (summary.size == 1) mode + "  ·  " + tr(R.string.setup_standard)
-                else summary.joinToString("  ·  ")
+            val details = setupSummary(game, teams, values + overrides, selectedDeck?.name)
             Row(Modifier.fillMaxWidth().clip(controlShape)
                 .clickable(role = Role.Button) { showSettings = !showSettings }
                 .heightIn(min = 48.dp).padding(vertical = 5.dp),
@@ -272,36 +403,6 @@ internal fun SetupScreen(store: Engine, game: JSONObject, cancel: () -> Unit, cr
             }
         }
         if (configurable && showSettings) {
-            if (event == null && saved.length() > 0) {
-                SoftButton(tr(R.string.match_favorite_setup), LineIcons.Star, Modifier.fillMaxWidth()) {
-                    expanded = !expanded
-                }
-                if (expanded) {
-                    Muted(tr(R.string.match_setup_hint))
-                    Row(horizontalArrangement = spacing) {
-                        OutlineButton(tr(R.string.match_apply), LineIcons.Check, Modifier.weight(1f)) {
-                            val useTeams = game.optString("teams") == "only" ||
-                                (game.optString("teams") == "optional" && saved.optBoolean("teams"))
-                            val profiles = if (useTeams) availableTeams else players
-                            teams = useTeams
-                            val target = if (useTeams) teamOrder else soloOrder
-                            target.value = savedLineup(saved, useTeams, profiles, game.lineupLimit(optionsFromSave))
-                            values.clear()
-                            values.putAll(optionsFromSave)
-                            partyDeck = saved.optString("partyDeck").takeIf { id -> decks.any { it.id == id } }.orEmpty()
-                            straights = values.straightPreset()
-                            custom.clear()
-                            winner = ""
-                            expanded = false
-                        }
-                        OutlineButton(tr(R.string.delete), LineIcons.Trash, Modifier.weight(1f)) {
-                            store.clearOptions(game.id)
-                            saved = JSONObject()
-                            expanded = false
-                        }
-                    }
-                }
-            }
             if (game.id == "times-up") PartySetup(store, partyDeck) { id, count ->
                 partyDeck = id
                 if (count != null) values["cardCount"] = count.toString()
@@ -342,11 +443,13 @@ internal fun SetupScreen(store: Engine, game: JSONObject, cancel: () -> Unit, cr
             }
             if (event == null && game.getString("teams") == "optional") MatchToggle(tr(R.string.mode_team), teams) {
                 teams = it
+                adjusted = false
                 winner = ""
             }
         }
     }
     val lineup: @Composable () -> Unit = {
+        if (adjusted) Muted(tr(R.string.selection_missing))
         if (event == null) SetupLineup(rows, players, teams, ordered, min, max, ::update, ::select, store.view.list("friendGroups")) { edit = it }
         else Title(ordered.joinToString(" · ") { it.name })
         if (warning != null) Text(tr(warning), color = MaterialTheme.colorScheme.error)
@@ -384,16 +487,18 @@ internal fun SetupScreen(store: Engine, game: JSONObject, cancel: () -> Unit, cr
             item { Rules(game.optString("rules")) }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        if (warning == null && ids.size < min) {
+            val label = if (teams) R.string.setup_teams_minimum else R.string.setup_players_minimum
+            Text(tr(label, ids.size, min), Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedIconButton(cancel, enabled = !store.busy, shape = controlShape) {
                 Icon(LineIcons.Close, tr(R.string.cancel))
             }
-            if (event == null && configurable) OutlinedIconButton({
-                val config = if (selectedDeck != null) values + ("partyDeck" to selectedDeck.id) else values
-                store.saveOptions(game.id, teams, config + overrides, ids)
-                saved = store.configuration(game.id)
-                expanded = false
+            if (event == null) OutlinedIconButton({
+                naming = true
             }, enabled = canSave, shape = controlShape) {
                 Icon(LineIcons.Save, tr(R.string.match_save_setup))
             }
@@ -439,7 +544,8 @@ internal fun SetupLineup(rows: List<JSONObject>, players: List<JSONObject>, team
         Title(tr(if (teams) R.string.teams else R.string.players), Modifier.weight(1f))
         Muted(if (min == max) tr(R.string.match_count, ids.size, max) else tr(R.string.match_roster_limit, min, max))
     }
-    if (!teams && groups.isNotEmpty()) FriendPicker(groups, players, max, update)
+    if (ordered.isNotEmpty()) OrderRows(ordered, names, update)
+    if (!teams && groups.isNotEmpty()) FriendPicker(groups, players, max, ids, update)
     if (ids.size < max) BoxWithConstraints(Modifier.fillMaxWidth()) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val compact = maxWidth < 344.dp * scale
@@ -468,7 +574,6 @@ internal fun SetupLineup(rows: List<JSONObject>, players: List<JSONObject>, team
             }
         }
     }
-    if (ordered.isNotEmpty()) OrderRows(ordered, names, update)
 }
 
 @Composable

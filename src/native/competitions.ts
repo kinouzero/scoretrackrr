@@ -1,4 +1,8 @@
+import { gameSettings } from '#lib/application/game-settings';
+import { catalogGameId } from '#lib/domain/games/catalog';
+import { dartsMatchOptions } from '#lib/domain/games/darts-match';
 import type { MatchRecord } from '#lib/domain/records';
+import { gameOptions } from './options';
 import {
   BracketConflict,
   competitionProgress,
@@ -93,6 +97,44 @@ export function rosterConflict(lib: Library, preview?: ReadonlyMap<string, reado
 export function validateRosterChange(lib: Library) {
   if (rosterConflict(lib)) throw new CompetitionError('native.eventRoster');
 }
+
+// Keep only editable options, never participant IDs, a private deck or a past cork winner.
+function replaySettings(gameId: string, match: MatchRecord) {
+  const rules = match.rulesSnapshot.definition;
+  const settings = match.settingsSnapshot;
+  const values: Values = {};
+  for (const { id } of gameOptions(gameId, 'en').options) {
+    if (id === 'cork') continue;
+    const value = settings[id] ?? rules[id];
+    if (value !== undefined) values[id] = String(value);
+  }
+  for (const { key, enabled } of gameSettings(match.rulesSnapshot)) values[key] = String(enabled);
+  if (gameId === 'skull-king') values.rascal = String(rules.scoring === 'rascal');
+  if (gameId === 'yams') values.fixedFourKind = String(rules.fourKind === 'fixed40');
+  if (gameId === 'darts') values.entry = settings.dartsEntry === 'visit' ? 'visit' : 'dart';
+  if (settings.dartsMatch) {
+    const series = dartsMatchOptions(settings.dartsMatch);
+    values.legs = (series.legsFormat ?? '') + series.legsToWin;
+    values.sets = (series.setsFormat ?? '') + (series.setsToWin ?? 1);
+    values.startingRule = series.startingRule;
+  }
+  return values;
+}
+
+function replayGames(lib: Library, source: Competition) {
+  if (!source.matchIds.length) return source.presets ?? [];
+  const matches = index(lib);
+  const latest = new Map<string, MatchRecord>();
+  for (const id of source.matchIds) {
+    const match = matches.get(id)!;
+    latest.set(catalogGameId(match.rulesSnapshot), match);
+  }
+  // A partial replay updates the games played without discarding the rest of the night.
+  const presets = new Map(source.presets?.map(({ gameId, values }) => [gameId, values]));
+  for (const [gameId, match] of latest) presets.set(gameId, replaySettings(gameId, match));
+  return Array.from(presets, ([gameId, values]) => ({ gameId, values }));
+}
+
 export function newCompetition(
   lib: Library,
   name: string,
@@ -101,6 +143,7 @@ export function newCompetition(
   members: string[],
   gameId: string,
   firstDay?: number,
+  repeatId?: string,
 ) {
   const events = lib.data.competitions ?? [];
   validateRecord(
@@ -137,6 +180,12 @@ export function newCompetition(
     matchIds: [],
     closed: false,
   };
+  if (repeatId !== undefined) {
+    const presets = replayGames(lib, find(events, repeatId)).filter(
+      (preset) => !event.gameId || preset.gameId === event.gameId,
+    );
+    if (presets.length) event.presets = presets;
+  }
   if ((format !== 'night' && !gameId) || !eligibleGames(event, currentRoster(lib)).length)
     throw new CompetitionError('native.eventLineup');
   lib.data.competitions = [event, ...events];
@@ -352,6 +401,7 @@ export function competitionViews(
       teams: event.teams || event.format === 'melee',
       format: event.format,
       gameId: event.gameId,
+      members: event.active ?? [...roster.keys()],
       table,
       champion,
       finished,
@@ -367,6 +417,7 @@ export function competitionViews(
         bye: next.bye && roster.get(next.bye),
         pairs: next.pairs,
         vote: ballot(event, next.ids),
+        presets: event.presets,
         names:
           next.pairs?.map((pair) => pair.map((id) => roster.get(id)).join(' & ')) ??
           next.ids.map((id) => roster.get(id)),

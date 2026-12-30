@@ -88,6 +88,7 @@ export function dartsPanel(ctx: Context, page = 0, pendingOwner?: string): Panel
     metadata,
     lastThrower,
     dartsThrown: shownDarts.map(notation),
+    dartRevisions: shownDarts.map((dart) => dart.revisionId),
     visit: lastSide?.count ?? card.sides.get(active)!.count + 1,
   };
   for (const stats of card.stats) {

@@ -146,15 +146,33 @@ internal class Engine(application: Application, private val session: SavedStateH
         private set
     var gameTheme by mutableStateOf("standard")
         private set
+    var quickDarts by mutableStateOf(prefs.getBoolean("quickDarts", false))
+        private set
+    fun toggleQuickDarts() {
+        if (loading) return
+        quickDarts = !quickDarts
+        prefs.edit { putBoolean("quickDarts", quickDarts) }
+    }
+
+    var outdoorMode by mutableStateOf(prefs.getBoolean("outdoorMode", false))
+        private set
+    fun toggleOutdoorMode() {
+        if (loading) return
+        outdoorMode = !outdoorMode
+        prefs.edit { putBoolean("outdoorMode", outdoorMode) }
+    }
+
     var leftHanded by mutableStateOf(prefs.getBoolean("leftHanded", false))
         private set
     fun toggleHand() {
+        if (loading) return
         leftHanded = !leftHanded
         prefs.edit { putBoolean("leftHanded", leftHanded) }
     }
 
     fun matchGoal(id: String) = prefs.getInt("matchGoal.$id", 10).coerceIn(1,100)
     fun setMatchGoal(id: String, goal: Int) {
+        if (loading) return
         prefs.edit { putInt("matchGoal.$id", goal.coerceIn(1,100)) }
     }
 
@@ -186,6 +204,7 @@ internal class Engine(application: Application, private val session: SavedStateH
     val locale: String get() = language.ifEmpty {
         if (getApplication<Application>().resources.configuration.locales[0].language == "fr") "fr" else "en"
     }
+    var recapRevision by mutableStateOf<String?>(null)
     val current get() = view.optJSONObject("match")
     val board = GranBoard(application) { id, frame ->
         run("board", "id" to id, "frame" to frame)
@@ -228,6 +247,7 @@ internal class Engine(application: Application, private val session: SavedStateH
     }
 
     fun setLiveOption(option: LiveOption, enabled: Boolean) {
+        if (loading) return
         prefs.edit { putBoolean(option.key, enabled) }
         liveOptions = if (enabled) liveOptions + option else liveOptions - option
         live.update()
@@ -248,6 +268,7 @@ internal class Engine(application: Application, private val session: SavedStateH
     }
 
     fun preference(key: String, value: String) {
+        if (loading) return
         val preference = if (key == "speechVoice") "$key.$locale" else key
         prefs.edit { putString(preference, value) }
         when (key) {
@@ -268,11 +289,13 @@ internal class Engine(application: Application, private val session: SavedStateH
     }
 
     fun setReactions(enabled: Boolean) {
+        if (loading) return
         speechReactions = enabled
         prefs.edit { putBoolean("speechReactions", enabled) }
     }
 
     fun toggleHaptics() {
+        if (loading) return
         haptics = !haptics
         prefs.edit { putBoolean("haptics", haptics) }
     }
@@ -280,6 +303,30 @@ internal class Engine(application: Application, private val session: SavedStateH
     fun configuration(game: String): JSONObject = runCatching {
         JSONObject(prefs.getString("setup.$game", "{}") ?: "{}")
     }.getOrDefault(JSONObject())
+
+    fun namedSetups(game: String) =
+        app.scoretrackrr.mobile.namedSetups(prefs.getString("namedSetups.$game", null))
+
+    fun setNamedSetups(game: String, setups: List<Pair<String, JSONObject>>, saved: Boolean = false) {
+        if (loading) return
+        prefs.edit {
+            if (setups.isEmpty()) {
+                remove("namedSetups.$game")
+                remove("setup.$game")
+            } else {
+                putString("namedSetups.$game", encodeSetups(setups))
+                putString("setup.$game", setups.first().second.toString())
+            }
+        }
+        if (saved) message = R.string.options_saved
+    }
+
+    fun ownedGames(): Set<String> = prefs.getStringSet("ownedGames", emptySet()).orEmpty()
+
+    fun setOwnedGames(games: Set<String>) {
+        if (loading) return
+        prefs.edit { putStringSet("ownedGames", games) }
+    }
 
     private fun mergePreferences(source: String, keep: String) {
         if (primaryPlayerId == source) updatePrimaryPlayer(keep, true)
@@ -289,25 +336,20 @@ internal class Engine(application: Application, private val session: SavedStateH
                 remove("matchGoal.$source")
             }
             for (game in view.list("games")) {
-                val options = configuration(game.id)
-                val order = options.strings("order")
-                if (!options.optBoolean("teams") && source in order) {
-                    val next = order.map { if (it == source) keep else it }.distinct()
-                    options.put("order", JSONArray(next))
-                    putString("setup.${game.id}", options.toString())
+                fun merge(options: JSONObject): Boolean {
+                    val order = options.strings("order")
+                    if (options.optBoolean("teams") || source !in order) return false
+                    options.put("order", JSONArray(order.map { if (it == source) keep else it }.distinct()))
+                    return true
                 }
+                val options = configuration(game.id)
+                if (merge(options)) putString("setup.${game.id}", options.toString())
+                val presets = namedSetups(game.id)
+                var changed = false
+                for ((_, setup) in presets) if (merge(setup)) changed = true
+                if (changed) putString("namedSetups.${game.id}", encodeSetups(presets))
             }
         }
-    }
-
-    fun clearOptions(game: String) {
-        prefs.edit { remove("setup.$game") }
-    }
-
-    fun saveOptions(game: String, teams: Boolean, values: Map<String, String>, order: List<String>) {
-        val options = JSONObject(values).put("teams", teams).put("order", JSONArray(order))
-        prefs.edit { putString("setup.$game", options.toString()) }
-        message = R.string.options_saved
     }
 
     fun playDartSound(response: JSONObject) {
@@ -321,6 +363,7 @@ internal class Engine(application: Application, private val session: SavedStateH
     fun stopDartSound() = tones.stop()
 
     fun toggleSound() {
+        if (loading) return
         sound = !sound
         if (!sound) tones.stop()
         prefs.edit { putBoolean("sound", sound) }
@@ -370,6 +413,30 @@ internal class Engine(application: Application, private val session: SavedStateH
         return response to recovered
     }
 
+    private suspend fun refreshPreferences(updated: JSONObject): JSONObject {
+        val before = locale
+        language = prefs.getString("language", "").orEmpty()
+        theme = prefs.getString("theme", "").orEmpty()
+        accent = prefs.getString("accent", "blue") ?: "blue"
+        gameTheme = prefs.getString("gameTheme", "standard") ?: "standard"
+        sound = prefs.getBoolean("sound", true)
+        haptics = prefs.getBoolean("haptics", true)
+        soundStyle = DartSoundStyle.from(prefs.getString("soundStyle", null))
+        speechStyle = SpeechStyle.from(prefs.getString("speechStyle", null))
+        speechReactions = prefs.getBoolean("speechReactions", true)
+        for (code in listOf("en", "fr")) {
+            speechVoices[code] = VoiceProfile.from(prefs.getString("speechVoice.$code", null))
+        }
+        quickDarts = prefs.getBoolean("quickDarts", false)
+        leftHanded = prefs.getBoolean("leftHanded", false)
+        outdoorMode = prefs.getBoolean("outdoorMode", false)
+        liveOptions = LiveOption.entries.filter { prefs.getBoolean(it.key, false) }.toSet()
+        if (before == locale) return updated
+        return withContext(worker) {
+            call(payload("op" to "view", "matchId" to updated.optJSONObject("match")?.id)).getJSONObject("view")
+        }
+    }
+
     fun start() {
         if (busy) return
         viewModelScope.launch {
@@ -382,18 +449,9 @@ internal class Engine(application: Application, private val session: SavedStateH
                     withContext(worker) { initialize(matchId) }
                 }
                 check(response.getBoolean("ok"))
-                sound = prefs.getBoolean("sound", true)
-                haptics = prefs.getBoolean("haptics", true)
-                accent = prefs.getString("accent", "blue") ?: "blue"
-                gameTheme = prefs.getString("gameTheme", "standard") ?: "standard"
-                theme = prefs.getString("theme", "").orEmpty()
-                val before = locale
-                language = prefs.getString("language", "").orEmpty()
-                val localized = if (before == locale) response else withContext(worker) {
-                    call(payload("op" to "view", "matchId" to matchId))
-                }
                 if (recovered) drafts.clear()
-                present(localized.getJSONObject("view"))
+                present(refreshPreferences(response.getJSONObject("view")))
+                recapRevision = current?.optString("draftRevision")
                 if (recovered) message = R.string.recovered
             } catch (e: CancellationException) {
                 throw e
@@ -404,7 +462,7 @@ internal class Engine(application: Application, private val session: SavedStateH
     }
 
     internal suspend fun driveSnapshot(): String = lock.withLock {
-        withContext(worker) { portableSnapshot(::call) }
+        withContext(worker) { driveSnapshot(portableSnapshot(::call), view, prefs.all) }
     }
 
     internal suspend fun compareDrive(plan: DrivePlan): DriveComparison = lock.withLock {
@@ -416,9 +474,15 @@ internal class Engine(application: Application, private val session: SavedStateH
         loading = true
         try {
             val (updated, checkpoint) = withContext(worker) {
-                applyDriveDownload(result, snapshot, { portableSnapshot(::call) }, ::call, store::save, drafts::prune)
+                var library = view
+                applyDriveDownload(result, snapshot,
+                    { driveSnapshot(portableSnapshot(::call), library, prefs.all) },
+                    ::call, store::save, drafts::prune) { restored, settings ->
+                    library = restored
+                    if (settings != null) prefs.installDriveSettings(restored, settings)
+                }
             }
-            present(updated)
+            present(refreshPreferences(updated))
             checkpoint
         } catch (e: CancellationException) {
             throw e
@@ -533,6 +597,8 @@ internal class Engine(application: Application, private val session: SavedStateH
                     present(response.getJSONObject("view").also {
                         if (op == "pause" || op == "cancel") it.remove("match")
                     })
+                    if (op == "resume" || (op == "match" && previous?.id != current?.id))
+                        recapRevision = current?.optString("draftRevision")
                     board.updateMatch(op, id, previous, current, response.optJSONArray("boardWrites"))
                     playDartSound(response)
                     scoreFeedback(op, previous, current)?.let { feedback.tryEmit(it) }

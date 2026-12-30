@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { addPlayers, nativeClient, openSession } from '../fixtures/native';
+import { partnerships, strongest } from '../../src/native/performance';
+import type { MatchResult } from '#lib/domain/dashboard';
 import { parseBackup } from '#lib/storage/backup';
 
 afterEach(() => vi.useRealTimers());
@@ -203,6 +205,17 @@ it('counts local days, team wins and yearly highlights and excludes future, acti
       { year: 2025, summary: { played: 1 } },
     ],
   });
+  const rankings = call('view').view;
+  for (const stats of [rankings.stats, rankings.byGame.darts.stats]) {
+    const { form } = stats.find((row: { id: string }) => row.id === id);
+    expect(form).toMatchObject({
+      current: 0,
+      best: 3,
+      rival: { name: 'Ben', count: 1, played: 2 },
+      partner: { name: 'Adele', count: 1, played: 1 },
+    });
+    expect(stats.find((row: { id: string }) => row.id === rival).form.partner).toBeUndefined();
+  }
   expect(report(first).debrief.previous.played).toBe(0);
   expect(report(second).debrief).toMatchObject({ newStreak: true, streak: 2 });
   expect(report(last).debrief).toMatchObject({
@@ -362,10 +375,44 @@ it('recognizes lower penalty records and the most played game across different s
     return report(match).debrief;
   };
   expect(penalty('19').record).toBe(false);
+  const firstTable = call('view').view;
+  expect(firstTable.stats[0].form.bestPoints).toBeUndefined();
+  expect(firstTable.byGame['6-qui-prend'].stats[0].form.bestPoints).toBe(19);
   expect(penalty('5')).toMatchObject({ record: true, average: 19, points: 5 });
   expect(report().dashboard.overall).toMatchObject({
     favorite: '6-qui-prend',
     favoriteCount: 2,
     games: 2,
   });
+});
+
+it('counts only participating teammates and breaks equal win counts by their rate', () => {
+  const match: MatchResult = {
+    gameId: 'petanque',
+    gameName: 'Pétanque',
+    date: '2026-01-02',
+    mode: 'teams',
+    teams: [{ id: 'blue', name: 'Blue', outcome: 'wins' }],
+    players: ['Ada', 'Ben', 'Cam'].map((name) => ({ id: name, name, outcome: 'wins' })),
+  };
+  const pairs = partnerships(
+    [match],
+    new Map([
+      [
+        match,
+        [
+          { id: 'orange', playerIds: ['Ada', 'Cam'] },
+          { id: 'blue', playerIds: ['Ada', 'Ben', 'absent'] },
+        ],
+      ],
+    ]),
+  );
+  expect([...pairs.get('Ada')!.keys()]).toEqual(['Ben']);
+  expect(pairs.has('Cam')).toBe(false);
+  const rows = [
+    { name: 'Ada', wins: 1, played: 1 },
+    { name: 'Ben', wins: 2, played: 5 },
+    { name: 'Cam', wins: 2, played: 3 },
+  ];
+  expect(strongest(rows, (row) => row.wins)).toEqual({ name: 'Cam', count: 2, played: 3 });
 });

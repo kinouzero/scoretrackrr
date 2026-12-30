@@ -152,7 +152,18 @@ private fun ListenForTilt(store: Engine, revision: String, callback: (String) ->
 }
 
 @Composable
-internal fun PartyTurn(store: Engine, match: JSONObject, party: JSONObject, score: JSONObject?) {
+internal fun PartySubmit(store: Engine, match: JSONObject, party: JSONObject, score: JSONObject) {
+    val points = party.getInt("points")
+    Text(tr(R.string.party_pending, points), fontWeight = FontWeight.SemiBold)
+    Primary(score.getString("label"), LineIcons.Save, !store.busy) {
+        store.run("score", "id" to match.id, "entryRevision" to match.getString("entryRevision"),
+            "revision" to match.getString("revision"), "cardRevision" to party.getString("revision"),
+            "action" to "score", "values" to mapOf("points" to points.toString()))
+    }
+}
+
+@Composable
+internal fun PartyTurn(store: Engine, match: JSONObject, party: JSONObject, canSubmit: Boolean) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var visible by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(lifecycle) {
@@ -167,7 +178,6 @@ internal fun PartyTurn(store: Engine, match: JSONObject, party: JSONObject, scor
     var tilt by remember { mutableStateOf(prefs.getBoolean("partyTilt", false)) }
     val running = visible && party.has("card") && System.currentTimeMillis() < match.optLong("deadline")
     val revision = party.getString("revision")
-    val points = party.getInt("points")
     val remaining = party.getInt("remaining")
     fun act(action: String) {
         if (store.busy || !visible || store.current?.id != match.id ||
@@ -180,10 +190,7 @@ internal fun PartyTurn(store: Engine, match: JSONObject, party: JSONObject, scor
     }
     if (tilt && running && LocalWindowInfo.current.isWindowFocused) ListenForTilt(store, revision, ::act)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
-            if (!running) Title(party.name, Modifier.weight(1f))
-            Text(tr(R.string.party_pending, points), fontWeight = FontWeight.SemiBold)
-        }
+        if (!running) Title(party.name)
         if (running) {
             Surface(Modifier.fillMaxWidth(), shape = cardShape, color = MaterialTheme.colorScheme.primaryContainer) {
                 Text(party.getString("card"), Modifier.padding(22.dp), fontSize = 34.sp,
@@ -204,15 +211,8 @@ internal fun PartyTurn(store: Engine, match: JSONObject, party: JSONObject, scor
             }
         } else if (remaining == 0) Title(tr(R.string.party_empty))
         else Muted(tr(R.string.party_hide))
-        if (score != null) {
-            if (party.getBoolean("undo")) OutlineButton(tr(R.string.party_undo), LineIcons.Undo,
-                Modifier.fillMaxWidth(), !store.busy) { act("undo") }
-            Primary(score.getString("label"), LineIcons.Save, !store.busy) {
-                store.run("score", "id" to match.id, "entryRevision" to match.getString("entryRevision"),
-                    "revision" to match.getString("revision"), "cardRevision" to revision,
-                    "action" to "score", "values" to mapOf("points" to points.toString()))
-            }
-        }
+        if (canSubmit && party.getBoolean("undo")) OutlineButton(tr(R.string.party_undo), LineIcons.Undo,
+            Modifier.fillMaxWidth(), !store.busy) { act("undo") }
         if (!running || tilt) Toggle(tr(R.string.party_tilt), tilt) {
             tilt = it
             prefs.edit { putBoolean("partyTilt", it) }

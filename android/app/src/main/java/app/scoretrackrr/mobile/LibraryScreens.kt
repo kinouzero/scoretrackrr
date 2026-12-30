@@ -263,14 +263,35 @@ private fun ActivityShortcuts(store: Engine, events: () -> Unit, tables: () -> U
 }
 
 @Composable
+private fun QuickStartRow(action: String, names: String, settings: String, enabled: Boolean, start: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val lines = if (LocalDensity.current.fontScale > 1.3f) Int.MAX_VALUE else 2
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+        .clip(controlShape).background(colors.primary.copy(alpha = .09f))
+        .clickable(enabled, role = Role.Button, onClick = start)
+        .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(LineIcons.Bolt, action, Modifier.size(21.dp), tint = colors.primary)
+        Column(Modifier.weight(1f)) {
+            Text(names, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                maxLines = lines, overflow = TextOverflow.Ellipsis)
+            Text(settings, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                maxLines = lines, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
 internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit, allMatches: () -> Unit, open: (JSONObject) -> Unit,
-                        events: () -> Unit, started: () -> Unit, select: (String) -> Unit) {
+                        events: (String) -> Unit, started: () -> Unit, select: (String, String?) -> Unit,
+                        initialFavorites: Boolean = false) {
     var tool by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf("") }
-    var favorites by rememberSaveable { mutableStateOf(false) }
+    var favorites by rememberSaveable { mutableStateOf(initialFavorites) }
     var expanded by rememberSaveable(history.recent.isNotEmpty()) { mutableStateOf(false) }
     if (tool.isNotEmpty()) {
-        PlayTools(store, tool, { tool = "" }) { tool = ""; started() }
+        val group = store.view.list("friendGroups").find { it.id == tool }
+        PlayTools(store, tool, { tool = "" }, initial = group?.strings("members").orEmpty()) { tool = ""; started() }
         return
     }
     val all = sortedByName(store.view, "games", store.view.optJSONObject("dartsPractice"))
@@ -279,12 +300,24 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
     val games = remember(all, search, favorites, lastPlayed) { matchingGames(all, search, favorites, lastPlayed) }
     val players = remember(store.view) { store.view.list("players").associateBy { it.id } }
     val teams = remember(store.view) { store.view.list("teams").associateBy { it.id } }
+    val decks = remember(store.view) { store.view.list("partyDecks") }
     val term = search.searchKey()
     val people = remember(players, term) {
         if (term.isEmpty()) emptyList() else players.values.filter { term in it.name.searchKey() }
     }
     val matches = remember(store.view, term) {
         if (term.isEmpty()) emptyList() else matchingMatches(store.view, search, "")
+    }
+    val groups = remember(store.view, term) {
+        if (term.isEmpty()) emptyList() else store.view.list("friendGroups").filter { term in it.name.searchKey() }
+    }
+    val tournaments = remember(store.view, term) {
+        if (term.isEmpty()) emptyList() else store.view.list("competitions").filter { term in it.name.searchKey() }
+    }
+    val presets = remember(store.view, term) {
+        if (term.isEmpty()) emptyList() else all.flatMap { game ->
+            store.namedSetups(game.id).filter { term in it.first.searchKey() }.map { game to it.first }
+        }
     }
     var limit by rememberSaveable(search) { mutableIntStateOf(4) }
     var profile by rememberSaveable { mutableStateOf<String?>(null) }
@@ -332,41 +365,60 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
         if (expanded && history.recent.isNotEmpty()) item("recent") {
             RecentMatches(history.recent, enabled, open, allMatches)
         }
-        item("shortcuts") { ActivityShortcuts(store, events, tables) { tool = "suggest" } }
+        item("shortcuts") { ActivityShortcuts(store, { events("") }, tables) { tool = "suggest" } }
         if (games.isNotEmpty() && (matches.isNotEmpty() || people.isNotEmpty())) item { Title(tr(R.string.me_games)) }
-        if (games.isEmpty() && matches.isEmpty() && people.isEmpty()) item {
+        if (games.isEmpty() && matches.isEmpty() && people.isEmpty() && groups.isEmpty()
+            && tournaments.isEmpty() && presets.isEmpty()) item {
             NoResults(tr(R.string.games_empty)) { search = ""; favorites = false }
         }
         rows(games, columns) { game, modifier ->
             val practice = game.id == DARTS_PRACTICE
             val launch = remember(game, store.view) {
-                if (practice) null else quickStart(game, store.configuration(game.id), players, teams, store.view.list("partyDecks"))
+                if (practice) null else quickStart(game, store.configuration(game.id), players, teams, decks)
             }
             CardFrame(modifier) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).fillMaxHeight().clickable(enabled, role = Role.Button,
-                        onClickLabel = tr(R.string.game_action, game.name)) {
-                        if (practice) tool = "lab" else select(game.id)
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().weight(1f).heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).fillMaxHeight().clickable(enabled, role = Role.Button,
+                            onClickLabel = tr(R.string.game_action, game.name)) {
+                            if (practice) tool = "lab" else select(game.id, null)
+                        }
+                            .padding(start = 10.dp, top = 7.dp, bottom = 7.dp),
+                            horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
+                            Piece(game.id, 44)
+                            Title(game.name, Modifier.weight(1f))
+                        }
+                        FavoriteIcon(game.optBoolean("favorite"), tr(R.string.favorite) + " · " + game.name, enabled) {
+                            store.run("favorite", "id" to game.id)
+                        }
+                        Spacer(Modifier.width(4.dp))
                     }
-                        .padding(start = 10.dp, top = 7.dp, bottom = 7.dp),
-                        horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
-                        Piece(game.id, 44)
-                        Title(game.name, Modifier.weight(1f))
+                    if (launch != null) {
+                        val values = launch["values"] as? Map<*, *>
+                        val summary = if (values == null) game.optString("quickSettings") else {
+                            val deck = decks.firstOrNull { it.id == values["partyDeck"] }
+                            setupSummary(game, launch["teams"] == true, values, deck?.name)
+                        }
+                        val action = tr(if ("repeatId" in launch) R.string.quick_repeat else R.string.quick_saved, game.name)
+                        QuickStartRow(action, quickNames(game, launch, players, teams), summary, enabled) {
+                            pending = game.id
+                            store.run("create", *launch.toList().toTypedArray())
+                        }
                     }
-                    if (launch != null) IconButton({
-                        pending = game.id
-                        store.run("create", *launch.toList().toTypedArray())
-                    }, enabled = enabled) {
-                        Icon(LineIcons.Bolt, tr(if ("repeatId" in launch) R.string.quick_repeat
-                            else R.string.quick_saved, game.name), Modifier.size(23.dp),
-                            tint = MaterialTheme.colorScheme.primary)
-                    }
-                    FavoriteIcon(game.optBoolean("favorite"), tr(R.string.favorite) + " · " + game.name, enabled) {
-                        store.run("favorite", "id" to game.id)
-                    }
-                    Spacer(Modifier.width(4.dp))
                 }
             }
+        }
+        if (presets.isNotEmpty()) item { Title(tr(R.string.preset_title)) }
+        for ((game, name) in presets.take(limit)) item("search-preset.${game.id}.$name") {
+            OutlineButton(name + " · " + game.name, LineIcons.Star, Modifier.fillMaxWidth(), enabled) { select(game.id, name) }
+        }
+        if (groups.isNotEmpty()) item { Title(tr(R.string.club_groups)) }
+        for (group in groups.take(limit)) item("search-group." + group.id) {
+            OutlineButton(group.name, LineIcons.Teams, Modifier.fillMaxWidth(), enabled) { tool = group.id }
+        }
+        if (tournaments.isNotEmpty()) item { Title(tr(R.string.event_all)) }
+        for (event in tournaments.take(limit)) item("search-event." + event.id) {
+            OutlineButton(event.name, LineIcons.Matches, Modifier.fillMaxWidth(), enabled) { events(event.id) }
         }
         if (people.isNotEmpty()) item { Title(tr(R.string.me_players)) }
         for (person in people.take(limit)) item("search-player." + person.id) {
@@ -376,7 +428,7 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
         for (row in matches.take(limit)) item("search-match." + row.id) {
             CardFrame(Modifier.fillMaxWidth()) { MatchShortcut(row, enabled, open, store.gameTheme) }
         }
-        if (matches.size > limit || people.size > limit) item {
+        if (maxOf(matches.size, people.size, groups.size, presets.size, tournaments.size) > limit) item {
             OutlineButton(tr(R.string.me_more), LineIcons.ChevronDown, Modifier.fillMaxWidth()) { limit += 10 }
         }
     }

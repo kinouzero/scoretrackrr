@@ -8,6 +8,7 @@ import { createDartsMatchGame } from './darts-match';
 import { createX01Game } from './darts';
 
 type Totals = { visits: number; points: number; best: number; busts: number; marks: number };
+type RecordedDart = CheckoutDart & { revisionId: string };
 type Visit = {
   revisionId: string;
   number: number;
@@ -15,7 +16,7 @@ type Visit = {
   finish: boolean;
   value: number;
   bust: boolean;
-  darts: CheckoutDart[];
+  darts: RecordedDart[];
   total?: number;
 };
 
@@ -60,7 +61,7 @@ export function dartsScorecard(
   let previous = leg(state);
   let visitPoints = 0;
   let visitMarks = 0;
-  let darts: CheckoutDart[] = [];
+  let darts: RecordedDart[] = [];
   let completedVisit: Visit | undefined;
   for (const { command, revisionId } of scoreSlots(audit)) {
     if (!command) continue;
@@ -104,7 +105,8 @@ export function dartsScorecard(
         endOfLeg: next.status === 'finished',
         points: next.dartsUsed === 0 ? visitPoints : undefined,
       });
-      if (sector !== undefined && multiplier !== undefined) darts.push({ sector, multiplier });
+      if (sector !== undefined && multiplier !== undefined)
+        darts.push({ sector, multiplier, revisionId });
       if (next.dartsUsed === 0) {
         const bust = 'bust' in next && next.bust;
         const side = sides.get(id)!;

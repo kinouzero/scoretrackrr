@@ -40,32 +40,49 @@ internal fun MutableMap<String, String>.chooseSector(sector: String) {
 }
 
 @Composable
-internal fun DartKeypad(fields: List<JSONObject>, values: MutableMap<String, String>) {
+internal fun DartKeypad(fields: List<JSONObject>, values: MutableMap<String, String>,
+                        enabled: Boolean = true, quickSubmit: ((Map<String, String>) -> Unit)? = null) {
     val sector = fields.first { it.id == "sector" }
     val multiplier = fields.first { it.id == "multiplier" }
     val (special, numbers) = sector.list("choices").partition { it.id == "0" || it.id == "25" }
-    val selected = values[sector.id]
+    val selected = values[sector.id].takeIf { quickSubmit == null }
+    val factor = multiplier.value(values)
     val largeText = LocalDensity.current.fontScale > 1.3f
     val columns = when {
-        screenWidth() < 360.dp && largeText -> 4
+        scoreWidth() < 360.dp && largeText -> 4
         else -> 5
     }
+    val multipliers: @Composable () -> Unit = {
+        FieldLabel(multiplier.label)
+        val across = if (largeText && !wideScore()) 1 else 3
+        val choices = multiplier.list("choices")
+        MatchGrid(if (LocalLeftHanded.current && across > 1) choices.reversed() else choices, across) { choice ->
+            MatchChoice(choice.name, factor == choice.id,
+                enabled = enabled && choice.id.toInt() <= maxMultiplier(selected), filled = true) {
+                values[multiplier.id] = choice.id
+            }
+        }
+    }
+    if (quickSubmit != null) multipliers()
     val key: @Composable (JSONObject) -> Unit = { choice ->
-        MatchChoice(choice.name, selected == choice.id, filled = true) { values.chooseSector(choice.id) }
+        val hit = if (quickSubmit != null) quickDart(choice.id, factor) else null
+        MatchChoice(choice.name, selected == choice.id, enabled && (quickSubmit == null || hit != null), filled = true) {
+            if (quickSubmit == null) values.chooseSector(choice.id)
+            else if (hit != null) quickSubmit(hit)
+        }
     }
     FieldLabel(sector.label)
     val left = LocalLeftHanded.current
     MatchGrid(if (left) numbers.chunked(columns).flatMap { it.reversed() } else numbers, columns, cell = key)
     MatchGrid(if (left) special.reversed() else special, 2, cell = key)
-    FieldLabel(multiplier.label)
-    val across = if (largeText && !wideScreen()) 1 else 3
-    val choices = multiplier.list("choices")
-    MatchGrid(if (left && across > 1) choices.reversed() else choices, across) { choice ->
-        MatchChoice(choice.name, multiplier.value(values) == choice.id,
-            enabled = choice.id.toInt() <= maxMultiplier(selected), filled = true) {
-            values[multiplier.id] = choice.id
-        }
-    }
+    if (quickSubmit == null) multipliers()
+}
+
+internal fun quickDart(sector: String, factor: String): Map<String, String>? {
+    val number = sector.toIntOrNull() ?: return null
+    if ((number !in 0..20 && number != 25) || number.toString() != sector ||
+        factor.length != 1 || factor.toIntOrNull() !in 1..maxMultiplier(sector)) return null
+    return mapOf("sector" to sector, "multiplier" to factor)
 }
 
 private fun JSONObject.routes(): List<List<String>> {
@@ -96,10 +113,10 @@ internal fun dartsTurn(match: JSONObject, players: List<JSONObject>, connected: 
 }
 
 @Composable
-internal fun DartBoard(match: JSONObject, players: List<JSONObject>, turn: DartsTurn, theme: String,
+internal fun DartBoard(match: JSONObject, players: List<JSONObject>, turn: DartsTurn, store: Engine,
                        manual: Boolean, connected: Boolean) {
-    val backdrop = GameTheme.from(theme).gradient
-    val wide = wideScreen() && !manual
+    val backdrop = GameTheme.from(store.gameTheme).gradient
+    val wide = wideScore() && !manual
     val cricket = match.optString("gameId") == "cricket"
     val live = match.optString("status") == "in_progress"
     val focus = turn.focus
@@ -121,11 +138,11 @@ internal fun DartBoard(match: JSONObject, players: List<JSONObject>, turn: Darts
                 if (wide && players.size == 2 && focus != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
                         Box(Modifier.weight(1f)) { DartSide(players.first(), turn, live) }
-                        Box(Modifier.weight(1.3f)) { DartFocus(match, turn, connected) }
+                        Box(Modifier.weight(1.3f)) { DartFocus(match, turn, connected, store) }
                         Box(Modifier.weight(1f)) { DartSide(players.last(), turn, live) }
                     }
                 } else {
-                    if (!manual) DartFocus(match, turn, connected)
+                    if (!manual) DartFocus(match, turn, connected, store)
                     MatchGrid(players, if (wide) 4 else 2, sameHeight = !compact) { p ->
                         DartSide(p, turn, live, compact && p.id != focus?.id)
                     }
@@ -173,7 +190,7 @@ private fun BoardChip(text: String) {
 }
 
 @Composable
-private fun DartFocus(match: JSONObject, turn: DartsTurn, connected: Boolean) {
+private fun DartFocus(match: JSONObject, turn: DartsTurn, connected: Boolean, store: Engine) {
     val focus = turn.focus ?: return
     val thrown = match.strings("dartsThrown")
     val live = match.optString("status") == "in_progress"
@@ -187,7 +204,7 @@ private fun DartFocus(match: JSONObject, turn: DartsTurn, connected: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally) {
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val scale = LocalDensity.current.fontScale
-            val stack = maxWidth < 300.dp * scale || (wideScreen() && maxWidth < 440.dp)
+            val stack = maxWidth < 300.dp * scale || (wideScore() && maxWidth < 440.dp)
             val label = focus.getString("score")
             val available = maxWidth.value * if (stack) 1f else .52f
             val size = minOf(if (connected) 108f else 54f, available / (scale * .68f * label.length.coerceAtLeast(1)))
@@ -205,33 +222,34 @@ private fun DartFocus(match: JSONObject, turn: DartsTurn, connected: Boolean) {
                 verticalAlignment = Alignment.CenterVertically) { headline() }
         }
         if (live || thrown.isNotEmpty()) {
-            DartSlots(match, turn)
+            DartSlots(match, turn, store)
         }
     }
 }
 
 @Composable
-internal fun DartEntryHeader(match: JSONObject, turn: DartsTurn, theme: String) {
+internal fun DartEntryHeader(match: JSONObject, turn: DartsTurn, store: Engine) {
     val player = turn.focus ?: return
     val largeText = LocalDensity.current.fontScale > 1.3f
     CompositionLocalProvider(LocalContentColor provides white) {
         val content: @Composable (Modifier) -> Unit = { modifier ->
             Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(player.getString("score"), fontSize = 36.sp, lineHeight = 40.sp,
-                    fontWeight = FontWeight.Black, maxLines = 1)
+                MatchAvatar(player, 28)
                 Column {
                     Text(player.name, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(player.getString("score"), Modifier.scorePulse(player), fontSize = 32.sp, lineHeight = 35.sp,
+                        fontWeight = FontWeight.Black, maxLines = 1)
                     if (player.has("member")) Text(player.getString("member"), color = mint, fontSize = 12.sp)
                 }
             }
             Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-                DartSlots(match, turn)
+                DartSlots(match, turn, store)
             }
         }
         val backdrop = Modifier.fillMaxWidth().clip(cardShape)
-            .background(GameTheme.from(theme).gradient).padding(horizontal = 10.dp, vertical = 7.dp)
+            .background(GameTheme.from(store.gameTheme).gradient).padding(horizontal = 10.dp, vertical = 7.dp)
         if (largeText) Column(backdrop) { content(Modifier.fillMaxWidth()) }
         else Row(backdrop, verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) { content(Modifier.weight(1f)) }
@@ -239,7 +257,14 @@ internal fun DartEntryHeader(match: JSONObject, turn: DartsTurn, theme: String) 
 }
 
 @Composable
-private fun DartSlots(match: JSONObject, turn: DartsTurn) {
+private fun DartSlots(match: JSONObject, turn: DartsTurn, store: Engine) {
+    val entries = match.list("dartCorrections")
+    var editing by rememberSaveable(match.id, match.getString("revision")) { mutableIntStateOf(0) }
+    entries.firstOrNull { it.getInt("sequence") == editing && it.has("correction") }?.let {
+        key(match.id, match.getString("revision"), editing) {
+            CorrectionEditor(store, match, it) { editing = 0 }
+        }
+    }
     val suggested = match.strings("bestCheckout")
     val thrown = match.strings("dartsThrown")
     val showSuggestion = !turn.completed && suggested.isNotEmpty()
@@ -249,12 +274,21 @@ private fun DartSlots(match: JSONObject, turn: DartsTurn) {
         repeat(3) { i ->
             val hit = thrown.getOrNull(i)
             val target = if (showSuggestion) suggested.getOrNull(i - thrown.size) else null
-            Text(hit ?: target ?: tr(R.string.match_empty), Modifier.weight(1f)
+            val entry = entries.getOrNull(i)?.takeIf { it.has("correction") }
+            val action = if (entry == null) Modifier else
+                Modifier.clickable(onClickLabel = tr(R.string.match_correct_dart, i + 1)) {
+                    editing = entry.getInt("sequence")
+                }
+            Row(Modifier.weight(1f).heightIn(min = 48.dp)
                 .clip(controlShape).background(if (target != null) Color(0xFF3B5EAF) else Color(0xFF132345))
                 .border(1.dp, if (!turn.completed && i == thrown.size) mint else white.copy(alpha = .22f), controlShape)
-                .padding(vertical = 7.dp), textAlign = TextAlign.Center,
-                fontWeight = FontWeight.Bold, color = if (hit != null) mint else white,
-                fontSize = 14.sp, lineHeight = 17.sp)
+                .then(action), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(hit ?: target ?: tr(R.string.match_empty), textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Bold, color = if (hit != null) mint else white,
+                    fontSize = 14.sp, lineHeight = 17.sp)
+                if (entry != null) Icon(LineIcons.Edit, null, Modifier.size(14.dp), tint = mint)
+            }
         }
     }
 }
@@ -351,7 +385,7 @@ internal fun CheckoutRoutes(match: JSONObject, enabled: Boolean, change: (Int) -
             Icon(if (expanded) LineIcons.ChevronUp else LineIcons.ChevronDown, null)
         }
         if (!expanded) return@Column
-        MatchGrid(match.routes().drop(if (page == 0) 1 else 0), if (wideScreen()) 3 else 2) { route ->
+        MatchGrid(match.routes().drop(if (page == 0) 1 else 0), if (wideScore()) 3 else 2) { route ->
             Row(Modifier.fillMaxWidth().clip(controlShape).background(colors.surface).padding(vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {

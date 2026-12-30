@@ -91,6 +91,7 @@ export interface Panel {
   bestCheckout?: string[];
   checkouts?: string[][];
   dartsThrown?: string[];
+  dartRevisions?: string[];
   lastThrower?: string;
   visit?: number;
   checkoutPage?: number;

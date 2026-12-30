@@ -91,7 +91,11 @@ internal fun MatchHistory(store: Engine, pager: HistoryPager, scrollToTop: () ->
     }
     val language = store.locale
     val format = remember(language) { historyFormat(language, ZoneId.systemDefault()) }
-    val entries = remember(pager.displayed) { pager.displayed.list("entries") }
+    var expanded by rememberSaveable(pager.id, pager.revision) { mutableStateOf(pager.requested > 0) }
+    val entries = remember(pager.displayed, expanded) {
+        val page = pager.displayed.list("entries")
+        if (expanded) page else page.take(1)
+    }
     var editing by rememberSaveable(pager.id, pager.revision) { mutableIntStateOf(0) }
     val match = store.current
     if (editing > 0 && match != null && match.id == pager.id &&
@@ -107,8 +111,18 @@ internal fun MatchHistory(store: Engine, pager: HistoryPager, scrollToTop: () ->
         scrollToTop()
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = spacing) {
-        Section(LineIcons.Clock, tr(R.string.match_history)) { Tag(pager.total.toString()) }
-        if (pager.pages > 1) HistoryNavigation(pager, ::go)
+        Section(LineIcons.Clock, tr(R.string.match_history)) {
+            Tag(pager.total.toString())
+            if (pager.total > 1) IconButton({
+                expanded = !expanded
+                if (!expanded) pager.request(0)
+                scrollToTop()
+            }) {
+                Icon(if (expanded) LineIcons.ChevronUp else LineIcons.ChevronDown,
+                    tr(if (expanded) R.string.match_collapse_history else R.string.match_expand_history))
+            }
+        }
+        if (expanded && pager.pages > 1) HistoryNavigation(pager, ::go)
         if (pager.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (pager.failed) {
             Text(tr(R.string.history_failed, pager.requested + 1), color = MaterialTheme.colorScheme.error,
@@ -128,7 +142,7 @@ internal fun MatchHistory(store: Engine, pager: HistoryPager, scrollToTop: () ->
                 }
             }
         }
-        if (pager.pages > 1) HistoryNavigation(pager, ::go)
+        if (expanded && pager.pages > 1) HistoryNavigation(pager, ::go)
     }
 }
 

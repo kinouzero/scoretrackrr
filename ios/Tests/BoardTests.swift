@@ -65,7 +65,9 @@ extension EngineTests {
                 waiting.thrower?.id == members[0] && waiting.nextThrower?.id == members[1],
                 "Paused handoff lost the last thrower or the next player")
             try require(
-                waiting.dartsThrown.count == 3 && waiting.canUndo,
+                waiting.dartsThrown.count == 3 && waiting.canUndo
+                    && waiting.dartCorrections?.count == 3
+                    && waiting.dartCorrections?[1].correction?.first(where: { $0.id == "multiplier" })?.value == "2",
                 "Waiting visit cannot be inspected or corrected")
             for status in [GranBoard.Status.searching, .reconnecting, .connected] {
                 try require(
@@ -86,7 +88,8 @@ extension EngineTests {
             try require(corrected.pendingOwner == members[0], "Board failed to accept a correction")
             let next = try card(call("score", ["action": "handoff", "entryRevision": corrected.entryRevision]))
             try require(
-                next.thrower?.id == members[1] && next.entries(for: .idle).map(\.id) == [manual],
+                next.thrower?.id == members[1] && next.entries(for: .idle).map(\.id) == [manual]
+                    && next.dartCorrections == nil,
                 "Offline handoff did not restore manual scoring for the next player")
 
             guard kind == "darts" else { continue }
@@ -263,6 +266,19 @@ extension EngineTests {
                 && restored?.visits == 0 && restored?.visitCount == 21 && restored?.target == "D1",
             "The practice session should survive opening the reports")
         let people = try scenario.addPlayers(["Ada", "Ben"])
+        let order = String(decoding: try JSONEncoder().encode(people), as: UTF8.self)
+        let challenge = try scenario.send("dartsLab", [
+            "action": "start", "values": ["mode": "targets", "targets": "202", "players": order],
+        ]).lab
+        guard let series = challenge?.data else { throw Check("Missing practice challenge") }
+        let board = try scenario.send("dartsLab", [
+            "action": "board", "data": series, "values": ["frame": "3.6@3.4@3.3@BTN@3.6@3.6@OUT@"],
+        ]).lab?.session
+        try require(
+            board?.table?.players.map(\.name) == ["Ben", "Ada"]
+                && board?.table?.players.map(\.attempts) == [3, 3]
+                && board?.table?.players.map(\.score) == [2, 1],
+            "A target challenge changed the exercise or lost the players’ individual accuracy")
         let game = try scenario.start("darts", members: people, values: ["start": "101", "doubleOut": "true"])
         let alternatives = try scenario.view("match", ["id": game.id, "checkoutPage": 1]).match
         try require(

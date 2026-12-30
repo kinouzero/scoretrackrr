@@ -80,11 +80,14 @@ it.each(['score', 'resetTimer'])(
     const started = timer('startTimer');
     vi.advanceTimersByTime(4500);
     const next = action === 'score' ? score(3) : timer(action);
+    expect(started.latestIsScore).toBe(false);
+    expect(next.latestIsScore).toBe(action === 'score');
     expect(next.history.total).toBe(started.history.total + 1);
     expect(next.seconds).toBe(12);
     if (action === 'score') expect(next.round).toContain('Round 2');
     vi.advanceTimersByTime(30000);
     const undone = play('undo');
+    expect(undone.latestIsScore).toBe(false);
     expect(undone.round).toContain('Round 1');
     expect(undone.seconds).toBe(8);
     expect(undone.deadline).toBeUndefined();

@@ -152,13 +152,36 @@ private struct TiltGate {
   }
 }
 
+struct PartySubmit: View {
+  @EnvironmentObject private var store: ScoreStore
+  @Environment(\.scenePhase) private var phase
+  let match: Match
+  let draw: PartyDraw
+  let score: ScoreAction
+
+  var body: some View {
+    Button {
+      guard phase == .active, store.foreground, store.openMatch == match.id else { return }
+      store.run(
+        "score",
+        [
+          "id": match.id, "revision": match.revision, "entryRevision": match.entryRevision,
+          "cardRevision": draw.revision, "action": "score",
+          "values": ["points": String(draw.points)],
+        ])
+    } label: {
+      Label(score.label, systemImage: "checkmark.circle")
+    }.buttonStyle(ScoreButton(primary: true))
+  }
+}
+
 struct PartyTurn: View {
   @EnvironmentObject private var store: ScoreStore
   @Environment(\.scenePhase) private var phase
   @AppStorage("partyTilt") private var tilt = false
   let match: Match
   let draw: PartyDraw
-  let score: ScoreAction?
+  let canSubmit: Bool
   @State private var unavailable = false
 
   private var active: Bool { phase == .active && store.foreground && store.openMatch == match.id }
@@ -169,11 +192,7 @@ struct PartyTurn: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        if !showing { Text(draw.name).font(.headline) }
-        Spacer()
-        Text(String(format: L("Correct answers · %d"), draw.points)).font(.subheadline.bold())
-      }
+      if !showing { Text(draw.name).font(.headline) }
       if let card = draw.card, showing {
         Text(card).font(.largeTitle.bold()).multilineTextAlignment(.center)
           .privacySensitive().frame(maxWidth: .infinity, minHeight: 92)
@@ -194,26 +213,12 @@ struct PartyTurn: View {
         Text(draw.remaining == 0 ? L("All cards guessed") : L("Card hidden"))
           .font(.subheadline).foregroundStyle(.secondary)
       }
-      if let score {
-        if draw.undo {
-          Button {
-            move("undo")
-          } label: {
-            Label(L("Undo last card"), systemImage: "arrow.uturn.backward")
-          }.buttonStyle(ScoreButton())
-        }
+      if canSubmit && draw.undo {
         Button {
-          guard active else { return }
-          store.run(
-            "score",
-            [
-              "id": match.id, "revision": match.revision, "entryRevision": match.entryRevision,
-              "cardRevision": draw.revision, "action": "score",
-              "values": ["points": String(draw.points)],
-            ])
+          move("undo")
         } label: {
-          Label(score.label, systemImage: "checkmark.circle")
-        }.buttonStyle(ScoreButton(primary: true))
+          Label(L("Undo last card"), systemImage: "arrow.uturn.backward")
+        }.buttonStyle(ScoreButton())
       }
       if !showing || tilt {
         Toggle(L("Use tilt controls"), isOn: $tilt).font(.subheadline.bold()).tint(.ocean)

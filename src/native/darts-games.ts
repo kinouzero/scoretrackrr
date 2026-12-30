@@ -3,7 +3,7 @@ import { clockwiseSectors } from '#lib/domain/games/dartboard';
 import { validateRecord } from '#lib/storage/errors';
 import { tables, type Library } from './library';
 
-export const games = ['shanghai', 'killer', 'halveIt', 'baseball'] as const;
+export const games = ['shanghai', 'killer', 'halveIt', 'baseball', 'targets'] as const;
 type Game = (typeof games)[number] | 'clock';
 const isGame = (mode: string): mode is Game =>
   mode === 'clock' || games.some((game) => game === mode);
@@ -27,7 +27,30 @@ export function gameRoster(lib: Library, mode: string, players?: string) {
 // one contract each. Zero means free scoring and negative values mean rings.
 const contracts = [0, 20, 19, -2, 18, 17, -3, 16, 15, 25];
 
-export function practiceGame(mode: string, names: string[] | undefined, seed: number) {
+// Twelve rounds of three darts for eight players fit below the 300-dart limit.
+function validTargets(targets?: number[]) {
+  return (
+    Array.isArray(targets) &&
+    targets.length > 0 &&
+    targets.length <= 12 &&
+    new Set(targets).size === targets.length &&
+    targets.every((code) => {
+      if (!Number.isSafeInteger(code)) return false;
+      const sector = Math.floor(code / 10);
+      return sector === 25
+        ? [1, 2].includes(code % 10)
+        : sector >= 1 && sector <= 20 && [1, 2, 3].includes(code % 10);
+    })
+  );
+}
+
+export function practiceGame(
+  mode: string,
+  names: string[] | undefined,
+  seed: number,
+  targets?: number[],
+) {
+  validateRecord(mode === 'targets' ? validTargets(targets) : targets === undefined);
   if (mode === 'clock' && names === undefined) return;
   if (!isGame(mode)) {
     validateRecord(names === undefined);
@@ -47,23 +70,37 @@ export function practiceGame(mode: string, names: string[] | undefined, seed: nu
     score: mode === 'killer' ? 3 : 0,
     number: mode === 'killer' ? clockwiseSectors[(seed + i * 7) % 20]! : 0,
     armed: false,
+    attempts: 0,
     winner: false,
   }));
-  const rounds =
-    mode === 'shanghai' ? 7 : mode === 'baseball' ? 9 : mode === 'halveIt' ? contracts.length : 0;
+  const rounds = targets
+    ? targets.length
+    : mode === 'shanghai'
+      ? 7
+      : mode === 'baseball'
+        ? 9
+        : mode === 'halveIt'
+          ? contracts.length
+          : 0;
   let index = 0,
     round = 1,
     rings = 0,
     finished = false;
   function target() {
     const player = players[index]!;
+    if (targets) return Math.floor(targets[round - 1]! / 10);
     if (mode === 'clock') return player.score === 20 ? 25 : player.score + 1;
     if (mode === 'killer') return player.armed ? 0 : player.number;
     return mode === 'halveIt' ? contracts[round - 1]! : round;
   }
 
+  function factor() {
+    return targets ? targets[round - 1]! % 10 : mode === 'killer' ? 2 : 1;
+  }
+
   function play(hit: BoardHit, last: boolean) {
     const player = players[index]!;
+    player.attempts++;
     const goal = target();
     const { sector, multiplier } = hit;
     if (mode === 'killer') {
@@ -80,10 +117,13 @@ export function practiceGame(mode: string, names: string[] | undefined, seed: nu
       }
       return true;
     }
-    const scored = sector !== 0 && (goal === 0 || goal === sector || goal === -multiplier);
+    const scored = targets
+      ? sector === goal && multiplier === factor()
+      : sector !== 0 && (goal === 0 || goal === sector || goal === -multiplier);
     if (scored) {
       rings |= 1 << (multiplier - 1);
-      player.score += mode === 'clock' ? 1 : mode === 'baseball' ? multiplier : multiplier * sector;
+      player.score +=
+        targets || mode === 'clock' ? 1 : mode === 'baseball' ? multiplier : multiplier * sector;
       if ((mode === 'shanghai' && rings === 7) || (mode === 'clock' && player.score === 21)) {
         finished = player.winner = true;
       }
@@ -109,13 +149,17 @@ export function practiceGame(mode: string, names: string[] | undefined, seed: nu
     } while (mode === 'killer' && !players[index]!.score);
   }
   function view() {
-    return { players: players.map((p) => ({ ...p })), index, round, rounds, goal: target() };
+    const rows = players.map((p) => ({ ...p }));
+    const current = rows[index]!;
+    if (targets && finished) rows.sort((a, b) => b.score - a.score);
+    return { players: rows, index: rows.indexOf(current), round, rounds, goal: target() };
   }
   return {
     play,
     advance,
     view,
     target,
+    factor,
     get eliminated() {
       return mode === 'killer' && !players[index]!.score;
     },

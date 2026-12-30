@@ -88,23 +88,34 @@ extension EngineTests {
             "announcer.fr": "male",
         ]
         let switches = [
-            "leftHanded": true, "haptics": false, "spokenScores": true, "partyTilt": true,
+            "outdoorMode": true, "leftHanded": true, "haptics": false, "spokenScores": true, "partyTilt": true,
             "liveScores": true, "externalScores": true, "sounds": false, "announcementReplies": false,
         ]
         for (key, value) in choices { phoneDefaults.set(value, forKey: key) }
         for (key, value) in switches { phoneDefaults.set(value, forKey: key) }
         phoneDefaults.set(["teams": "false", "target": "11", "unknown": "private"], forKey: "setup.petanque")
-        phoneDefaults.set(["teams": "true", "partyDeck": "private-deck"], forKey: "setup.times-up")
+        let holiday = NamedSetup(name: "Holiday", options: ["teams": "true", "partyDeck": "travel-deck"], order: [])
+        let home = NamedSetup(name: "Home", options: ["teams": "true", "partyDeck": "private-deck"], order: [])
+        phoneDefaults.set(holiday.options, forKey: "setup.times-up")
+        NamedSetup.write([holiday, home], for: "times-up", defaults: phoneDefaults)
         phoneDefaults.set([bob, "missing", bob, alice], forKey: "setupOrder.petanque")
+        phoneDefaults.set(["petanque", "removed", "petanque"], forKey: "ownedGames")
+        NamedSetup.write([
+            NamedSetup(name: "Park", options: ["target": "11"], order: [bob, bob, alice]),
+            NamedSetup(name: "Beach", options: ["target": "13"], order: [alice, bob])
+        ], for: "petanque", defaults: phoneDefaults)
         phoneDefaults.set("phone-only", forKey: "privateSetting")
         tabletDefaults.set("tablet-only", forKey: "privateSetting")
+        let away = NamedSetup(name: "Away", options: ["partyDeck": "away-deck"], order: [])
+        tabletDefaults.set(away.options, forKey: "setup.times-up")
+        NamedSetup.write([away], for: "times-up", defaults: tabletDefaults)
         await phone.configureCloud(true)
         await tablet.configureCloud(true)
         try await link(phone, sending: true)
         let snapshot = try LibraryFiles.read(folder.appendingPathComponent("Snapshots/NativeLibrary.json"))
         try require(
             !snapshot.contains("primaryPlayerID") && !snapshot.contains("phone-only")
-                && !snapshot.contains("private-deck"),
+                && !snapshot.contains("private-deck") && !snapshot.contains("travel-deck"),
             "The upload exposed device-only preferences")
         try await link(tablet, sending: false)
         try require(
@@ -117,6 +128,12 @@ extension EngineTests {
             try require(tabletDefaults.object(forKey: key) as? Bool == value, "Lost \(key)")
         }
         let game = tablet.library.games.first { $0.id == "petanque" }
+        let saved = NamedSetup.read("petanque", defaults: tabletDefaults)
+        try require(
+            saved.map(\.name) == ["Park", "Beach"] && saved.first?.order == [bob, alice]
+                && saved.first?.options["target"] == "11"
+                && tabletDefaults.stringArray(forKey: "ownedGames") == ["petanque"],
+            "Named setups or the owned game filter were not restored")
         let setup = game?.quickStart(in: tablet.library, defaults: tabletDefaults)
         try require(
             setup?["members"] as? [String] == [bob, alice]
@@ -131,6 +148,9 @@ extension EngineTests {
             throw Check("Cannot select the tablet owner")
         }
 
+        try require(
+            tabletDefaults.dictionary(forKey: "setup.times-up")?["partyDeck"] == nil,
+            "The new favorite inherited another preset's private deck")
         let previous = phone.lastCloudTransfer
         phoneDefaults.set("arcade", forKey: "dartSoundStyle")
         try await wait("A preference-only edit did not schedule an upload") {
@@ -140,7 +160,12 @@ extension EngineTests {
         try require(
             tabletDefaults.string(forKey: "dartSoundStyle") == "arcade" && tablet.primaryPlayerID == bob,
             "A preference-only download was missed or changed the tablet owner")
+        // Make Home the tablet favorite. Quick start on the phone should now use its own Home deck.
+        let promoted = Array(NamedSetup.read("times-up", defaults: tabletDefaults).reversed())
+        NamedSetup.write(promoted, for: "times-up", defaults: tabletDefaults)
+        tabletDefaults.set(promoted.first?.options, forKey: "setup.times-up")
         tablet.accent = "cyan"
+        NamedSetup.write([], for: "petanque", defaults: tabletDefaults)
         tabletDefaults.removeObject(forKey: "setup.petanque")
         tabletDefaults.removeObject(forKey: "matchGoal." + alice)
         // Board tests register muted audio for the process. Haptics uses the app's own default.
@@ -157,7 +182,9 @@ extension EngineTests {
                 && tabletDefaults.dictionary(forKey: "setup.times-up")?["partyDeck"] == nil,
             "The local deck selection was lost or copied")
         try require(
-            phoneDefaults.object(forKey: "setup.petanque") == nil
+            NamedSetup.read("petanque", defaults: phoneDefaults).isEmpty
+                && NamedSetup.read("times-up", defaults: phoneDefaults).first?.options["partyDeck"] == "private-deck"
+                && phoneDefaults.object(forKey: "setup.petanque") == nil
                 && phoneDefaults.object(forKey: "setupOrder.petanque") == nil,
             "A deleted setup left options or a lineup behind")
         try require(phone.matchGoal(for: alice) == 10, "Deleted goal was restored")
@@ -192,6 +219,21 @@ extension EngineTests {
             "Confirmation overwrote preferences changed after preview")
     }
 
+    private static func earlierPreferencesHash(_ saved: String) throws -> String {
+        guard var root = try JSONSerialization.jsonObject(with: Data(saved.utf8)) as? [String: Any],
+            var settings = root["iosPreferencesV1"] as? [String: Any],
+            var flags = settings["flags"] as? [String: Bool]
+        else { throw Check("Missing preferences in the upgrade fixture") }
+        flags.removeValue(forKey: "outdoorMode")
+        settings["flags"] = flags
+        settings.removeValue(forKey: "namedSetups")
+        settings.removeValue(forKey: "ownedGames")
+        root["iosPreferencesV1"] = settings
+        let data = try JSONSerialization.data(withJSONObject: root)
+        let old = try CloudSnapshot(reading: String(decoding: data, as: UTF8.self))
+        return digest(Data(try old.encoded().utf8))
+    }
+
     @MainActor static func verifyPreferenceUpgrade(script: URL, root: URL, remote: String) async throws {
         let suite = "upgrade-" + UUID().uuidString
         guard let defaults = UserDefaults(suiteName: suite) else { throw Check("Cannot isolate preferences") }
@@ -208,8 +250,40 @@ extension EngineTests {
         let saved = try LibraryFiles.read(file)
         let original = try CloudSnapshot(reading: saved)
 
+        // Earlier V1 copies had preferences, but no named setups, collection or outdoor mode.
+        let earlier = try earlierPreferencesHash(saved)
+        let newer = saved.replacingOccurrences(of: "\"emerald\"", with: "\"pink\"")
+        try newer.write(to: file, atomically: true, encoding: .utf8)
+        let preset = NamedSetup(name: "Park", options: ["target": "11"], order: [])
+        let edits: [String: Any] = [
+            "outdoorMode": true, "ownedGames": ["petanque"],
+            "namedSetups.petanque": try JSONEncoder().encode([preset]),
+        ]
+        for (key, value) in edits {
+            defaults.set(value, forKey: key)
+            try await drive.acknowledge(local: earlier, remote: earlier)
+            await store.refreshCloud()
+            try require(
+                store.cloudNeedsAttention && store.accent == "emerald",
+                "The upgrade silently discarded a local change to \(key)")
+            defaults.removeObject(forKey: key)
+        }
+        try await drive.acknowledge(local: earlier, remote: earlier)
+        await store.refreshCloud()
+        try require(
+            !store.cloudNeedsAttention && store.accent == "pink",
+            "Default preferences caused a conflict with an earlier V1 checkpoint")
+        store.accent = "emerald"
+
         // A pre-upgrade checkpoint only covered the library. Another device edited it first.
         let old = digest(Data(original.library.utf8))
+        try await drive.acknowledge(local: old, remote: old)
+        await store.refreshCloud()
+        try require(
+            store.cloudNeedsAttention && store.accent == "emerald",
+            "A library-only checkpoint silently discarded local preferences")
+
+        // A copy without preferences is still safe to retrieve.
         try await drive.acknowledge(local: old, remote: old)
         try remote.write(to: file, atomically: true, encoding: .utf8)
         await store.refreshCloud()

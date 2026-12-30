@@ -1,0 +1,14 @@
+<resources>
+    <string name="toughest_rival">Adversaire redoutable</string>
+    <string name="best_teammate">Meilleur duo avec</string>
+    <string name="totals_hidden">Totaux masqués</string>
+    <string name="outdoor_mode">Mode extérieur</string>
+    <string name="back_in_play">Reprise de la partie</string>
+    <string name="reveal_place">Dévoiler la place suivante</string>
+    <string name="reveal_winners">Dévoiler le résultat</string>
+    <string name="last_score">Dernier score</string>
+    <string name="entry_in_progress">Saisie en cours</string>
+    <string name="shortcut_resume">Reprendre la partie</string>
+    <string name="shortcut_favorite">Jouer à un favori</string>
+    <string name="shortcut_practice">Entraînement fléchettes</string>
+</resources>

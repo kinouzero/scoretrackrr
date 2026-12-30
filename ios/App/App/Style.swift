@@ -452,12 +452,12 @@ struct ShortcutGrid<Content: View>: View {
   @ViewBuilder let content: () -> Content
 
   var body: some View {
-    ShortcutLayout(minimum: compact ? 60 : minimum) { content() }
+    AdaptiveGridLayout(minimum: compact ? 60 : minimum) { content() }
   }
 }
 
-// Keep shortcuts the same height when one of the translated titles wraps.
-private struct ShortcutLayout: Layout {
+// Keep cells the same height when a translated label wraps.
+struct AdaptiveGridLayout: Layout {
   let minimum: CGFloat
   private let gap: CGFloat = 10
 

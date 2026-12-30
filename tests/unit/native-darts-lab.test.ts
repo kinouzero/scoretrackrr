@@ -1151,3 +1151,94 @@ it('advances and demotes the progressive bot only between completed games in the
   expect(second.points.at(-1).value).toBe(50);
   expect(lab('start', { mode: 'cricket', level: 'progressive' }).level).toBe(1);
 });
+
+it('plays an identical ordered target challenge with GranBoard handoff, replay, and ties', () => {
+  const { lab, hit, board, send, save } = harness();
+  const players = JSON.stringify(addPlayers(send, ['Ada', 'Ben']));
+  expect(lab('start', { mode: 'targets', targets: '202,252', players })).toMatchObject({
+    target: 'D20',
+    table: { rounds: 2, index: 0 },
+  });
+  const ready = send('dartsLab', { action: 'board', values: { frame: 'READY' }, data: save() }).lab;
+  expect(ready.boardWrites).toEqual([[...Array(19).fill(0), 4]]);
+  expect(board('3.4@3.6@3.3@')).toMatchObject({
+    waiting: true,
+    table: { players: [{ score: 1, attempts: 3 }, {}] },
+  });
+  expect(board('BTN@')).toMatchObject({ waiting: false, target: 'D20', table: { index: 1 } });
+  hit(20, 2);
+  hit(0);
+  expect(hit(20, 2)).toMatchObject({ target: 'DBull', table: { index: 0, round: 2 } });
+  const replay = openSession()('dartsLab', { action: 'resume', data: save() }).lab;
+  expect(replay.session.target).toBe('DBull');
+  expect(replay.boardWrites).toEqual([Array(20).fill(4)]);
+  hit(25);
+  hit(25, 2);
+  hit(25, 2);
+  hit(25);
+  hit(0);
+  expect(hit(25, 2)).toMatchObject({
+    status: 'won',
+    hits: 6,
+    darts: 12,
+    table: {
+      players: [
+        { name: 'Ada', score: 3, attempts: 6, winner: true },
+        { name: 'Ben', score: 3, attempts: 6, winner: true },
+      ],
+    },
+  });
+  expect(lab('undo')).toMatchObject({ status: 'active', table: { index: 1 } });
+  expect(hit(0)).toMatchObject({ table: { players: [{ winner: true }, { winner: false }] } });
+});
+
+it('limits practice to valid distinct targets and checks exact rings even solo', () => {
+  const { lab, hit, send, save } = harness();
+  for (const targets of [
+    '',
+    '00',
+    '11,11',
+    '21,253',
+    '214',
+    '203,x',
+    Array.from({ length: 13 }, (_, i) => i * 10 + 11).join(','),
+  ])
+    lab('start', { mode: 'targets', targets }, false);
+  expect(lab('start', { mode: 'targets', targets: '11,203' }).target).toBe('1');
+  hit(1, 2);
+  hit(1);
+  expect(hit(1, 3)).toMatchObject({ target: 'T20', hits: 1 });
+  for (const targets of [
+    [201, 253],
+    [203, '11'],
+  ]) {
+    const data = JSON.stringify({ ...JSON.parse(save()), targets });
+    send('dartsLab', { action: 'resume', data }, false);
+  }
+  hit(20, 2);
+  hit(20);
+  expect(hit(20, 3)).toMatchObject({ status: 'won', score: 2, hits: 2, darts: 6 });
+});
+
+it('ranks target challenges only when all players have thrown and keeps turn order on undo', () => {
+  const { lab, hit, send } = harness();
+  const players = JSON.stringify(addPlayers(send, ['Ada', 'Ben']));
+  lab('start', { mode: 'targets', targets: '251', players });
+  hit(25, 2);
+  hit(0);
+  hit(0);
+  hit(25);
+  hit(25);
+  expect(hit(25)).toMatchObject({
+    table: {
+      index: 0,
+      players: [
+        { name: 'Ben', score: 3, winner: true },
+        { name: 'Ada', score: 0, winner: false },
+      ],
+    },
+  });
+  expect(lab('undo')).toMatchObject({
+    table: { index: 1, players: [{ name: 'Ada' }, { name: 'Ben' }] },
+  });
+});

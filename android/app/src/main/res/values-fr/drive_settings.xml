@@ -1,0 +1,4 @@
+<resources>
+    <string name="drive_settings_included">Cette copie comprend les réglages, les configurations enregistrées, l’ordre de jeu, les objectifs et votre collection de jeux.</string>
+    <string name="drive_settings_legacy">Cette ancienne copie ne contient pas de préférences. Vous conserverez les réglages et configurations enregistrés sur cet appareil.</string>
+</resources>

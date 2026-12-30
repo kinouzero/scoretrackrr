@@ -6,6 +6,36 @@ import org.junit.Test
 class SetupTest {
     private fun team(prefix: String, size: Int) = payload("members" to List(size) { prefix + it })
 
+    @Test fun nightReplayRotatesOnlyAvailableGamesAndRespectsManualSelection() {
+        val games = testProfiles("qwixx", "darts")
+        val presets = listOf("petanque", "darts", "qwixx").map { payload("gameId" to it) }
+        assertEquals("darts", preferredGame(games, "", presets, 0)?.id)
+        assertEquals("qwixx", preferredGame(games, "petanque", presets, 1)?.id)
+        assertEquals("darts", preferredGame(games, "darts", presets, 1)?.id)
+        assertEquals("darts", preferredGame(games, "", presets, 2)?.id)
+        assertEquals("qwixx", preferredGame(games, "", emptyList(), 1)?.id)
+        assertNull(preferredGame(emptyList(), "darts", presets, 0))
+    }
+
+    @Test fun quickStartRequiresTheSavedLocalDeckToFitTheSyncedCardCount() {
+        val game = payload("id" to "times-up", "teams" to "only", "min" to 2, "max" to 4,
+            "quickId" to "other-match", "options" to listOf(numberField("cardCount", 1..1000, "40")))
+        val players = indexedProfiles("ana", "bo", "cam", "dan")
+        val teams = mapOf(
+            "blue" to payload("id" to "blue", "members" to listOf("ana", "bo")),
+            "red" to payload("id" to "red", "members" to listOf("cam", "dan")))
+        val deck = payload("id" to "friday", "count" to 2)
+        val saved = payload("teams" to true, "order" to listOf("blue", "red"),
+            "partyDeck" to deck.id, "cardCount" to "2")
+        val full = quickStart(game, saved, players, teams, listOf(deck))
+        assertEquals(mapOf("partyDeck" to deck.id, "cardCount" to "2"), full?.get("values"))
+        assertNull(quickStart(game, saved, players, teams))
+        saved.put("cardCount", "3")
+        assertNull(quickStart(game, saved, players, teams, listOf(deck)))
+        saved.remove("partyDeck")
+        assertEquals(listOf("blue", "red"), quickStart(game, saved, players, teams)?.get("members"))
+    }
+
     @Test fun tournamentLimitsApplyToEveryPossiblePair() {
         val groups = listOf(team("a", 6), team("b", 6), team("c", 2))
         assertEquals(R.string.match_times, lineupWarning("times-up", true, false, groups))
@@ -35,6 +65,25 @@ class SetupTest {
         assertTrue(allowed("-10"))
         assertTrue(allowed("10"))
         for (invalid in listOf("+2", "٢", " 1", "", "11")) assertFalse(invalid, allowed(invalid))
+    }
+
+    @Test fun namedSetupsKeepSeparateRulesAndOrderWithoutOverwritingOnInvalidInput() {
+        val first = payload("teams" to false, "start" to "301", "order" to listOf("two", "one"))
+        val second = payload("teams" to false, "start" to "501", "order" to listOf("one", "two"))
+        val raw = encodeSetups(listOf("Friday" to first, "weekend" to second, "friday" to second, "  " to first))
+        val setups = namedSetups(raw)
+        assertEquals(listOf("Friday", "weekend"), setups.map { it.first })
+        assertEquals(listOf("301", "501"), setups.map { it.second.getString("start") })
+        val setup = setups.first().second
+        val available = testProfiles("one", "two")
+        val restored = savedLineup(setup, false, available, 2)
+        assertEquals(listOf("two", "one"), restored)
+        assertFalse(setup.droppedParticipants(restored))
+        assertTrue(setup.droppedParticipants(savedLineup(setup, false, available.take(1), 2)))
+        assertTrue(setup.droppedParticipants(savedLineup(setup, false, available, 1)))
+        assertTrue(namedSetups("broken").isEmpty())
+        assertTrue(namedSetups(encodeSetups(listOf("a".repeat(41) to first))).isEmpty())
+        assertEquals(20, namedSetups(encodeSetups(List(23) { "$it" to first })).size)
     }
 
     @Test fun malformedOrderEntriesDoNotBlockRestoringTheRemainingLineup() {

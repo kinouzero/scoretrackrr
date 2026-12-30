@@ -1,3 +1,4 @@
+import { matchOptions } from '#lib/application/match-options';
 import { gameCatalog } from '#lib/domain/games/catalog';
 import type { MatchRecord } from '#lib/domain/records';
 import { translate } from '#lib/i18n/index';
@@ -12,9 +13,24 @@ import {
   teamMembers,
   type Library,
 } from './library';
-import { type createMatchList, detail, gameName, livePatch } from './matches';
+import { type createMatchList, detail, gameName, livePatch, sides } from './matches';
 import { deckCatalog } from './party';
 import type { Lang } from './types';
+
+// A repeat uses today's names, the original rules and order, and a fresh cork.
+function quickPreview(match: MatchRecord | undefined, lang: Lang) {
+  if (!match) return;
+  return {
+    quickId: match.id,
+    quickParticipants: sides(match)
+      .map((side) => side.name)
+      .join(' · '),
+    quickSettings: matchOptions(match)
+      .filter(({ key }) => key !== 'participants' && key !== 'dartsCork')
+      .map(({ key, values }) => translate('matchOptions.' + key, values, lang))
+      .join(' · '),
+  };
+}
 
 // A patch always replaces the selected scorecard. It cannot change profiles,
 // favorites, table assignments or historical stats. All other operations
@@ -60,7 +76,7 @@ export function renderView(
   const { quick, ...list } = matchList(lib, lang);
   const games = gameCatalog.map(({ id }) => ({
     id,
-    quickId: quick[id],
+    ...quickPreview(quick[id], lang),
     name: gameName(id, lang),
     kind: translate('games.kinds.' + (id === 'cricket' ? 'darts' : id), {}, lang),
     description: translate('games.descriptions.' + id, {}, lang),

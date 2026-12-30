@@ -1,0 +1,4 @@
+<resources>
+    <string name="drive_settings_included">This copy includes settings, saved setups, playing order, match goals and your game collection.</string>
+    <string name="drive_settings_legacy">This older copy has no preferences. Your settings and saved setups will stay on this device.</string>
+</resources>

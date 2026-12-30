@@ -1,6 +1,5 @@
 <resources>
     <string name="match_favorite_setup">Favorite setup</string>
-    <string name="match_setup_hint">Use the saved options and playing order.</string>
     <string name="match_apply">Apply</string>
     <string name="match_prepare">Prepare a %1$s match</string>
     <string name="match_setup">Match settings</string>

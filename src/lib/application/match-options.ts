@@ -23,6 +23,7 @@ export function matchOptions(match: MatchRecord): MatchOption[] {
   const number = (key: string, name: string, value: JsonValue | undefined) => {
     if (typeof value === 'number' && Number.isFinite(value)) add(key, { [name]: value });
   };
+  if (match.settingsSnapshot.suspense === true) add('suspense');
   switch (match.rulesSnapshot.gameId) {
     case 'petanque':
       number('target', 'value', match.settingsSnapshot.target);

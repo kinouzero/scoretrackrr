@@ -138,6 +138,44 @@ final class ScoretrackrrUITests: XCTestCase {
     XCTAssertTrue(first.isHittable)
   }
 
+  func testPracticeHomeShortcut() {
+    launch()
+    XCUIDevice.shared.press(.home)
+    let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let icon = home.icons["Scoretrackrr"].firstMatch
+    if !icon.waitForExistence(timeout: 2) || !icon.isHittable { home.swipeLeft() }
+    check(icon)
+    icon.press(forDuration: 1.1)
+    let shortcut = home.descendants(matching: .any)["Darts practice"].firstMatch
+    check(shortcut)
+    shortcut.tap()
+    check(app.navigationBars["Darts practice"])
+    tap("Done")
+  }
+
+  func testTargetPracticeScoresOnlyTheSelectedRing() {
+    openPracticeSetup()
+    tap("Challenge")
+    tap("Target practice")
+    check(app.buttons["Start practice"])
+    XCTAssertFalse(app.buttons["Start practice"].isEnabled)
+    tap("Double")
+    tap("20")
+    tap("Start practice")
+    check(app.staticTexts["D20"].firstMatch)
+    tap("20")
+    tap("Single")
+    tap("20")
+    tap("Miss")
+    check(app.staticTexts["Finished"])
+    check(app.staticTexts["1/3"].firstMatch)
+    tap("Undo")
+    check(app.staticTexts["1/2"].firstMatch)
+    tap("Miss")
+    tap("New session")
+    tap("Done")
+  }
+
   func testShanghaiRecordsPracticeHistory() {
     openPracticeSetup()
     tap("Challenge")
@@ -438,19 +476,30 @@ final class ScoretrackrrUITests: XCTestCase {
     }
   }
 
-  private func startMatch(_ game: String, search: String? = nil) {
+  private func startMatch(_ game: String, search: String? = nil, suspense: Bool = false) {
     openRoster()
     tap("Games")
     enter((search ?? game) + "\n", in: "Games, players, matches")
     tap("Play " + game)
+    if suspense {
+      tap("Match settings")
+      let hidden = app.switches["Suspense mode · hide totals"].firstMatch
+      check(hidden)
+      let control = hidden.switches.firstMatch.exists ? hidden.switches.firstMatch : hidden
+      if control.value as? String != "1" { control.tap() }
+      XCTAssertEqual(control.value as? String, "1")
+      tap("Match settings")
+    }
     let start = app.buttons["Create match"]
     check(start)
     XCTAssertFalse(start.isEnabled)
     for name in players { tap(name) }
     XCTAssertTrue(start.isEnabled)
     tap("Create match")
-    check(app.buttons["Undo"])
-    XCTAssertFalse(app.buttons["Undo"].isEnabled)
+    check(app.buttons["Correct score"])
+    XCTAssertFalse(app.buttons["Correct score"].isEnabled)
+    check(app.buttons["Show navigation"])
+    XCTAssertFalse(app.buttons["Games"].exists)
   }
 
   func testPrimaryProfileDefaultsToMyStats() {
@@ -547,15 +596,21 @@ final class ScoretrackrrUITests: XCTestCase {
 
   func testScoreUndoAndResumeAfterRelaunch() {
     startMatch("Mölkky", search: "Molkky")
+    tap("match.outdoor")
     check(app.staticTexts["Throw 1"])
     tap("+ 7")
     tap("Record throw")
     check(app.staticTexts["Throw 2"])
-    check(app.staticTexts["7"])
-    tap("Undo")
-    tap("Confirm")
+    check(app.staticTexts["7"].firstMatch)
+    capture("Score saved")
+    tap("score.quickUndo")
     check(app.staticTexts["Throw 1"])
-    XCTAssertFalse(app.buttons["Undo"].isEnabled)
+    XCTAssertFalse(app.buttons["Correct score"].isEnabled)
+    XCTAssertFalse(app.buttons["score.quickUndo"].exists)
+    tap("Show navigation")
+    check(app.buttons["Games"])
+    tap("Hide navigation")
+    XCTAssertFalse(app.buttons["Games"].exists)
     tap("+ 9")
     tap("Record throw")
     check(app.staticTexts["Throw 2"])
@@ -568,12 +623,21 @@ final class ScoretrackrrUITests: XCTestCase {
     tap("Resume")
     check(app.staticTexts["Throw 2"])
     check(app.staticTexts["9"])
+    check(app.staticTexts["Back in play"])
     capture("Resumed game")
+    tap("match.outdoor")
     tap("+ 4")
     tap("Record throw")
     check(app.staticTexts["Throw 3"])
+    XCTAssertFalse(app.staticTexts["Back in play"].exists)
     check(app.staticTexts["9"])
-    check(app.staticTexts["4"])
+    check(app.staticTexts["4"].firstMatch)
+    tap("history.toggle")
+    check(app.buttons["Collapse history"])
+    tap("history.toggle")
+    tap("Correct score")
+    tap("Confirm")
+    check(app.staticTexts["Throw 2"])
     tap("Pause")
     check(app.buttons["Resume"].firstMatch)
     tap("Games")
@@ -771,8 +835,33 @@ final class ScoretrackrrUITests: XCTestCase {
     tap("Triple")
     tap("Record dart")
     check(app.staticTexts["241"].firstMatch)
-    check(app.staticTexts["T20"].firstMatch)
+    let firstDart = app.buttons["darts.correct.1"].firstMatch
+    check(firstDart)
+    XCTAssertEqual(firstDart.value as? String, "T20")
     capture("X01")
+    let quick = app.switches["darts.quickEntry"].firstMatch
+    check(quick)
+    quick.tap()
+    XCTAssertFalse(app.buttons["Record dart"].exists)
+    tap("Triple")
+    XCTAssertFalse(app.buttons["Bull (25)"].isEnabled)
+    tap("19")
+    check(app.staticTexts["184"].firstMatch)
+    tap("score.quickUndo")
+    check(app.staticTexts["241"].firstMatch)
+    quick.tap()
+    check(app.buttons["Record dart"])
+    firstDart.tap()
+    check(app.buttons["history.save"])
+    // The scorecard's pad remains mounted beneath the correction sheet.
+    guard let double = app.buttons.matching(identifier: "Double").allElementsBoundByIndex.last(where: \.isHittable)
+    else { return XCTFail("The correction pad is not accessible") }
+    double.tap()
+    check(app.staticTexts["Updated scores"])
+    tap("history.save")
+    check(app.staticTexts["261"].firstMatch)
+    XCTAssertEqual(firstDart.value as? String, "D20")
+    tap("Show navigation")
     tap("Games")
     if app.buttons["Clear search"].exists { tap("Clear search") }
     let resume = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Resume")).firstMatch
@@ -780,7 +869,45 @@ final class ScoretrackrrUITests: XCTestCase {
     XCTAssertTrue(resume.isHittable)
     capture("Current match in Games")
     resume.tap()
-    check(app.staticTexts["241"].firstMatch)
+    check(app.staticTexts["261"].firstMatch)
+    tap("Pause")
+    check(app.buttons["Resume"].firstMatch)
+  }
+
+  func testSuspenseRevealsRankingFromLastToFirst() {
+    startMatch("6 nimmt!", search: "nimmt", suspense: true)
+    check(app.staticTexts["Totals hidden"].firstMatch)
+    let fields = app.textFields
+    fields.element(boundBy: 0).tap()
+    fields.element(boundBy: 0).typeText("70")
+    tap("score.nextField")
+    app.typeText("4")
+    tap("score.finishFields")
+    tap("Record penalties")
+    check(app.buttons["match.reveal"])
+    XCTAssertFalse(app.buttons["Rematch"].exists)
+    capture("Suspense")
+    tap("match.reveal")
+    check(app.staticTexts["#2 Ada, 70"].firstMatch)
+    XCTAssertFalse(app.buttons["Rematch"].exists)
+    tap("match.reveal")
+    check(app.buttons["Rematch"])
+  }
+
+  func testRoundFieldsFollowPlayerOrder() {
+    startMatch("6 nimmt!", search: "nimmt")
+    let fields = app.textFields
+    check(fields.element(boundBy: 1))
+    fields.element(boundBy: 0).tap()
+    fields.element(boundBy: 0).typeText("3")
+    tap("score.nextField")
+    XCTAssertFalse(app.buttons["score.nextField"].exists)
+    app.typeText("7")
+    capture("Round entry")
+    tap("score.finishFields")
+    XCTAssertFalse(app.buttons["score.finishFields"].exists)
+    XCTAssertEqual(fields.element(boundBy: 0).value as? String, "3")
+    XCTAssertEqual(fields.element(boundBy: 1).value as? String, "7")
     tap("Pause")
     check(app.buttons["Resume"].firstMatch)
   }
@@ -803,5 +930,27 @@ final class ScoretrackrrUITests: XCTestCase {
     capture("Yams")
     tap("Pause")
     check(app.buttons["Resume"].firstMatch)
+  }
+
+  func testNamedSetupsSearch() {
+    openRoster()
+    tap("Games")
+    enter("Qwixx\n", in: "Games, players, matches")
+    tap("Play Qwixx")
+    for player in players where !app.buttons["Remove · " + player].exists { tap(player) }
+    XCTAssertTrue(app.buttons["Create match"].isEnabled)
+    tap("Save setup")
+    enter("Midweek", in: "Setup name")
+    tap(app.buttons["Replace setup"].exists ? "Replace setup" : "Save")
+    check(app.buttons["Saved"].firstMatch)
+    tap("Cancel")
+    app.terminate()
+    launch()
+    enter("Midweek\n", in: "Games, players, matches")
+    tap("Midweek · Qwixx")
+    check(app.buttons["Create match"])
+    XCTAssertTrue(app.buttons["Create match"].isEnabled)
+    for player in players { check(app.buttons["Remove · " + player]) }
+    tap("Cancel")
   }
 }

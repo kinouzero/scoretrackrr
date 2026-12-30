@@ -10,7 +10,9 @@ import java.net.URLEncoder
 import java.nio.charset.CharacterCodingException
 import java.util.concurrent.CancellationException
 
-private const val LIMIT = 20 * 1024 * 1024
+// The portable library is capped at 20 MiB. Its escaped JSON and preferences
+// use the same envelope budget as the private local file.
+private const val LIMIT = 24 * 1024 * 1024
 private const val HOST = "www.googleapis.com"
 private const val API = "https://$HOST/drive/v3"
 private const val UPLOAD = "https://$HOST/upload/drive/v3/files"

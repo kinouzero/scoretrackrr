@@ -1,23 +1,82 @@
 import SwiftUI
 
+private struct SelectionList: View {
+  @Environment(\.dismiss) private var dismiss
+  let title: String
+  let choices: [Choice]
+  let maximum: Int
+  @State var selected: Set<String>
+  var collection = false
+  let apply: ([String]) -> Void
+
+  var body: some View {
+    NavigationStack {
+      List {
+        if collection {
+          Text(L("Leave this list empty to suggest and vote on all games."))
+            .font(.subheadline).foregroundStyle(.secondary)
+        }
+        HStack {
+          Text("\(selected.count) / \(maximum)").monospacedDigit()
+          Spacer()
+          Button {
+            selected.removeAll()
+          } label: { Label(L("Clear selection"), systemImage: "xmark.circle") }
+            .buttonStyle(.borderless).disabled(selected.isEmpty)
+        }
+        ForEach(choices) { choice in
+          let picked = selected.contains(choice.id)
+          Button {
+            if picked { selected.remove(choice.id) } else { selected.insert(choice.id) }
+          } label: {
+            HStack {
+              Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(Color.ocean).accessibilityHidden(true)
+              Text(choice.name)
+              Spacer()
+            }.frame(minHeight: 44).contentShape(Rectangle())
+          }.buttonStyle(.plain)
+            .accessibilityAddTraits(picked ? .isSelected : [])
+            .disabled(!picked && selected.count >= maximum)
+        }
+      }
+      .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button(L("Cancel")) { dismiss() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button(L("Apply")) {
+            apply(choices.map(\.id).filter(selected.contains))
+            dismiss()
+          }.disabled(!collection && (selected.isEmpty || selected.count > maximum))
+        }
+      }
+    }
+  }
+}
+
 struct FriendPicker: View {
   @EnvironmentObject private var store: ScoreStore
   let options: [Choice]
   let maximum: Int
   @Binding var ordered: [String]
+  @State private var choosing: FriendGroup?
+  @State private var lastGroup: String?
 
   var body: some View {
-    let ids = Set(options.map(\.id))
-    let groups = (store.library.friendGroups ?? []).filter {
-      $0.members.count <= maximum && $0.members.allSatisfy(ids.contains)
+    let byID = Dictionary(uniqueKeysWithValues: options.map { ($0.id, $0) })
+    let groups = (store.library.friendGroups ?? []).filter { group in
+      group.members.contains { byID[$0] != nil }
     }
     if !groups.isEmpty {
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
           ForEach(groups) { group in
+            let count = group.members.filter { byID[$0] != nil }.count
             let selected = ordered == group.members
-            Button { ordered = group.members } label: {
-              Label(group.name + " · \(group.members.count)",
+            Button { choosing = group } label: {
+              Label(group.name + " · \(count)",
                 systemImage: selected ? "checkmark.circle.fill" : "person.3")
             }
             .buttonStyle(ActionStyle(primary: selected, expand: false))
@@ -25,7 +84,45 @@ struct FriendPicker: View {
           }
         }.padding(.vertical, 2)
       }.accessibilityLabel(L("Choose a group"))
+      .sheet(item: $choosing) { group in
+        let people = group.members.compactMap { byID[$0] }
+        let present = people.map(\.id)
+        let initial = present.count <= maximum && lastGroup != group.id
+          ? present : present.filter(ordered.contains)
+        SelectionList(
+          title: L("Who is here?") + " · " + group.name, choices: people,
+          maximum: min(maximum, people.count), selected: Set(initial)
+        ) {
+          lastGroup = group.id
+          ordered = $0
+        }
+      }
     }
+  }
+}
+
+struct GameCollection: View {
+  @EnvironmentObject private var store: ScoreStore
+  @Binding var owned: Set<String>
+  @State private var choosing = false
+
+  static func read() -> Set<String> { Set(UserDefaults.standard.stringArray(forKey: "ownedGames") ?? []) }
+
+  var body: some View {
+    Button { choosing = true } label: {
+      Label(L("My games") + " · " + (owned.isEmpty ? L("All games") : String(owned.count)),
+        systemImage: "books.vertical")
+    }.buttonStyle(ActionStyle(outline: true))
+      .sheet(isPresented: $choosing) {
+        let options = store.library.games.map { Choice(id: $0.id, name: $0.name) }
+          .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        SelectionList(title: L("My games"), choices: options, maximum: options.count,
+          selected: owned.intersection(options.map(\.id)), collection: true
+        ) { ids in
+          owned = Set(ids)
+          UserDefaults.standard.set(ids.sorted(), forKey: "ownedGames")
+        }
+      }
   }
 }
 

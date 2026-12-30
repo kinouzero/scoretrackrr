@@ -407,6 +407,16 @@ private fun ProfileStats(row: JSONObject, reset: () -> Unit) {
                 }
             }
         }
+        row.optJSONObject("form")?.let { form ->
+            form.optJSONObject("rival")?.let { rival ->
+                FormMetric(R.string.toughest_rival, rival.name + " · " + tr(R.string.lost) + " " +
+                    rival.optInt("count") + "/" + rival.optInt("played"), c.onSurface)
+            }
+            form.optJSONObject("partner")?.let { partner ->
+                FormMetric(R.string.best_teammate, partner.name + " · " + tr(R.string.won) + " " +
+                    partner.optInt("count") + "/" + partner.optInt("played"), c.onSurface)
+            }
+        }
         Muted(tr(R.string.stats_form))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             row.recentOutcomes(10).forEach { key ->

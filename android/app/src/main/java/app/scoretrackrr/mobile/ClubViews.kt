@@ -3,7 +3,10 @@ package app.scoretrackrr.mobile
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,17 +19,80 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 @Composable
+private fun SelectionList(title: String, choices: List<JSONObject>, maximum: Int, initial: List<String>,
+                          collection: Boolean, close: () -> Unit, apply: (List<String>) -> Unit) {
+    var selected by rememberSaveable { mutableStateOf(initial) }
+    AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
+        Column {
+            if (collection) Muted(tr(R.string.collection_hint))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${selected.size} / $maximum", Modifier.weight(1f))
+                TextButton({ selected = emptyList() }, enabled = selected.isNotEmpty()) {
+                    Text(tr(R.string.selection_clear))
+                }
+            }
+            LazyColumn {
+                items(choices, key = { it.id }) { row ->
+                    val picked = row.id in selected
+                    val enabled = picked || selected.size < maximum
+                    Row(Modifier.fillMaxWidth().toggleable(picked, enabled, Role.Checkbox) {
+                        selected = if (picked) selected - row.id else selected + row.id
+                    }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = spacing) {
+                        Checkbox(picked, null, enabled = enabled)
+                        Text(row.name)
+                    }
+                }
+            }
+        }
+    }, dismissButton = { TextButton(close) { Text(tr(R.string.cancel)) } }, confirmButton = {
+        TextButton({
+            apply(choices.map { it.id }.filter { it in selected })
+            close()
+        }, enabled = collection || selected.size in 1..maximum) { Text(tr(R.string.match_apply)) }
+    })
+}
+
+@Composable
 internal fun FriendPicker(groups: List<JSONObject>, players: List<JSONObject>, maximum: Int,
-                          update: (List<String>) -> Unit) {
-    val ids = players.map { it.id }.toSet()
-    val eligible = groups.filter { group ->
-        group.strings("members").let { it.size <= maximum && ids.containsAll(it) }
-    }
+                          current: List<String>, update: (List<String>) -> Unit) {
+    val profiles = players.associateBy { it.id }
+    val eligible = groups.filter { group -> group.strings("members").any { it in profiles } }
     if (eligible.isEmpty()) return
+    var choosing by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastGroup by rememberSaveable { mutableStateOf<String?>(null) }
     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(eligible, key = { it.id }) { group ->
-            val lineup = group.strings("members")
-            OutlineButton(group.name + " · " + lineup.size, LineIcons.Teams) { update(lineup) }
+            val count = group.strings("members").count { it in profiles }
+            OutlineButton(group.name + " · " + count, LineIcons.Teams) { choosing = group.id }
+        }
+    }
+    eligible.firstOrNull { it.id == choosing }?.let { group ->
+        val people = group.strings("members").mapNotNull { profiles[it] }
+        val present = people.map { it.id }
+        val selected = if (present.size <= maximum && lastGroup != group.id) present
+            else present.filter { it in current }
+        SelectionList(tr(R.string.selection_present) + " · " + group.name, people, minOf(maximum, people.size),
+            selected, false, { choosing = null }) {
+            lastGroup = group.id
+            update(it)
+        }
+    }
+}
+
+@Composable
+internal fun GameCollection(store: Engine, owned: Set<String>, changed: (Set<String>) -> Unit) {
+    var visible by rememberSaveable { mutableStateOf(false) }
+    val count = if (owned.isEmpty()) tr(R.string.collection_all) else owned.size.toString()
+    OutlineButton(tr(R.string.collection_mine) + " · " + count, LineIcons.Dice, Modifier.fillMaxWidth()) {
+        visible = true
+    }
+    if (visible) {
+        val games = sortedByName(store.view, "games")
+        SelectionList(tr(R.string.collection_mine), games, games.size, games.map { it.id }.filter { it in owned },
+            true, { visible = false }) {
+            store.setOwnedGames(it.toSet())
+            changed(it.toSet())
         }
     }
 }

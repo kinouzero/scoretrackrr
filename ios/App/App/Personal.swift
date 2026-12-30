@@ -95,10 +95,16 @@ struct PersonalDashboard: View {
   @State private var data: PersonalReport.Dashboard?
   @State private var year = ""
   @State private var showYear = false
-  @State private var goal = 10
+  @AppStorage private var savedGoal: Int
+
+  init(player: Choice) {
+    self.player = player
+    _savedGoal = AppStorage(wrappedValue: 10, "matchGoal." + player.id)
+  }
+
+  private var goal: Int { (1...100).contains(savedGoal) ? savedGoal : 10 }
 
   private func reload() {
-    goal = store.matchGoal(for: player.id)
     data = try? store.insights(["action": "personal", "id": player.id]).personal?.dashboard
   }
 
@@ -120,10 +126,10 @@ struct PersonalDashboard: View {
           VStack(alignment: .leading, spacing: 12) {
             period(L("Last 30 days"), data.current)
             period(L("Previous 30 days"), data.prior)
-            Stepper(value: $goal, in: 1...100) {
+            Stepper(value: $savedGoal, in: 1...100) {
               Text(L("Match goal over 30 days")).font(.subheadline)
               Text("\(data.current.played) / \(goal)").bold().monospacedDigit()
-            }.onChange(of: goal) { store.setMatchGoal($0, for: player.id) }
+            }
             ProgressView(value: Double(min(data.current.played, goal)), total: Double(goal))
             LabeledContent(L("Longest winning streak"), value: String(data.overall.best))
           }.padding(.top, 10)

@@ -1,7 +1,7 @@
 <resources>
     <string name="lab_stats">Statistiques de fléchettes</string>
     <string name="lab_stats_error">Impossible de charger les statistiques de fléchettes.</string>
-    <string name="lab_title">Entraînement aux fléchettes</string>
+    <string name="lab_title">Entraînement fléchettes</string>
     <string name="lab_bobs27">Bob’s 27</string>
     <string name="lab_bobs27_help">Vous partez avec 27 points. Lancez trois fléchettes par double, de D1 à D20 puis au double bull. Chaque réussite rapporte la valeur du double. Si vous ratez les trois tirs, retirez cette valeur une fois. Terminez sans passer sous zéro pour gagner.</string>
     <string name="lab_below_zero">Score négatif</string>

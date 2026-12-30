@@ -1,6 +1,5 @@
 <resources>
     <string name="play_ask">What shall we play?</string>
-    <string name="play_lab">Darts lab</string>
     <string name="play_balance">Balance teams</string>
     <string name="play_time">Time available</string>
     <string name="play_suggest">Suggest games</string>

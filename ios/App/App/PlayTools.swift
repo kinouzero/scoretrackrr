@@ -31,7 +31,6 @@ struct PlaySheet<Content: View>: View {
 struct PlayTools: View {
   @EnvironmentObject private var store: ScoreStore
   @State private var suggest = false
-  @State private var darts = false
   var includeGames = true
   @Environment(\.horizontalSizeClass) private var size
   @Environment(\.dynamicTypeSize) private var type
@@ -43,11 +42,9 @@ struct PlayTools: View {
       TablesButton(compact: compact)
       if includeGames {
         Shortcut(title: L("What shall we play?"), icon: "dice", caption: compact ? L("Ideas") : nil) { suggest = true }
-        Shortcut(title: L("Darts lab"), icon: "scope", caption: compact ? L("Lab") : nil) { darts = true }
       }
     }
     .sheet(isPresented: $suggest) { PlayPicker().editor(store) }
-    .sheet(isPresented: $darts) { DartsLab().editor(store) }
   }
 }
 

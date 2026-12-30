@@ -83,10 +83,17 @@ struct AccentPalette: Identifiable {
     AccentPalette("coral", "Coral", "b53527", "ffb9aa", "ffebe7", "542c31"),
   ]
 
-  static var current: Self {
-    let code = UserDefaults.standard.string(forKey: "accent")
-    return choices.first { $0.id == code } ?? choices[0]
+  static func resolve(_ id: String?) -> Self {
+    choices.first { $0.id == id } ?? choices[0]
   }
+
+  static var current: Self {
+    resolve(UserDefaults.standard.string(forKey: "accent"))
+  }
+}
+
+extension EnvironmentValues {
+  @Entry var accentPalette = AccentPalette.current
 }
 
 enum GameTheme: String, CaseIterable {
@@ -212,25 +219,26 @@ struct GameIcon: View {
   let id: String
   var size: CGFloat = 48
 
-  private static let piece = [
-    "punto": "🔴", "cabo": "🦄", "trio": "7️⃣", "carcassonne": "🏰",
-    "ticket-to-ride": "🚂", "azul": "🔷", "splendor": "💎", "poker": "♠️",
-    "american-pool": "🎱", "english-pool": "🟡", "snooker": "🟢",
-  ]
-
   private static let artwork: [String: UIImage] = {
     var assets: [String: UIImage] = [:]
     let boards = [
-      [
+      "game-pieces-4x3": [
         "421", "5000-10000", "6-qui-prend", "seven-wonders", "belote", "cricket",
         "dominoes", "flip-7", "molkky", "petanque", "qwixx", "rummy",
       ],
-      ["scrabble", "skull-king", "skyjo", "tarot", "times-up", "clever", "uno", "darts", "yams"],
+      "game-pieces-3x3": [
+        "scrabble", "skull-king", "skyjo", "tarot", "times-up", "clever", "uno", "darts", "yams",
+      ],
+      "game-pieces-extra-4x3": [
+        "punto", "cabo", "trio", "carcassonne",
+        "ticket-to-ride", "azul", "splendor", "poker",
+        "american-pool", "english-pool", "snooker", "darts-practice",
+      ],
     ]
-    for ids in boards {
+    for (name, ids) in boards {
       let columns = ids.count / 3
       guard
-        let url = Bundle.main.url(forResource: "game-pieces-\(columns)x3", withExtension: "webp"),
+        let url = Bundle.main.url(forResource: name, withExtension: "webp"),
         let source = UIImage(contentsOfFile: url.path)?.cgImage
       else { continue }
       let w = source.width / columns
@@ -245,9 +253,7 @@ struct GameIcon: View {
 
   var body: some View {
     Group {
-      if let symbol = Self.piece[id] {
-        Text(verbatim: symbol).font(.system(size: size * 0.72))
-      } else if let image = Self.artwork[id] {
+      if let image = Self.artwork[id] {
         Image(uiImage: image).resizable().scaledToFit()
       } else {
         Image(systemName: "dice.fill").resizable().scaledToFit().padding(6).foregroundStyle(.tint)
@@ -302,7 +308,7 @@ struct StatusBadge: View {
 
 struct ActionStyle: ButtonStyle {
   @Environment(\.isEnabled) private var enabled
-  private let palette = AccentPalette.current
+  @Environment(\.accentPalette) private var palette
   var primary = false
   var expand = true
   var outline = false
@@ -351,14 +357,15 @@ struct TitleWithDetail<Detail: View>: View {
 }
 
 struct SectionSymbol: View {
+  @Environment(\.accentPalette) private var palette
   let icon: String
   var size: CGFloat = 34
 
   var body: some View {
     Image(systemName: icon).resizable().scaledToFit()
       .fontWeight(.semibold).frame(width: size * 0.6, height: size * 0.53)
-      .foregroundStyle(Color.ocean).frame(width: size, height: size)
-      .background(Color.selected, in: RoundedRectangle(cornerRadius: size * 0.32))
+      .foregroundStyle(palette.tint).frame(width: size, height: size)
+      .background(palette.selected, in: RoundedRectangle(cornerRadius: size * 0.32))
       .accessibilityHidden(true)
   }
 }
@@ -455,8 +462,8 @@ private struct ShortcutLayout: Layout {
   private let gap: CGFloat = 10
 
   private func columns(_ width: CGFloat, count: Int) -> Int {
-    if width < minimum * 2 + gap { return 1 }
-    return min(count, width >= minimum * 4 + gap * 3 ? 4 : 2)
+    if width >= minimum * 3 + gap * 2 { return min(count, 3) }
+    return width >= minimum * 2 + gap ? min(count, 2) : 1
   }
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

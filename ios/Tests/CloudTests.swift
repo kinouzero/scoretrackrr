@@ -52,6 +52,193 @@ extension EngineTests {
 }
 
 extension EngineTests {
+    @MainActor private static func link(_ store: ScoreStore, sending: Bool) async throws {
+        await store.previewTransfer(sending: sending)
+        guard let plan = store.transfer else { throw Check(store.cloudMessage) }
+        await store.confirmTransfer(plan)
+        try require(store.cloudLinked && !store.cloudNeedsAttention, "Could not link the simulated device")
+    }
+
+    @MainActor static func verifySyncPreferences(script: URL, root: URL) async throws {
+        let suite = "sync-preferences-" + UUID().uuidString
+        guard let phoneDefaults = UserDefaults(suiteName: suite + "-phone"),
+            let tabletDefaults = UserDefaults(suiteName: suite + "-tablet")
+        else { throw Check("Cannot isolate sync preferences") }
+        defer {
+            phoneDefaults.removePersistentDomain(forName: suite + "-phone")
+            tabletDefaults.removePersistentDomain(forName: suite + "-tablet")
+        }
+        let folder = root.appendingPathComponent("preferences-cloud")
+        func open(_ name: String, _ defaults: UserDefaults) async throws -> ScoreStore {
+            let local = root.appendingPathComponent("preferences-" + name)
+            let cloud = CloudDrive(root: local, identity: { "owner" as NSString }, container: { folder })
+            return try await launchStore(in: local, script: script, cloud: cloud, preferences: defaults)
+        }
+        let phone = try await open("phone", phoneDefaults)
+        var tablet = try await open("tablet", tabletDefaults)
+        guard let alice = phone.savePlayer(["name": "Alice"], primary: true),
+            let bob = phone.savePlayer(["name": "Bob"], primary: false)
+        else { throw Check("Cannot create preference owners") }
+        phone.language = "fr"
+        phone.theme = "dark"
+        phone.accent = "red"
+        phone.setMatchGoal(23, for: alice)
+        let choices = [
+            "gameTheme": "lagoon", "dartSoundStyle": "sitcom", "announcementStyle": "calm",
+            "announcer.fr": "male",
+        ]
+        let switches = [
+            "leftHanded": true, "haptics": false, "spokenScores": true, "partyTilt": true,
+            "liveScores": true, "externalScores": true, "sounds": false, "announcementReplies": false,
+        ]
+        for (key, value) in choices { phoneDefaults.set(value, forKey: key) }
+        for (key, value) in switches { phoneDefaults.set(value, forKey: key) }
+        phoneDefaults.set(["teams": "false", "target": "11", "unknown": "private"], forKey: "setup.petanque")
+        phoneDefaults.set(["teams": "true", "partyDeck": "private-deck"], forKey: "setup.times-up")
+        phoneDefaults.set([bob, "missing", bob, alice], forKey: "setupOrder.petanque")
+        phoneDefaults.set("phone-only", forKey: "privateSetting")
+        tabletDefaults.set("tablet-only", forKey: "privateSetting")
+        await phone.configureCloud(true)
+        await tablet.configureCloud(true)
+        try await link(phone, sending: true)
+        let snapshot = try LibraryFiles.read(folder.appendingPathComponent("Snapshots/NativeLibrary.json"))
+        try require(
+            !snapshot.contains("primaryPlayerID") && !snapshot.contains("phone-only")
+                && !snapshot.contains("private-deck"),
+            "The upload exposed device-only preferences")
+        try await link(tablet, sending: false)
+        try require(
+            tablet.language == "fr" && tablet.theme == "dark" && tablet.accent == "red",
+            "The live settings did not follow the downloaded preferences")
+        for (key, value) in choices {
+            try require(tabletDefaults.string(forKey: key) == value, "Lost \(key)")
+        }
+        for (key, value) in switches {
+            try require(tabletDefaults.object(forKey: key) as? Bool == value, "Lost \(key)")
+        }
+        let game = tablet.library.games.first { $0.id == "petanque" }
+        let setup = game?.quickStart(in: tablet.library, defaults: tabletDefaults)
+        try require(
+            setup?["members"] as? [String] == [bob, alice]
+                && (setup?["values"] as? [String: String])?["target"] == "11"
+                && tabletDefaults.dictionary(forKey: "setup.petanque")?["unknown"] == nil
+                && tablet.matchGoal(for: alice) == 23,
+            "The valid setup, lineup or player goal did not round-trip")
+        try require(
+            tablet.primaryPlayerID == nil && tabletDefaults.string(forKey: "privateSetting") == "tablet-only",
+            "A device-only preference was replaced")
+        guard tablet.savePlayer(["id": bob, "name": "Bob"], primary: true) == bob else {
+            throw Check("Cannot select the tablet owner")
+        }
+
+        let previous = phone.lastCloudTransfer
+        phoneDefaults.set("arcade", forKey: "dartSoundStyle")
+        try await wait("A preference-only edit did not schedule an upload") {
+            !phone.cloudBusy && phone.lastCloudTransfer?.sending == true && phone.lastCloudTransfer != previous
+        }
+        await tablet.autoSync()
+        try require(
+            tabletDefaults.string(forKey: "dartSoundStyle") == "arcade" && tablet.primaryPlayerID == bob,
+            "A preference-only download was missed or changed the tablet owner")
+        tablet.accent = "cyan"
+        tabletDefaults.removeObject(forKey: "setup.petanque")
+        tabletDefaults.removeObject(forKey: "matchGoal." + alice)
+        // Board tests register muted audio for the process. Haptics uses the app's own default.
+        tabletDefaults.set(true, forKey: "sounds")
+        tabletDefaults.removeObject(forKey: "haptics")
+        await tablet.autoSync()
+        await phone.autoSync()
+        try require(phone.accent == "cyan", "Missing reverse sync: " + tablet.cloudMessage + phone.cloudMessage)
+        try require(
+            phone.primaryPlayerID == alice && phoneDefaults.string(forKey: "privateSetting") == "phone-only",
+            "The reverse sync replaced the phone's own settings")
+        try require(
+            phoneDefaults.dictionary(forKey: "setup.times-up")?["partyDeck"] as? String == "private-deck"
+                && tabletDefaults.dictionary(forKey: "setup.times-up")?["partyDeck"] == nil,
+            "The local deck selection was lost or copied")
+        try require(
+            phoneDefaults.object(forKey: "setup.petanque") == nil
+                && phoneDefaults.object(forKey: "setupOrder.petanque") == nil,
+            "A deleted setup left options or a lineup behind")
+        try require(phone.matchGoal(for: alice) == 10, "Deleted goal was restored")
+        try require(phoneDefaults.bool(forKey: "sounds"), "Enabling sounds did not sync")
+        try require(phoneDefaults.bool(forKey: "haptics"), "Resetting haptics did not sync the default")
+
+        let uploaded = tablet.lastCloudTransfer
+        tablet.foreground = false
+        tablet = try await open("tablet", tabletDefaults)
+        await tablet.refreshCloud()
+        try require(
+            tablet.cloudLinked && !tablet.cloudNeedsAttention && tablet.lastCloudTransfer == uploaded
+                && tablet.primaryPlayerID == bob && tablet.accent == "cyan",
+            "Relaunch lost preferences or triggered a redundant transfer")
+
+        tablet.foreground = false
+        tablet.accent = "gold"
+        phone.accent = "pink"
+        await phone.autoSync()
+        tablet.foreground = true
+        await tablet.autoSync()
+        try require(
+            tablet.cloudNeedsAttention && tablet.accent == "gold" && tablet.lastCloudTransfer == uploaded,
+            "Concurrent preferences were silently overwritten")
+        await tablet.previewTransfer(sending: false)
+        guard let plan = tablet.transfer else { throw Check(tablet.cloudMessage) }
+        tabletDefaults.set("crystal", forKey: "dartSoundStyle")
+        await tablet.confirmTransfer(plan)
+        try require(
+            tablet.accent == "gold" && tabletDefaults.string(forKey: "dartSoundStyle") == "crystal"
+                && tablet.lastCloudTransfer == uploaded,
+            "Confirmation overwrote preferences changed after preview")
+    }
+
+    @MainActor static func verifyPreferenceUpgrade(script: URL, root: URL, remote: String) async throws {
+        let suite = "upgrade-" + UUID().uuidString
+        guard let defaults = UserDefaults(suiteName: suite) else { throw Check("Cannot isolate preferences") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let folder = root.appendingPathComponent("upgrade-cloud")
+        let file = folder.appendingPathComponent("Snapshots/NativeLibrary.json")
+        let local = root.appendingPathComponent("upgrade-phone")
+        let drive = CloudDrive(root: local, identity: { "owner" as NSString }, container: { folder })
+        let store = try await launchStore(in: local, script: script, cloud: drive, preferences: defaults)
+        _ = store.run("player", ["name": "Local"])
+        store.accent = "emerald"
+        await store.configureCloud(true)
+        try await link(store, sending: true)
+        let saved = try LibraryFiles.read(file)
+        let original = try CloudSnapshot(reading: saved)
+
+        // A pre-upgrade checkpoint only covered the library. Another device edited it first.
+        let old = digest(Data(original.library.utf8))
+        try await drive.acknowledge(local: old, remote: old)
+        try remote.write(to: file, atomically: true, encoding: .utf8)
+        await store.refreshCloud()
+        try require(
+            !store.cloudNeedsAttention && store.library.players.count == 2 && store.accent == "emerald",
+            "An old checkpoint caused a conflict or a legacy download reset the local accent")
+        await store.autoSync()
+        try require(try LibraryFiles.read(file) == remote, "A legacy download immediately wrote back")
+
+        store.accent = "gold"
+        let invalid = saved.replacingOccurrences(of: "\"emerald\"", with: "\"unexpected\"")
+        try invalid.write(to: file, atomically: true, encoding: .utf8)
+        await store.previewTransfer(sending: false)
+        try require(store.transfer == nil && store.cloudNeedsAttention, "Accepted an invalid preference")
+        try saved.write(to: file, atomically: true, encoding: .utf8)
+        await store.previewTransfer(sending: false)
+        guard let plan = store.transfer, plan.includesPreferences else {
+            throw Check("Missing preference replacement preview")
+        }
+        let previous = local.appendingPathComponent("Library.previous.json")
+        try FileManager.default.removeItem(at: previous)
+        try FileManager.default.createDirectory(at: previous, withIntermediateDirectories: false)
+        await store.confirmTransfer(plan)
+        try require(
+            store.cloudNeedsAttention && store.library.players.count == 2
+                && store.accent == "gold" && defaults.string(forKey: "accent") == "gold",
+            "A failed library write partially installed cloud preferences")
+    }
+
     @MainActor static func verifySyncSelections(script: URL, root: URL) async throws {
         let folder = root.appendingPathComponent("selection-cloud")
         func device(_ name: String) async throws -> ScoreStore {
@@ -61,13 +248,6 @@ extension EngineTests {
             await store.configureCloud(true)
             return store
         }
-        func link(_ store: ScoreStore, sending: Bool) async throws {
-            await store.previewTransfer(sending: sending)
-            guard let plan = store.transfer else { throw Check(store.cloudMessage) }
-            await store.confirmTransfer(plan)
-            try require(store.cloudLinked, "Could not link the simulated device")
-        }
-
         let first = try await device("selection-phone")
         let second = try await device("selection-tablet")
         let (match, input, members) = try visitFixture(first)
@@ -162,6 +342,8 @@ extension EngineTests {
 
     @MainActor static func verifySyncTransfers(script: URL, root: URL, remote: String) async throws {
         try await verifyCloudRepairs(script: script, root: root, remote: remote)
+        try await verifySyncPreferences(script: script, root: root)
+        try await verifyPreferenceUpgrade(script: script, root: root, remote: remote)
         try await verifySyncSelections(script: script, root: root)
         try await verifyCloudReconnect(script: script, root: root)
         let local = root.appendingPathComponent("device")

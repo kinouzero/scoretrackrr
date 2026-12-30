@@ -59,9 +59,21 @@ private val drills = mapOf(
     "cricket" to (R.string.lab_cricket to R.string.lab_cricket_help)
 )
 
+private const val LAST_PLAYED = "lastPlayedAt"
+private val practiceActions = setOf("start", "throw", "next", "board", "undo")
+private fun Context.practiceSettings() = getSharedPreferences("dartsPractice", Context.MODE_PRIVATE)
+
+internal fun lastDartsPractice(context: Context): Long? {
+    val saved = context.practiceSettings()
+    saved.getLong(LAST_PLAYED, 0).takeIf { it > 0 }?.let { return it }
+    // Older sessions only record when the drill started. Opening one is not a new throw.
+    val data = saved.getString("v1", null)?.takeIf { it.length in 1..6000 } ?: return null
+    return runCatching { JSONObject(data).optLong("started") }.getOrNull()?.takeIf { it > 0 }
+}
+
 // Serialize hardware frames, manual inputs and the clock against the latest saved session.
 private class Practice(context: Context, private val store: Engine, private val scope: CoroutineScope) {
-    private val saved = context.getSharedPreferences("dartsPractice", Context.MODE_PRIVATE)
+    private val saved = context.practiceSettings()
     private val queue = Mutex()
     val board = GranBoard(context) { _, frame -> send("board", mapOf("frame" to frame)) }
     var mode by mutableStateOf("clock")
@@ -120,7 +132,8 @@ private class Practice(context: Context, private val store: Engine, private val 
                 }
                 val input = if (action == "start" && values["level"] == "progressive")
                     values + ("history" to records(mode)) else values
-                val result = store.dartsLab(action, input, saved.getString("v1", "") ?: "")
+                val previous = saved.getString("v1", "").orEmpty()
+                val result = store.dartsLab(action, input, previous)
                 loading = false
                 failed = result == null
                 if (result == null) return@withLock
@@ -130,7 +143,11 @@ private class Practice(context: Context, private val store: Engine, private val 
                     return@withLock
                 }
                 val state = result.getJSONObject("session")
-                saved.edit { putString("v1", result.getString("data")) }
+                val data = result.getString("data")
+                if (data != previous) saved.edit {
+                    putString("v1", data)
+                    if (action in practiceActions) putLong(LAST_PLAYED, System.currentTimeMillis())
+                }
                 session = state
                 mode = state.getString("mode")
                 store.playDartSound(result)
@@ -140,7 +157,7 @@ private class Practice(context: Context, private val store: Engine, private val 
                     else if (frames != null) board.write(frames)
                 }
                 if (state.optString("status") != "active" || action == "undo") {
-                    loadHistory(result.getString("data"))
+                    loadHistory(data)
                 }
             }
         }

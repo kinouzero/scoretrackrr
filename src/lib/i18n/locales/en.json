@@ -1256,6 +1256,12 @@
   "games.descriptions.petanque": {
     "defaultMessage": "Get your boules close to the jack and score points."
   },
+  "games.names.darts-practice": {
+    "defaultMessage": "Darts practice"
+  },
+  "games.descriptions.darts-practice": {
+    "defaultMessage": "Practice doubles, triples and checkouts or play against a virtual opponent."
+  },
   "games.descriptions.darts": {
     "defaultMessage": "Count down to zero with your chosen starting score and finish rule."
   },

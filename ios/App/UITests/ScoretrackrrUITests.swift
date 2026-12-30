@@ -111,15 +111,31 @@ final class ScoretrackrrUITests: XCTestCase {
     }
   }
 
-  private func openPracticeSetup() {
+  private func openPracticeSetup(search: Bool = true) {
     launch()
-    tap("Darts lab")
+    if search {
+      enter("practice\n", in: "Games, players, matches")
+    } else {
+      let practice = app.buttons["Play Darts practice"]
+      for _ in 0..<4 {
+        if practice.exists && practice.isHittable { break }
+        app.swipeUp(velocity: .slow)
+      }
+    }
+    tap("Play Darts practice")
     check(app.navigationBars["Darts practice"])
     if app.buttons["New session"].exists {
       tap("New session")
       let replace = app.alerts.buttons["New session"]
       if replace.waitForExistence(timeout: 1) { replace.tap() }
     }
+  }
+
+  private func checkFirstGame(_ name: String) {
+    let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Play '")).firstMatch
+    check(first)
+    XCTAssertEqual(first.label, "Play " + name)
+    XCTAssertTrue(first.isHittable)
   }
 
   func testShanghaiRecordsPracticeHistory() {
@@ -148,7 +164,7 @@ final class ScoretrackrrUITests: XCTestCase {
   }
 
   func testPracticeSurvivesOpeningDartsStatistics() {
-    openPracticeSetup()
+    openPracticeSetup(search: false)
     tap("Challenge")
     tap("Bob’s 27")
     capture("Darts setup")
@@ -158,17 +174,21 @@ final class ScoretrackrrUITests: XCTestCase {
     check(app.staticTexts["29"])
     capture("Bob’s 27")
     tap("Done")
+    checkFirstGame("Darts practice")
     tap("Stats")
     tap("Darts")
     check(app.navigationBars["Darts statistics"])
     capture("Darts statistics")
     tap("Close")
     tap("Games")
-    tap("Darts lab")
+    tap("Play Darts practice")
     check(app.staticTexts["29"])
     tap("Undo")
     check(app.staticTexts["27"])
     tap("Done")
+    app.terminate()
+    launch()
+    checkFirstGame("Darts practice")
   }
 
   // Large layouts keep the sections side by side. Compact ones push a detail page.
@@ -179,6 +199,24 @@ final class ScoretrackrrUITests: XCTestCase {
       check(index)
     }
     if index.exists { tap(name) }
+  }
+
+  func testAccentChangesInPlace() throws {
+    launch()
+    tap("Settings")
+    let general = app.buttons["General"].firstMatch
+    let original = general.exists ? general.screenshot().image.pngData() : nil
+    settingsSection("Appearance")
+    let color = app.buttons["Gold"].isSelected ? "Cyan" : "Gold"
+    tap(color)
+    XCTAssertTrue(app.buttons[color].isSelected)
+    check(app.staticTexts[color])
+    if let original {
+      // Only the accent icon changes in this row when returning from Appearance.
+      app.navigationBars.firstMatch.buttons.firstMatch.tap()
+      check(general)
+      XCTAssertNotEqual(try XCTUnwrap(general.screenshot().image.pngData()), original)
+    }
   }
 
   func testAppearanceAndAudioSettingsPersist() {
@@ -312,7 +350,7 @@ final class ScoretrackrrUITests: XCTestCase {
 
     launch()
     check(app.buttons["What shall we play?"])
-    check(app.buttons["Darts lab"])
+    XCTAssertFalse(app.buttons["Darts lab"].exists)
     capture("Games")
     openTablesAndReturn()
     tap("Players")
@@ -361,6 +399,21 @@ final class ScoretrackrrUITests: XCTestCase {
     check(app.staticTexts["Aucun jeu trouvé"])
     tap("Réinitialiser les filtres")
     check(app.buttons["Favoris"])
+  }
+
+  func testPracticeIsPlayableFromFavorites() {
+    launch(language: "fr")
+    enter("entrainement\n", in: "Jeux, joueurs, parties")
+    let star = app.buttons["Favori · Entraînement fléchettes"]
+    check(star)
+    if star.value as? String != "Activé" { star.tap() }
+    tap("Favoris")
+    tap("Jouer à Entraînement fléchettes")
+    check(app.navigationBars["Entraînement fléchettes"])
+    XCTAssertFalse(app.buttons["Créer la partie"].exists)
+    tap("Terminer")
+    star.tap()
+    check(app.staticTexts["Aucun jeu trouvé"])
   }
 
   private let players = ["Ada", "Ben"]
@@ -476,6 +529,8 @@ final class ScoretrackrrUITests: XCTestCase {
     openRoster()
     let edit = "Edit player · Ada"
     tap(edit)
+    tap("Red")
+    XCTAssertTrue(app.buttons["Red"].isSelected)
     let email = "Email (optional)"
     enter("ada@example.org", in: email)
     tap("Save profile")
@@ -486,6 +541,7 @@ final class ScoretrackrrUITests: XCTestCase {
     tap(edit)
     check(app.textFields[email])
     XCTAssertEqual(app.textFields[email].value as? String, "ada@example.org")
+    XCTAssertTrue(app.buttons["Red"].isSelected)
     tap("Cancel")
   }
 
@@ -507,6 +563,7 @@ final class ScoretrackrrUITests: XCTestCase {
     check(app.buttons["Resume"].firstMatch)
     app.terminate()
     launch()
+    checkFirstGame("Mölkky")
     tap("Matches")
     tap("Resume")
     check(app.staticTexts["Throw 2"])

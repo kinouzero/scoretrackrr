@@ -1256,6 +1256,12 @@
   "games.descriptions.petanque": {
     "defaultMessage": "Rapprochez vos boules du but et marquez les points."
   },
+  "games.names.darts-practice": {
+    "defaultMessage": "Entraînement fléchettes"
+  },
+  "games.descriptions.darts-practice": {
+    "defaultMessage": "Travaillez les doubles, les triples et les sorties ou jouez contre un adversaire virtuel."
+  },
   "games.descriptions.darts": {
     "defaultMessage": "Descendez à zéro avec le score de départ et la règle de sortie de votre choix."
   },

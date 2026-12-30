@@ -59,6 +59,31 @@ it('opens every 0.2 recovery match, replays its complete history and round-trips
   expect(next('view', { lang: 'en' }).view.games).not.toEqual(restored.view.games);
 });
 
+it('syncs the darts practice favorite without adding a competitive game or a match', () => {
+  const phone = openSession('fr');
+  const { dartsPractice, games } = phone('view').view;
+  expect(dartsPractice).toMatchObject({
+    id: 'darts-practice',
+    name: 'Entraînement fléchettes',
+    favorite: false,
+  });
+  const { id } = dartsPractice;
+  expect(games).not.toContainEqual(expect.objectContaining({ id }));
+  const { state } = phone('favorite', { id });
+  const restarted = nativeClient('fr');
+  expect(restarted('init', { state }).view.dartsPractice.favorite).toBe(true);
+  const data = restarted('snapshot').export;
+  const tablet = openSession();
+  expect(tablet('inspect', { data }).overview).toMatchObject({ favorites: 1, matches: 0 });
+  expect(tablet('replace', { data }).view.dartsPractice).toMatchObject({
+    id,
+    name: 'Darts practice',
+    favorite: true,
+  });
+  expect(tablet('favorite', { id }).view.dartsPractice.favorite).toBe(false);
+  expect(tablet('inspect').overview.favorites).toBe(0);
+});
+
 it('commits a score and undo atomically, supports rematches and keeps snapshots after profile removal', () => {
   const { call, members } = roster();
   expect(call('view').view.players[0].email).toBe('ada@example.org');

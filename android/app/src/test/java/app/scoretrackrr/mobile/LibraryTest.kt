@@ -91,6 +91,28 @@ class LibraryTest {
         assertEquals(listOf(yams), matchingGames(games, "des", false))
     }
 
+    @Test fun onlyTheLastPlayedGameMovesAheadOfTheFilteredCatalog() {
+        fun game(id: String, favorite: Boolean) = payload("id" to id, "name" to id, "favorite" to favorite)
+        val games = listOf(game("azul", true), game("darts-practice", false), game("trio", true), game("yams", false))
+        val history = GameHistory(listOf(
+            payload("gameId" to "azul", "status" to "cancelled"),
+            payload("gameId" to "yams", "status" to "paused", "updatedAt" to "1970-01-01T00:00:02.500Z"),
+            payload("gameId" to "trio", "status" to "finished"),
+        ))
+        fun catalog(time: Long?, search: String = "", favorites: Boolean = false) =
+            matchingGames(games, search, favorites, history.lastPlayed(time)).map { it.id }
+        assertEquals(listOf("yams", "azul", "darts-practice", "trio"), catalog(null))
+        assertEquals(listOf("yams", "azul", "darts-practice"), catalog(2500, "a"))
+        assertEquals(listOf("darts-practice", "azul", "trio", "yams"), catalog(2501))
+        assertEquals(listOf("azul", "trio"), catalog(2499, favorites = true))
+        assertEquals(listOf("azul", "trio"), catalog(2501, favorites = true))
+        assertEquals(listOf("yams"), catalog(2501, "y"))
+        val cancelledOnly = GameHistory(listOf(payload("gameId" to "trio", "status" to "cancelled")))
+        assertNull(cancelledOnly.lastPlayed(null))
+        assertEquals("darts-practice", cancelledOnly.lastPlayed(2501))
+        assertEquals(games, matchingGames(games, "", false, "unknown"))
+    }
+
     @Test fun teamLookupFindsCurrentMembersAndIgnoresMissingProfiles() {
         val team = payload("name" to "Bleus", "members" to listOf("missing", "alice"))
         val teams = listOf(team)

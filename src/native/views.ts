@@ -4,7 +4,14 @@ import { translate } from '#lib/i18n/index';
 import { tableRows } from './club';
 import { competitionViews } from './competitions';
 import { gameOptions } from './games';
-import { find, tables, teamMembers, type Library } from './library';
+import {
+  dartsPracticeId,
+  favoriteRecord,
+  find,
+  tables,
+  teamMembers,
+  type Library,
+} from './library';
 import { type createMatchList, detail, gameName, livePatch } from './matches';
 import { deckCatalog } from './party';
 import type { Lang } from './types';
@@ -76,6 +83,13 @@ export function renderView(
   return {
     view: {
       games,
+      dartsPractice: {
+        id: dartsPracticeId,
+        name: translate('games.names.darts-practice', {}, lang),
+        kind: translate('games.kinds.darts', {}, lang),
+        description: translate('games.descriptions.darts-practice', {}, lang),
+        favorite: !!favoriteRecord(t.games, dartsPracticeId).favorite,
+      },
       partyDecks: deckCatalog(lib),
       players,
       teams,

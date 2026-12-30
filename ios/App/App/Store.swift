@@ -24,18 +24,30 @@ extension String {
 struct GameCatalog {
   let active: MatchRecord?
   let recent: [MatchRecord]
-  let games: [Game]
+  let games: [GameListing]
+  let lastPlayedID: String?
 
-  init(_ library: Library, search: String, favorites: Bool) {
+  init(_ library: Library, search: String, favorites: Bool, lastPracticeAt: Date? = nil) {
     let current = library.active
     active = current
     recent = Array(library.matches.lazy.filter { $0.id != current?.id }.prefix(3))
     let query = search.libraryQuery
-    games = library.games.filter { game in
+    var listings = library.games.map(\.listing)
+    if let practice = library.dartsPractice { listings.append(practice) }
+    // History is already newest first. Filtering out the last game should leave alphabetical order.
+    let latest = library.matches.first { $0.status != "cancelled" }
+    let practiceFirst = lastPracticeAt.map { $0 > (latest?.timestamp ?? .distantPast) } ?? false
+    let firstID = practiceFirst ? library.dartsPractice?.id : latest?.gameId
+    var visible = listings.filter { game in
       (!favorites || game.favorite)
         && (game.name.matchesLibraryQuery(query) || game.kind.matchesLibraryQuery(query)
           || game.description.matchesLibraryQuery(query))
     }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    if let index = visible.firstIndex(where: { $0.id == firstID }), index > 0 {
+      visible.insert(visible.remove(at: index), at: 0)
+    }
+    lastPlayedID = firstID
+    games = visible
   }
 }
 
@@ -44,6 +56,8 @@ struct Transfer: Identifiable {
   let sending: Bool
   let snapshot: CloudDrive.Copy
   let editRevision: UUID
+  let preferences: CloudPreferences
+  let includesPreferences: Bool
   let local: LibraryOverview
   let remote: LibraryOverview?
   var newCopy: Bool { sending && snapshot.revision == "missing" }
@@ -60,8 +74,10 @@ final class ScoreStore: ObservableObject {
   @Published var area = Area.games
   @Published var statsFilters = StatsFilters()
   @Published private(set) var primaryPlayerID: String?
+  @Published private(set) var lastPracticeAt: Date?
   private let preferences: UserDefaults
   private static let primaryKey = "primaryPlayerID"
+  private static let practiceDateKey = "dartsPractice.lastPlayed"
   @Published var openMatch: String? {
     didSet {
       if openMatch != nil { upload?.cancel() } else if oldValue != nil { publishScores() }
@@ -85,15 +101,15 @@ final class ScoreStore: ObservableObject {
       if foreground != oldValue { publishScores() }
     }
   }
-  @Published var theme = UserDefaults.standard.string(forKey: "theme") ?? "system" {
-    didSet { UserDefaults.standard.set(theme, forKey: "theme") }
+  @Published var theme: String {
+    didSet { preferences.set(theme, forKey: "theme") }
   }
-  @Published var accent = UserDefaults.standard.string(forKey: "accent") ?? "blue" {
-    didSet { UserDefaults.standard.set(accent, forKey: "accent") }
+  @Published var accent: String {
+    didSet { preferences.set(accent, forKey: "accent") }
   }
-  @Published var language = UserDefaults.standard.string(forKey: "language") ?? "system" {
+  @Published var language: String {
     didSet {
-      UserDefaults.standard.set(language, forKey: "language")
+      preferences.set(language, forKey: "language")
       if loaded { run("view") }
     }
   }
@@ -110,6 +126,8 @@ final class ScoreStore: ObservableObject {
   private var engine: ScoringEngine?
   private var committed: String?
   private var delayedSync: Task<Void, Never>?
+  private var defaultsObserver: AnyCancellable?
+  private var observedPreferences: CloudPreferences?
   private(set) var canRestore = false
   private let drafts: ScoreDrafts
   private var pendingLiveScore = false
@@ -120,10 +138,25 @@ final class ScoreStore: ObservableObject {
     script: URL? = Bundle.main.url(forResource: "scoretrackrr", withExtension: "js")
   ) {
     self.preferences = preferences
+    self.lastPracticeAt = Self.practiceDate(in: preferences)
+    self.theme = preferences.string(forKey: "theme") ?? "system"
+    self.accent = preferences.string(forKey: "accent") ?? "blue"
+    self.language = preferences.string(forKey: "language") ?? "system"
     self.files = files
     self.drafts = drafts
     self.cloud = cloud ?? CloudDrive(root: files.root)
     self.script = script
+    // A saved lineup or a download can write several keys in one operation.
+    defaultsObserver = NotificationCenter.default
+      .publisher(for: UserDefaults.didChangeNotification, object: preferences)
+      .debounce(for: .milliseconds(50), scheduler: DispatchQueue.main)
+      .sink { [weak self] _ in self?.preferencesChanged() }
+  }
+
+  private func reloadAppearance() {
+    if let value = preferences.string(forKey: "theme"), theme != value { theme = value }
+    if let value = preferences.string(forKey: "accent"), accent != value { accent = value }
+    if let value = preferences.string(forKey: "language"), language != value { language = value }
   }
 
   func launch(recovering: Bool = false) {
@@ -138,12 +171,7 @@ final class ScoreStore: ObservableObject {
         let session = try await files.launch(
           script: script, lang: lang, recovering: recovering, cloud: cloud)
         guard let self else { return }
-        if let migrated = UserDefaults.standard.string(forKey: "theme"), migrated != theme {
-          theme = migrated
-        }
-        if let migrated = UserDefaults.standard.string(forKey: "language"), migrated != language {
-          language = migrated
-        }
+        reloadAppearance()
         engine = session.engine
         committed = session.state
         editRevision = UUID()
@@ -357,6 +385,17 @@ final class ScoreStore: ObservableObject {
     return try engine.run("insights", input, lang: appLanguage)
   }
 
+  private static func practiceDate(in preferences: UserDefaults) -> Date? {
+    if let date = preferences.object(forKey: practiceDateKey) as? Date { return date }
+    // Older sessions only recorded their start time, in milliseconds.
+    struct Session: Decodable { let started: Int64 }
+    guard let saved = preferences.string(forKey: "dartsPractice.v1"),
+      let session = try? JSONDecoder().decode(Session.self, from: Data(saved.utf8)),
+      session.started > 0
+    else { return nil }
+    return Date(timeIntervalSince1970: Double(session.started) / 1000)
+  }
+
   func dartsLab(_ action: String, _ values: [String: String], _ data: String) throws -> DartLabView
   {
     guard loaded, let engine,
@@ -364,6 +403,13 @@ final class ScoreStore: ObservableObject {
         "dartsLab", ["action": action, "values": values, "data": data], lang: appLanguage
       ).lab
     else { throw EngineFailure.invalid }
+    if let updated = result.data, updated != data,
+      ["start", "throw", "next", "board", "undo"].contains(action)
+    {
+      let now = Date()
+      lastPracticeAt = now
+      preferences.set(now, forKey: Self.practiceDateKey)
+    }
     return result
   }
 
@@ -462,10 +508,24 @@ final class ScoreStore: ObservableObject {
     run(["paused", "draft"].contains(record.status) ? "resume" : "match", ["id": record.id])
   }
 
-  private func cloudData() throws -> String {
+  private var cloudPreferences: CloudPreferences {
+    CloudPreferences(preferences, library: library)
+  }
+
+  private func preferencesChanged() {
+    guard loaded, cloudEnabled, foreground, library.active == nil else { return }
+    let updated = cloudPreferences
+    guard updated != observedPreferences else { return }
+    observedPreferences = updated
+    upload?.cancel()
+    if !cloudNeedsAttention { cloudMessage = "" }
+    scheduleSync()
+  }
+
+  private func cloudSnapshot() throws -> CloudSnapshot {
     guard let engine, let result = try engine.run("snapshot", [:], lang: appLanguage).export
     else { throw EngineFailure.invalid }
-    return result
+    return CloudSnapshot(library: result, preferences: cloudPreferences)
   }
 
   private func scheduleSync() {
@@ -607,6 +667,7 @@ final class ScoreStore: ObservableObject {
     guard !sending || library.maySendToCloud(linked: cloudLinked) else { return }
     await withCloud { session in
       let revision = editRevision
+      let settings = cloudPreferences
       let screen = area
       let snapshot = try await cloud.read(includeLegacy: !sending, allowUnreadable: sending)
       try checkSession(session)
@@ -614,27 +675,35 @@ final class ScoreStore: ObservableObject {
       guard sending || snapshot.data != nil else { throw CloudDrive.Failure.missing }
       let language = appLanguage
       var remote: LibraryOverview?
+      var includesPreferences = sending
       if let data = snapshot.data {
         // Validate and replay the other library off the UI thread, in a disposable session.
         do {
-          remote = try await Task.detached(priority: .userInitiated) { [script] in
-            try ScoringEngine(script: script).run("inspect", ["data": data], lang: language)
-              .overview
+          let inspected = try await Task.detached(priority: .userInitiated) { [script] in
+            let copy = try CloudSnapshot(reading: data)
+            let overview = try ScoringEngine(script: script)
+              .run("inspect", ["data": copy.library], lang: language).overview
+            return (overview, copy.iosPreferencesV1 != nil)
           }.value
+          remote = inspected.0
+          includesPreferences = sending || inspected.1
           guard remote != nil else { throw EngineFailure.invalid }
-        } catch EngineFailure.rejected where sending {
+        } catch EngineFailure.rejected where sending, EngineFailure.invalid where sending {
           // A damaged copy is replaceable only through a manual, explicitly warned upload.
           remote = nil
         }
       }
       try checkSession(session)
       guard area == screen else { return }
-      guard revision == editRevision else { throw CloudDrive.Failure.stale }
+      guard revision == editRevision, settings == cloudPreferences else {
+        throw CloudDrive.Failure.stale
+      }
       guard let local = try engine?.run("inspect", [:], lang: language).overview else {
         throw EngineFailure.invalid
       }
       let plan = Transfer(
-        sending: sending, snapshot: snapshot, editRevision: revision, local: local, remote: remote)
+        sending: sending, snapshot: snapshot, editRevision: revision, preferences: settings,
+        includesPreferences: includesPreferences, local: local, remote: remote)
       pendingPlan = plan.id
       transfer = plan
     }
@@ -651,15 +720,18 @@ final class ScoreStore: ObservableObject {
     cancelTransfer(plan)
     guard maySync else { return }
     await withCloud { session in
-      guard plan.editRevision == editRevision else { throw CloudDrive.Failure.stale }
+      guard plan.editRevision == editRevision, plan.preferences == cloudPreferences else {
+        throw CloudDrive.Failure.stale
+      }
       var revision = editRevision
       if plan.sending {
-        try await send(cloudData(), expected: plan.snapshot.revision)
+        observedPreferences = plan.preferences
+        try await send(cloudSnapshot().encoded(), expected: plan.snapshot.revision)
       } else {
         let latest = try await cloud.read(includeLegacy: true)
         try checkSession(session)
         guard latest.data == plan.snapshot.data, latest.revision == plan.snapshot.revision,
-          revision == editRevision
+          revision == editRevision, plan.preferences == cloudPreferences
         else { throw CloudDrive.Failure.stale }
         revision = try await receive(latest)
       }
@@ -693,10 +765,19 @@ final class ScoreStore: ObservableObject {
 
   private func receive(_ copy: CloudDrive.Copy) async throws -> UUID {
     guard let data = copy.data else { throw CloudDrive.Failure.missing }
-    _ = try execute("replace", ["data": data])
+    let snapshot = try CloudSnapshot(reading: data)
+    _ = try execute("replace", ["data": snapshot.library])
+    // Install preferences only once the validated library is safely on disk.
+    if let settings = snapshot.iosPreferencesV1 {
+      settings.apply(to: preferences, library: library)
+      reloadAppearance()
+      publishScores()
+    }
     let revision = editRevision
+    let installed = try cloudSnapshot()
+    observedPreferences = installed.iosPreferencesV1
     try await acknowledgeTransfer(
-      local: digest(Data(try cloudData().utf8)), remote: copy.revision, sending: false)
+      local: digest(Data(try installed.encoded().utf8)), remote: copy.revision, sending: false)
     return revision
   }
 
@@ -723,10 +804,16 @@ final class ScoreStore: ObservableObject {
     try checkSession(session)
     let remote = try await cloud.read()
     try checkSession(session)
-    let local = try cloudData()
+    let snapshot = try cloudSnapshot()
+    observedPreferences = snapshot.iosPreferencesV1
+    let local = try snapshot.encoded()
     let hash = digest(Data(local.utf8))
+    // Before preferences were synced, a checkpoint hashed just the portable library.
+    // An upgrade alone must not conflict with a newer copy from another device.
+    let upgrading = remote.revision != checkpoint.remote && hash != remote.revision
+      && checkpoint.local == digest(Data(snapshot.library.utf8))
     var revision = editRevision
-    switch try checkpoint.action(local: hash, remote: remote.revision) {
+    switch try checkpoint.action(local: upgrading ? checkpoint.local : hash, remote: remote.revision) {
     case .idle: break
     case .send: try await send(local, expected: checkpoint.remote)
     case .receive: revision = try await receive(remote)

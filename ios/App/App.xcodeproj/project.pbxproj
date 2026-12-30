@@ -16,6 +16,7 @@
 		B7A1E001B7A1E001B7A10000 /* Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10000 /* Engine.swift */; };
 		B7A1E001B7A1E001B7A10001 /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10001 /* Store.swift */; };
 		B7A1E001B7A1E001B7A10002 /* CloudDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10002 /* CloudDrive.swift */; };
+		B7A1E001B7A1E001B7A1CC01 /* CloudPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1CC01 /* CloudPreferences.swift */; };
 		B7A1E001B7A1E001B7A10003 /* Board.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10003 /* Board.swift */; };
 		B7A1E001B7A1E001B7A10397 /* Audio.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10397 /* Audio.swift */; };
 		B7A1E001B7A1E001B7A10004 /* Style.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10004 /* Style.swift */; };
@@ -36,6 +37,7 @@
 		930F201BC30B4A87939486D0 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 930F201BC30B4A87939486D1 /* Localizable.strings */; };
 		B7A1E001B7A1E001B7A1000A /* game-pieces-3x3.webp in Resources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1000A /* game-pieces-3x3.webp */; };
 		B7A1E001B7A1E001B7A1000B /* game-pieces-4x3.webp in Resources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1000B /* game-pieces-4x3.webp */; };
+		B7A1E001B7A1E001B7A10436 /* game-pieces-extra-4x3.webp in Resources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10436 /* game-pieces-extra-4x3.webp */; };
 		B7A1E001B7A1E001B7A1000C /* granboard-app.txt in Resources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1000C /* granboard-app.txt */; };
 		5C04E33000000000000000C8 /* ScoreDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C04E3300000000000000064 /* ScoreDraft.swift */; };
 		5C04E33000000000000000CA /* BoardDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C04E3300000000000000066 /* BoardDiagnostics.swift */; };
@@ -103,6 +105,7 @@
 		A7A1E001A7A1E001A7A10000 /* Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engine.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10001 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10002 /* CloudDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudDrive.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A1CC01 /* CloudPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudPreferences.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10003 /* Board.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Board.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10397 /* Audio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Audio.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10004 /* Style.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Style.swift; sourceTree = "<group>"; };
@@ -124,6 +127,7 @@
 		930F201BC30B4A87939486D3 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A1000A /* game-pieces-3x3.webp */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../../src/lib/assets/game-pieces-3x3.webp"; sourceTree = SOURCE_ROOT; };
 		A7A1E001A7A1E001A7A1000B /* game-pieces-4x3.webp */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../../src/lib/assets/game-pieces-4x3.webp"; sourceTree = SOURCE_ROOT; };
+		A7A1E001A7A1E001A7A10436 /* game-pieces-extra-4x3.webp */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../../src/lib/assets/game-pieces-extra-4x3.webp"; sourceTree = SOURCE_ROOT; };
 		A7A1E001A7A1E001A7A1000C /* granboard-app.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "../../static/licenses/granboard-app.txt"; sourceTree = SOURCE_ROOT; };
 		5C04E3300000000000000064 /* ScoreDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreDraft.swift; sourceTree = "<group>"; };
 		5C04E3300000000000000066 /* BoardDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardDiagnostics.swift; sourceTree = "<group>"; };
@@ -182,6 +186,7 @@
 				A7A1E001A7A1E001A7A10000 /* Engine.swift */,
 				A7A1E001A7A1E001A7A10001 /* Store.swift */,
 				A7A1E001A7A1E001A7A10002 /* CloudDrive.swift */,
+				A7A1E001A7A1E001A7A1CC01 /* CloudPreferences.swift */,
 				A7A1E001A7A1E001A7A10003 /* Board.swift */,
 				A7A1E001A7A1E001A7A10397 /* Audio.swift */,
 				A7A1E001A7A1E001A7A10004 /* Style.swift */,
@@ -217,6 +222,7 @@
 				A7A1E001A7A1E001A7A10412 /* sitcom */,
 				A7A1E001A7A1E001A7A1000A /* game-pieces-3x3.webp */,
 				A7A1E001A7A1E001A7A1000B /* game-pieces-4x3.webp */,
+				A7A1E001A7A1E001A7A10436 /* game-pieces-extra-4x3.webp */,
 				A7A1E001A7A1E001A7A1000C /* granboard-app.txt */,
 				9575E844302683A6004C1ED7 /* App.swift */,
 				86C5BB11F23748DBA6141D62 /* PrivacyInfo.xcprivacy */,
@@ -345,6 +351,7 @@
 				B7A1E001B7A1E001B7A10412 /* sitcom in Resources */,
 				B7A1E001B7A1E001B7A1000A /* game-pieces-3x3.webp in Resources */,
 				B7A1E001B7A1E001B7A1000B /* game-pieces-4x3.webp in Resources */,
+				B7A1E001B7A1E001B7A10436 /* game-pieces-extra-4x3.webp in Resources */,
 				B7A1E001B7A1E001B7A1000C /* granboard-app.txt in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
 			);
@@ -374,6 +381,7 @@
 				B7A1E001B7A1E001B7A10000 /* Engine.swift in Sources */,
 				B7A1E001B7A1E001B7A10001 /* Store.swift in Sources */,
 				B7A1E001B7A1E001B7A10002 /* CloudDrive.swift in Sources */,
+				B7A1E001B7A1E001B7A1CC01 /* CloudPreferences.swift in Sources */,
 				B7A1E001B7A1E001B7A10003 /* Board.swift in Sources */,
 				B7A1E001B7A1E001B7A10397 /* Audio.swift in Sources */,
 				B7A1E001B7A1E001B7A10004 /* Style.swift in Sources */,

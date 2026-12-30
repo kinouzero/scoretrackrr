@@ -1,6 +1,5 @@
 <resources>
     <string name="play_ask">À quoi on joue ?</string>
-    <string name="play_lab">Espace fléchettes</string>
     <string name="play_balance">Équilibrer les équipes</string>
     <string name="play_time">Temps disponible</string>
     <string name="play_suggest">Proposer des jeux</string>

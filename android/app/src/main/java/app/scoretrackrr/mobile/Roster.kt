@@ -108,8 +108,9 @@ private fun PhotoPicker(draft: AvatarDraft) {
     }, enabled = pending == null) { Icon(LineIcons.Photo, null); Spacer(Modifier.width(6.dp)); Text(title) }
 }
 
+private const val PROFILE_RED = "#e52525"
 private val profileColors = listOf("#2563eb", "#ea580c", "#059669", "#7c3aed", "#db2777", "#0891b2",
-    "#b32940", "#153e35")
+    "#b32940", "#153e35", PROFILE_RED)
 private val playerSymbols = mapOf(
     "initials" to R.string.players_avatar_labels_initials, "sun" to R.string.players_avatar_labels_sun,
     "moon" to R.string.players_avatar_labels_moon, "star" to R.string.players_avatar_labels_star,
@@ -575,7 +576,8 @@ internal fun Editor(store: Engine, row: JSONObject, team: Boolean, initial: List
         FlowRow {
             profileColors.forEachIndexed { index, value ->
                 val ink = value.asColor()!!
-                val label = tr(R.string.choose_color, index + 1)
+                val label = if (value == PROFILE_RED) tr(R.string.players_color) + " · " + tr(R.string.accent_red)
+                    else tr(R.string.choose_color, index + 1)
                 IconToggleButton(color == value, { color = value }, Modifier.semantics { contentDescription = label }) {
                     Box(Modifier.size(33.dp).clip(CircleShape).background(ink), contentAlignment = Alignment.Center) {
                         if (color == value) Icon(LineIcons.Check, null, tint = if (ink.luminance() > .35f) Color.Black else Color.White)

@@ -28,6 +28,7 @@ struct EngineTests {
         try await verifyBoardRematch(script: script, root: root)
         try verifyYams(script: script)
         try verifyGameCatalog(script: script)
+        try await verifyPracticeActivity(script: script, root: root)
         try verifyCompetition(script: script)
         try verifyFinalStandings(script: script)
         try verifyClub(script: script)
@@ -241,8 +242,18 @@ struct EngineTests {
         let fresh = scenario.initial
         let initial = GameCatalog(fresh, search: "", favorites: false)
         try require(
-            initial.games.count == fresh.games.count && initial.active == nil && initial.recent.isEmpty,
+            initial.games.count == fresh.games.count + 1 && initial.active == nil && initial.recent.isEmpty,
             "The starting catalog should work without matches or favorites")
+        let drills = GameCatalog(fresh, search: "  ENTRAINEMENT ", favorites: false)
+        try require(
+            drills.games.map(\.id) == ["darts-practice"] && drills.games.first?.matchGame == nil
+                && !fresh.maySendToCloud(linked: false),
+            "Practice should be searchable without becoming a competitive game or a cloud edit")
+        let starred = try scenario.view("favorite", ["id": "darts-practice"])
+        try require(
+            GameCatalog(starred, search: "flechettes", favorites: true).games.map(\.id) == ["darts-practice"]
+                && starred.maySendToCloud(linked: false),
+            "A practice favorite alone should appear in Favorites and enable the first cloud transfer")
         let members = try scenario.addPlayers(["Alice", "Zoé"])
         try scenario.send("favorite", ["id": "petanque"])
         for _ in 0..<4 {
@@ -251,6 +262,15 @@ struct EngineTests {
         }
         let library = try scenario.view("create", ["gameId": "yams", "members": members])
         guard let live = library.match else { throw Check("Missing active match") }
+        let alphabetical = initial.games.map(\.id)
+        let promoted = ["yams"] + alphabetical.filter { $0 != "yams" }
+        try require(
+            GameCatalog(library, search: "", favorites: false).games.map(\.id) == promoted,
+            "The latest game should appear once before the other alphabetically sorted games")
+        try require(
+            GameCatalog(library, search: "", favorites: true).games.map(\.id)
+                == alphabetical.filter { ["petanque", "darts-practice"].contains($0) },
+            "A filtered-out game must not disturb the order of favorites")
         let filtered = GameCatalog(library, search: "  PETANQUE ", favorites: true)
         try require(filtered.games.map(\.id) == ["petanque"], "Accent-insensitive favorite search failed")
         try require(
@@ -259,6 +279,35 @@ struct EngineTests {
             "The resume banner and the three most recent matches must stay separate")
         let empty = GameCatalog(library, search: "Yams", favorites: true)
         try require(empty.games.isEmpty && empty.active?.id == live.id, "Filters hid the active match")
+        let other = try scenario.start("petanque", members: members)
+        let canceled = try scenario.view("cancel", ["id": other.id])
+        try require(
+            GameCatalog(canceled, search: "", favorites: false, lastPracticeAt: .distantPast)
+                .games.map(\.id) == promoted,
+            "A canceled match or older practice must not displace the most recently played game")
+        let practice = GameCatalog(canceled, search: "", favorites: false, lastPracticeAt: .distantFuture)
+        try require(
+            practice.games.map(\.id) == ["darts-practice"] + alphabetical.filter { $0 != "darts-practice" },
+            "A newer practice should replace the previous first game and keep alphabetical order")
+    }
+
+    @MainActor static func verifyPracticeActivity(script: URL, root: URL) async throws {
+        let suite = "practice-activity-" + UUID().uuidString
+        guard let defaults = UserDefaults(suiteName: suite) else { throw Check("Cannot isolate preferences") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = root.appendingPathComponent("practice-activity")
+        let store = try await launchStore(in: directory, script: script, preferences: defaults)
+        try require(store.lastPracticeAt == nil, "An empty library must not promote practice")
+        guard let data = try store.dartsLab("start", ["mode": "clock"], "").data,
+            let started = store.lastPracticeAt else { throw Check("Practice start was not recorded") }
+        _ = try store.dartsLab("resume", [:], data)
+        _ = try store.dartsLab("board", ["frame": "READY"], data)
+        try require(store.lastPracticeAt == started, "Viewing a session or pairing must not count as play")
+        _ = try store.dartsLab("throw", ["sector": "1", "multiplier": "1"], data)
+        let reopened = try await launchStore(in: directory, script: script, preferences: defaults)
+        try require(
+            reopened.lastPracticeAt == store.lastPracticeAt && (reopened.lastPracticeAt ?? .distantPast) > started,
+            "A new throw must update the practice date and survive relaunch")
     }
 
     @MainActor static func verifyStartup(script: URL, base: URL, state: String) async throws {

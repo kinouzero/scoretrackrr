@@ -9,6 +9,9 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -33,6 +36,13 @@ class AppFlowTest {
     }
 
     private fun button(@StringRes id: Int) = hasText(text(id)) and hasClickAction()
+
+    private fun assertFirstGame(name: String) {
+        val prefix = text(R.string.favorite) + " · "
+        await(hasContentDescription(prefix + name)).assertIsDisplayed()
+        ui.onAllNodes(hasContentDescription(prefix, substring = true)).onFirst()
+            .assertContentDescriptionEquals(prefix + name)
+    }
 
     private fun section(@StringRes id: Int) =
         SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton) and button(id)
@@ -348,6 +358,8 @@ class AppFlowTest {
         val address = "ada@example.test"
         val email = hasSetTextAction() and hasContentDescription(text(R.string.players_email))
         val gravatar = button(R.string.load_gravatar)
+        val red = hasContentDescription(text(R.string.accent_red), substring = true) and
+            hasContentDescription(text(R.string.players_color), substring = true)
         val edit = hasContentDescription(text(R.string.score_change, "Ada"))
         fun save() {
             await(button(R.string.players_save)).assertIsEnabled().performClick()
@@ -361,8 +373,11 @@ class AppFlowTest {
             ui.onNode(gravatar).assertDoesNotExist()
             await(email).performTextReplacement(address)
             await(gravatar).assertIsEnabled()
+            await(red).performScrollTo().assertIsOff().performClick()
+            await(red and isOn())
             save()
             await(edit).performClick()
+            await(red).performScrollTo().assertIsOn()
             await(gravatar).performScrollTo().assertIsDisplayed().assertIsEnabled()
             await(email).performScrollTo()
             await(email).assertTextEquals(address).performTextClearance()
@@ -370,6 +385,7 @@ class AppFlowTest {
             save()
             await(edit).performClick()
             await(email).assertTextEquals("")
+            await(red).assertIsOn()
             await(button(R.string.change_photo)).performScrollTo().assertIsDisplayed().assertIsEnabled()
         }
     }
@@ -390,9 +406,34 @@ class AppFlowTest {
         for (person in players) pageItem(hasText(person))
     }
 
+    @Test fun dartsPracticeIsSearchableAndCanBeSavedWithoutCreatingAMatch() {
+        val search = hasContentDescription(text(R.string.me_search)) and hasSetTextAction()
+        val star = hasContentDescription(text(R.string.favorite) + " · " + text(R.string.lab_title))
+        val favorites = hasContentDescription(text(R.string.favorites))
+        launch {
+            await(search).performTextReplacement(text(R.string.lab_title).searchKey())
+            pageItem(star).assertIsOff().performClick()
+            await(star and isOn())
+        }
+        launch {
+            await(favorites).performClick()
+            await(favorites and isOn())
+            await(star).assertIsOn()
+            pageItem(button(R.string.lab_title)).performClick()
+            await(button(R.string.lab_start))
+            await(button(R.string.back)).performClick()
+            await(favorites and isOn())
+            assertNull(lastDartsPractice(app))
+            pageItem(star).performClick()
+            await(hasText(text(R.string.games_empty)))
+            navigate(R.string.matches)
+            await(hasText(text(R.string.no_matches))).assertIsDisplayed()
+        }
+    }
+
     @Test fun shanghaiRecordsPracticeHistory() {
         launch {
-            pageItem(button(R.string.play_lab)).performClick()
+            pageItem(button(R.string.lab_title)).performClick()
             await(hasContentDescription(text(R.string.lab_challenge))).performClick()
             await(button(R.string.lab_shanghai)).performClick()
             pageItem(button(R.string.lab_start)).performClick()
@@ -412,24 +453,31 @@ class AppFlowTest {
 
     @Test fun dartsReportsKeepTheCurrentPracticeSession() {
         launch {
-            pageItem(button(R.string.play_lab)).performClick()
+            pageItem(button(R.string.lab_title)).performClick()
             await(hasContentDescription(text(R.string.lab_challenge))).performClick()
             await(button(R.string.lab_bobs27)).performClick()
             pageItem(button(R.string.lab_start)).performClick()
             await(hasText("27"))
+            val started = requireNotNull(lastDartsPractice(app))
             pageItem(hasText("1") and hasClickAction()).performClick()
             await(hasText("29"))
+            val thrown = requireNotNull(lastDartsPractice(app))
+            assertTrue(thrown > started)
             pageItem(button(R.string.back)).performClick()
             navigate(R.string.stats)
             pageItem(button(R.string.lab_darts)).performClick()
             await(hasText(text(R.string.lab_empty))).assertIsDisplayed()
             await(hasContentDescription(text(R.string.back))).performClick()
             navigate(R.string.games)
-            pageItem(button(R.string.play_lab)).performClick()
+            assertFirstGame(text(R.string.lab_title))
+            pageItem(button(R.string.lab_title)).performClick()
             await(hasText("29")).assertIsDisplayed()
+            assertEquals(thrown, lastDartsPractice(app))
             pageItem(button(R.string.lab_undo)).performClick()
             await(hasText("27"))
+            assertTrue(requireNotNull(lastDartsPractice(app)) > thrown)
         }
+        launch { assertFirstGame(text(R.string.lab_title)) }
     }
 
     @Test fun firstEventOpensCreationAndLaterEventsUseTheList() {
@@ -556,8 +604,11 @@ class AppFlowTest {
             score("Ada", 12, "Ben")
             pageItem(button(R.string.pause)).performClick()
             await(button(R.string.resume)).assertIsDisplayed()
+            navigate(R.string.games)
+            assertFirstGame("Mölkky")
         }
         launch {
+            assertFirstGame("Mölkky")
             navigate(R.string.matches)
             pageItem(button(R.string.resume)).performClick()
             score("Ada", 12, "Ben")

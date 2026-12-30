@@ -77,6 +77,7 @@ private enum Drill: String, CaseIterable {
 }
 
 struct DartsLab: View {
+  let title: String
   @EnvironmentObject private var store: ScoreStore
   @EnvironmentObject private var board: GranBoard
   @Environment(\.dismiss) private var dismiss
@@ -135,7 +136,7 @@ struct DartsLab: View {
         }.frame(maxWidth: 650).page()
       }.id(session?.mode ?? "setup")
         .background(Color.canvas)
-        .navigationTitle(L("Darts practice"))
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .confirmationAction) {

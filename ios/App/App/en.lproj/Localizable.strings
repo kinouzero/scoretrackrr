@@ -5,6 +5,7 @@
 "0 points" = "0 points";
 "1 point" = "1 point";
 "A copy changed. Check both libraries and try again." = "A copy changed. Check both libraries and try again.";
+"Sync your library and preferences between your iPhone and iPad using the same Apple Account." = "Sync your library and preferences between your iPhone and iPad using the same Apple Account.";
 "The library changed. Review your selection and try again." = "The library changed. Review your selection and try again.";
 "About" = "About";
 "Action %d" = "Action %d";
@@ -113,7 +114,6 @@
 "In progress" = "In progress";
 "Initials" = "Initials";
 "Keep" = "Keep";
-"Keep players, teams, favorites and matches in sync on your iPhone and iPad using the same Apple Account." = "Keep players, teams, favorites and matches in sync on your iPhone and iPad using the same Apple Account.";
 "Keep screen awake" = "Keep screen awake";
 "Kept" = "Kept";
 "L" = "L";
@@ -233,6 +233,8 @@
 "Match won" = "Match won";
 "Preview a sound" = "Preview a sound";
 "Announcements" = "Announcements";
+"This copy has no preferences. Your current settings will be kept." = "This copy has no preferences. Your current settings will be kept.";
+"This copy includes your preferences, saved game setups and player goals." = "This copy includes your preferences, saved game setups and player goals.";
 "Voice" = "Voice";
 "Female" = "Female";
 "Male" = "Male";
@@ -302,6 +304,7 @@
 "Wins and losses" = "Wins and losses";
 "Your Apple Account changed. Turn on iCloud Drive and choose a copy to continue." = "Your Apple Account changed. Turn on iCloud Drive and choose a copy to continue.";
 "Your next match starts here." = "Your next match starts here.";
+"Your preferences will also be replaced, including announcements, Live Activities and external display settings." = "Your preferences will also be replaced, including announcements, Live Activities and external display settings.";
 "Your roll" = "Your roll";
 "draws" = "draws";
 "iCloud is downloading the latest copy." = "iCloud is downloading the latest copy.";
@@ -388,10 +391,8 @@
 "pt" = "pt";
 "Each team needs two players." = "Each team needs two players.";
 "Each team needs at least two players. Each match can have up to 12 players." = "Each team needs at least two players. Each match can have up to 12 players.";
-"Darts lab" = "Darts lab";
 "Darts statistics" = "Darts statistics";
 "Could not load darts statistics." = "Could not load darts statistics.";
-"Darts practice" = "Darts practice";
 "Bob’s 27" = "Bob’s 27";
 "Start with 27 points. Throw three darts at each double from D1 to D20, then the double bull. Add the double’s value for each hit. Miss all three and subtract its value once. Stay at or above zero to win." = "Start with 27 points. Throw three darts at each double from D1 to D20, then the double bull. Add the double’s value for each hit. Miss all three and subtract its value once. Stay at or above zero to win.";
 "Below zero" = "Below zero";
@@ -710,6 +711,5 @@
 "Sync off" = "Sync off";
 "Automatic sync" = "Automatic sync";
 "Choose a copy" = "Choose a copy";
-"Lab" = "Lab";
 "Choose a profile to see its opponents." = "Choose a profile to see its opponents.";
 "Individual" = "Individual";

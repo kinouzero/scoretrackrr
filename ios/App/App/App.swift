@@ -8,6 +8,7 @@ struct ScoretrackrrApp: App {
 
   var body: some Scene {
     WindowGroup {
+      let palette = AccentPalette.resolve(store.accent)
       Group {
         if store.loaded {
           MainScreen()
@@ -45,7 +46,8 @@ struct ScoretrackrrApp: App {
           }
         }
       }
-      .tint(Color.ocean)
+      .environment(\.accentPalette, palette)
+      .tint(palette.tint)
       .environmentObject(store)
       .environmentObject(board)
       .background {
@@ -116,6 +118,7 @@ private struct BrowserFilters {
 
 private struct MainScreen: View {
   @EnvironmentObject private var store: ScoreStore
+  @Environment(\.accentPalette) private var palette
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Namespace private var navigation
@@ -158,10 +161,10 @@ private struct MainScreen: View {
           }.padding(.horizontal, 13).frame(minHeight: 44)
         }
       }
-      .foregroundStyle(active ? Color.ocean : Color.ink)
+      .foregroundStyle(active ? palette.tint : Color.ink)
       .background {
         if active {
-          Capsule().fill(Color.ocean.opacity(0.14))
+          Capsule().fill(palette.tint.opacity(0.14))
             .matchedGeometryEffect(id: "selection", in: navigation)
         }
       }
@@ -242,7 +245,7 @@ private struct MainScreen: View {
 private struct GameBrowser: View {
   @EnvironmentObject private var store: ScoreStore
   @Binding var filters: BrowserFilters
-  @State private var setup: Game?
+  @State private var selection: GameListing?
   @State private var profile: Player?
   @State private var searchLimit = 4
   @State private var showRecent = false
@@ -255,7 +258,9 @@ private struct GameBrowser: View {
     let players =
       term.isEmpty ? [] : store.library.players.filter { $0.name.matchesLibraryQuery(term) }
     let matches = term.isEmpty ? [] : store.library.matches.filter { $0.matchesSearch(term) }
-    let catalog = GameCatalog(store.library, search: filters.game, favorites: filters.favorites)
+    let catalog = GameCatalog(
+      store.library, search: filters.game, favorites: filters.favorites,
+      lastPracticeAt: store.lastPracticeAt)
     ScrollView {
       VStack(alignment: .leading, spacing: 12) {
         if let active = catalog.active { resume(active) }
@@ -292,7 +297,7 @@ private struct GameBrowser: View {
             HStack(spacing: 4) {
               Button {
                 searching = false
-                setup = game
+                selection = game
               } label: {
                 HStack(spacing: 12) {
                   GameIcon(id: game.id, size: 44)
@@ -303,7 +308,7 @@ private struct GameBrowser: View {
                 )
                 .contentShape(Rectangle())
               }.buttonStyle(.plain).accessibilityLabel(String(format: L("Play %@"), game.name))
-              if let request = game.quickStart(in: store.library) {
+              if let request = game.matchGame?.quickStart(in: store.library) {
                 Button {
                   searching = false
                   store.run("create", request)
@@ -366,10 +371,17 @@ private struct GameBrowser: View {
         }
       }.page()
     }
+    .id(catalog.lastPlayedID)
     .scrollDismissesKeyboard(.interactively)
     .onChange(of: filters.game) { _ in searchLimit = 4 }
     .sheet(item: $profile) { player in PlayerEditor(player: player).editor(store) }
-    .sheet(item: $setup) { game in GameSetup(game: game).editor(store) }
+    .sheet(item: $selection) { listing in
+      if let game = listing.matchGame {
+        GameSetup(game: game).editor(store)
+      } else {
+        DartsLab(title: listing.name).editor(store)
+      }
+    }
   }
 
   private func resume(_ record: MatchRecord) -> some View {

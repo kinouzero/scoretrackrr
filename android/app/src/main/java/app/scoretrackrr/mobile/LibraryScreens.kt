@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.text.font.FontWeight
@@ -31,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import java.text.Collator
 import java.text.Normalizer
@@ -41,16 +41,35 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import androidx.compose.ui.graphics.asImageBitmap
 
-private val widePieces = listOf("421","5000-10000","6-qui-prend","seven-wonders","belote","cricket",
-    "dominoes","flip-7","molkky","petanque","qwixx","rummy")
-private val squarePieces = listOf("scrabble","skull-king","skyjo","tarot","times-up","clever","uno","darts","yams")
-// Decode each bundled sheet once off the UI thread and retain only its 21 tiles in total.
+private const val DARTS_PRACTICE = "darts-practice"
+// Each list follows the three rows of its sheet, from left to right.
+private val pieceSheets = mapOf(
+    R.drawable.pieces_four to listOf(
+        "421", "5000-10000", "6-qui-prend", "seven-wonders",
+        "belote", "cricket", "dominoes", "flip-7",
+        "molkky", "petanque", "qwixx", "rummy",
+    ),
+    R.drawable.pieces_three to listOf(
+        "scrabble", "skull-king", "skyjo",
+        "tarot", "times-up", "clever",
+        "uno", "darts", "yams",
+    ),
+    R.drawable.pieces_extra to listOf(
+        "punto", "cabo", "trio", "carcassonne",
+        "ticket-to-ride", "azul", "splendor", "poker",
+        "american-pool", "english-pool", "snooker", DARTS_PRACTICE,
+    ),
+)
+private val sheetByGame = buildMap {
+    for ((resource, ids) in pieceSheets) for (id in ids) put(id, resource)
+}
+// Decode each bundled sheet once off the UI thread and retain only its tiles.
 private val art = ConcurrentHashMap<Int, Map<String, ImageBitmap>>()
 
-private fun pieces(resources: Resources, resource: Int, wide: Boolean): Map<String, ImageBitmap> {
+private fun pieces(resources: Resources, resource: Int): Map<String, ImageBitmap> {
     val sheet = BitmapFactory.decodeResource(resources, resource, BitmapFactory.Options().apply { inSampleSize = 2 })
         ?: return emptyMap()
-    val ids = if (wide) widePieces else squarePieces
+    val ids = pieceSheets.getValue(resource)
     val columns = ids.size / 3
     val w = sheet.width / columns
     val h = sheet.height / 3
@@ -59,31 +78,21 @@ private fun pieces(resources: Resources, resource: Int, wide: Boolean): Map<Stri
     }.toMap()
 }
 
-private val sheetPieces = mapOf(
-    "punto" to "🔴", "cabo" to "🦄", "trio" to "7️⃣", "carcassonne" to "🏰",
-    "ticket-to-ride" to "🚂", "azul" to "🔷", "splendor" to "💎", "poker" to "♠️",
-    "american-pool" to "🎱", "english-pool" to "🟡", "snooker" to "🟢",
-)
+@Composable
+private fun gameBitmap(id: String): ImageBitmap? {
+    val resource = sheetByGame[id] ?: return null
+    val resources = LocalResources.current
+    val tiles by produceState(art[resource], resource) {
+        value = art[resource] ?: withContext(Dispatchers.Default) {
+            art.computeIfAbsent(resource) { pieces(resources, it) }
+        }
+    }
+    return tiles?.get(id)
+}
 
 @Composable
 internal fun GameArt(id: String, size: Int = 60) {
-    val symbol = sheetPieces[id]
-    if (symbol != null) {
-        Box(Modifier.size(size.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-            val fontSize = with(LocalDensity.current) { (size * .72f).dp.toSp() }
-            Text(symbol, fontSize = fontSize, lineHeight = fontSize)
-        }
-        return
-    }
-    val resources = LocalResources.current
-    val wide = id in widePieces
-    val resource = if (wide) R.drawable.pieces_four else R.drawable.pieces_three
-    val tiles by produceState(art[resource], resource) {
-        value = art[resource] ?: withContext(Dispatchers.Default) {
-            art.computeIfAbsent(resource) { pieces(resources, it, wide) }
-        }
-    }
-    val piece = tiles?.get(id)
+    val piece = gameBitmap(id)
     if (piece != null) Image(piece, null, Modifier.size(size.dp))
     else Icon(LineIcons.Dice, null, Modifier.size(size.dp))
 }
@@ -111,11 +120,12 @@ internal fun String.searchKey(): String = Normalizer.normalize(trim(), Normalize
     .replace(accents, "").lowercase().replace('’', '\'')
 
 @Composable
-internal fun sortedByName(view: JSONObject, field: String): List<JSONObject> {
+internal fun sortedByName(view: JSONObject, field: String, extra: JSONObject? = null): List<JSONObject> {
     val locale = LocalConfiguration.current.locales[0]
-    return remember(view, field, locale) {
+    return remember(view, field, extra, locale) {
         val collation = Collator.getInstance(locale)
-        view.list(field).sortedWith { a, b -> collation.compare(a.name, b.name) }
+        val rows = view.list(field)
+        (if (extra == null) rows else rows + extra).sortedWith { a, b -> collation.compare(a.name, b.name) }
     }
 }
 
@@ -142,6 +152,16 @@ internal class GameHistory(matches: List<JSONObject>) {
     val active = matches.firstOrNull { it.optString("status") == "in_progress" }
     val recent = matches.asSequence().filterNot { it === active }.take(3).toList()
     val hasMatches = matches.isNotEmpty()
+    private val latest = matches.firstOrNull { it.optString("status") != "cancelled" }
+
+    fun lastPlayed(practiceAt: Long?): String? {
+        if (practiceAt != null) {
+            val stamp = latest?.optString("updatedAt")
+            val matchAt = stamp?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+            if (matchAt == null || practiceAt > matchAt) return DARTS_PRACTICE
+        }
+        return latest?.optString("gameId")
+    }
 }
 
 @Composable
@@ -216,42 +236,47 @@ internal fun NoResults(message: String, reset: () -> Unit) {
     }
 }
 
-internal fun matchingGames(games: List<JSONObject>, search: String, favorites: Boolean): List<JSONObject> {
+internal fun matchingGames(games: List<JSONObject>, search: String, favorites: Boolean,
+                           lastPlayed: String? = null): List<JSONObject> {
     val term = search.searchKey()
-    return games.filter { game ->
+    val visible = games.filterTo(mutableListOf()) { game ->
         (!favorites || game.optBoolean("favorite")) && (term.isEmpty() || game.name.searchKey().contains(term) ||
             game.optString("kind").searchKey().contains(term) || game.optString("description").searchKey().contains(term))
     }
+    if (lastPlayed != null) {
+        val index = visible.indexOfFirst { it.id == lastPlayed }
+        if (index > 0) visible.add(0, visible.removeAt(index))
+    }
+    return visible
 }
 
 @Composable
-private fun ActivityShortcuts(store: Engine, events: () -> Unit, tables: () -> Unit, tool: ((String) -> Unit)? = null) {
+private fun ActivityShortcuts(store: Engine, events: () -> Unit, tables: () -> Unit, suggest: (() -> Unit)? = null) {
     val count = store.view.list("playTables").size
     val tableLabel = tr(R.string.club_tables) + if (count > 0) " · $count" else ""
     Shortcuts(buildList {
         add(Shortcut(tr(R.string.event_all), LineIcons.Matches, events))
         add(Shortcut(tableLabel, LineIcons.Tables, tables))
-        if (tool != null) {
-            add(Shortcut(tr(R.string.play_ask), LineIcons.Dice) { tool("suggest") })
-            add(Shortcut(tr(R.string.play_lab), LineIcons.Darts) { tool("lab") })
-        }
+        if (suggest != null) add(Shortcut(tr(R.string.play_ask), LineIcons.Dice, suggest))
     }, captions = listOf(tr(R.string.quick_events), tr(R.string.quick_tables) + if (count > 0) " · $count" else "",
-        tr(R.string.quick_ideas), tr(R.string.quick_lab)))
+        tr(R.string.quick_ideas)))
 }
 
 @Composable
 internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit, allMatches: () -> Unit, open: (JSONObject) -> Unit,
                         events: () -> Unit, started: () -> Unit, select: (String) -> Unit) {
     var tool by rememberSaveable { mutableStateOf("") }
+    var search by rememberSaveable { mutableStateOf("") }
+    var favorites by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable(history.recent.isNotEmpty()) { mutableStateOf(false) }
     if (tool.isNotEmpty()) {
         PlayTools(store, tool, { tool = "" }) { tool = ""; started() }
         return
     }
-    var search by rememberSaveable { mutableStateOf("") }
-    var favorites by rememberSaveable { mutableStateOf(false) }
-    var expanded by rememberSaveable(history.recent.isNotEmpty()) { mutableStateOf(false) }
-    val all = sortedByName(store.view, "games")
-    val games = remember(all, search, favorites) { matchingGames(all, search, favorites) }
+    val all = sortedByName(store.view, "games", store.view.optJSONObject("dartsPractice"))
+    val context = LocalContext.current.applicationContext
+    val lastPlayed = remember(history, context) { history.lastPlayed(lastDartsPractice(context)) }
+    val games = remember(all, search, favorites, lastPlayed) { matchingGames(all, search, favorites, lastPlayed) }
     val players = remember(store.view) { store.view.list("players").associateBy { it.id } }
     val teams = remember(store.view) { store.view.list("teams").associateBy { it.id } }
     val term = search.searchKey()
@@ -280,7 +305,7 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
     val columns = if (compact) 1
         else (width.value / (235 * scale)).toInt().coerceIn(1, 4)
     val enabled = !store.busy
-    Page {
+    val catalog: LazyListScope.() -> Unit = {
         if (compact) item("brand") { Brand(compact = true) }
         history.active?.let { active ->
             item("resume") { CardFrame(Modifier.fillMaxWidth()) { MatchShortcut(active, enabled, open, store.gameTheme) } }
@@ -307,19 +332,22 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
         if (expanded && history.recent.isNotEmpty()) item("recent") {
             RecentMatches(history.recent, enabled, open, allMatches)
         }
-        item("shortcuts") { ActivityShortcuts(store, events, tables) { tool = it } }
+        item("shortcuts") { ActivityShortcuts(store, events, tables) { tool = "suggest" } }
         if (games.isNotEmpty() && (matches.isNotEmpty() || people.isNotEmpty())) item { Title(tr(R.string.me_games)) }
         if (games.isEmpty() && matches.isEmpty() && people.isEmpty()) item {
             NoResults(tr(R.string.games_empty)) { search = ""; favorites = false }
         }
         rows(games, columns) { game, modifier ->
+            val practice = game.id == DARTS_PRACTICE
             val launch = remember(game, store.view) {
-                quickStart(game, store.configuration(game.id), players, teams, store.view.list("partyDecks"))
+                if (practice) null else quickStart(game, store.configuration(game.id), players, teams, store.view.list("partyDecks"))
             }
             CardFrame(modifier) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).fillMaxHeight().clickable(enabled, role = Role.Button,
-                        onClickLabel = tr(R.string.game_action, game.name)) { select(game.id) }
+                        onClickLabel = tr(R.string.game_action, game.name)) {
+                        if (practice) tool = "lab" else select(game.id)
+                    }
                         .padding(start = 10.dp, top = 7.dp, bottom = 7.dp),
                         horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
                         Piece(game.id, 44)
@@ -352,6 +380,8 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
             OutlineButton(tr(R.string.me_more), LineIcons.ChevronDown, Modifier.fillMaxWidth()) { limit += 10 }
         }
     }
+    // Keep filters across tabs, but don't restore the old scroll position over a new first game.
+    key(lastPlayed) { Page(catalog) }
 }
 
 internal fun matchingMatches(view: JSONObject, search: String, status: String): List<JSONObject> {

@@ -33,6 +33,7 @@ import { corrections } from './corrections';
 import {
   deletePlayers,
   deleteTeam,
+  favoriteRecord,
   find,
   fork,
   replaceFromCloud,
@@ -207,7 +208,7 @@ export function createSession() {
           if (changed) validateRosterChange(lib);
           break;
         case 'favorite': {
-          const game = find(t.games, id);
+          const game = favoriteRecord(t.games, id);
           save(t.games, {
             ...game,
             favorite: !game.favorite,

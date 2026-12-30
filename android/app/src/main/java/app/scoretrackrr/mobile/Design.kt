@@ -206,7 +206,7 @@ internal fun Shortcuts(actions: List<Shortcut>, captions: List<String> = emptyLi
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val scale = LocalDensity.current.fontScale
         val columns = shortcutColumns(maxWidth, scale)
-        if (actions.size == 4 && captions.size == 4 && columns == 2 && maxWidth >= 280.dp * scale) {
+        if (actions.size > columns && captions.size == actions.size && columns == 2) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 actions.forEachIndexed { index, action ->
                     Surface(onClick = action.open, modifier = Modifier.weight(1f).fillMaxHeight()

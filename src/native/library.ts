@@ -2,6 +2,7 @@ import { priorSetups, type Migration } from './migration';
 import { isSetupPresets } from '#lib/application/setup-presets';
 import { JournalReplay } from '#lib/domain/journal';
 import { gameCatalog } from '#lib/domain/games/catalog';
+import { translate } from '#lib/i18n/index';
 import { normalizePlayerProfile, type PlayerAvatar } from '#lib/domain/players';
 import { activeTeamMembers, normalizeTeamProfile } from '#lib/domain/teams';
 import {
@@ -48,6 +49,22 @@ export type Library = {
   handoffs: Map<string, { id: string; owner: string }>;
 };
 export const tables = (library: Library) => library.data.tables as unknown as Tables;
+
+// Practice has a favorite but no match rules. Only persist its row after the first
+// toggle so opening an older library does not change its cloud snapshot.
+export const dartsPracticeId = 'darts-practice';
+export function favoriteRecord(games: GameRecord[], id: string): GameRecord {
+  if (id !== dartsPracticeId) return find(games, id);
+  return (
+    games.find((game) => game.id === id) ?? {
+      id,
+      slug: id,
+      name: translate('games.names.darts-practice', {}, 'fr'),
+      state: 'available',
+      origin: 'builtin',
+    }
+  );
+}
 
 // Opaque local identifiers, never used for authorization or authentication.
 let sequence = 0;

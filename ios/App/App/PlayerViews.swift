@@ -51,7 +51,11 @@ private enum Editing: Identifiable {
   }
 }
 
-private let swatches = ["#2563eb", "#ea580c", "#059669", "#7c3aed", "#db2777", "#0891b2"]
+private let swatches: [(hex: String, name: String)] = [
+  ("#2563eb", "Blue"), ("#ea580c", "Orange"), ("#059669", "Green"),
+  ("#7c3aed", "Purple"), ("#db2777", "Pink"), ("#0891b2", "Cyan"),
+  ("#e52525", "Red"),
+]
 private let badges = [
   "sun": "sun.max", "moon": "moon", "star": "star", "leaf": "leaf", "dice": "die.face.5",
   "flag": "flag",
@@ -64,7 +68,7 @@ private struct Palette: View {
       Text(L("Color")).font(.footnote.bold())
       TagFlow(gap: 2) {
         ForEach(swatches.indices, id: \.self) { i in
-          let hex = swatches[i]
+          let (hex, name) = swatches[i]
           Button {
             selected = hex
           } label: {
@@ -76,7 +80,7 @@ private struct Palette: View {
               }
               .frame(width: 44, height: 44)
           }.buttonStyle(.plain)
-            .accessibilityLabel(L(["Blue", "Orange", "Green", "Purple", "Pink", "Cyan"][i]))
+            .accessibilityLabel(L(name))
             .accessibilityAddTraits(selected == hex ? .isSelected : [])
         }
       }
@@ -478,7 +482,7 @@ private struct TeamDraw: View {
             let groups: [[String: Any]] = names.indices.prefix(count).map { i in
               [
                 "name": names[i], "members": members(i).map(\.id),
-                "color": swatches[i % swatches.count],
+                "color": swatches[i % swatches.count].hex,
               ]
             }
             if store.run("createTeams", ["groups": groups]) != nil {
@@ -527,7 +531,7 @@ struct PlayerEditor: View {
     self.onSave = onSave
     _name = State(initialValue: player?.name ?? "")
     _picture = StateObject(wrappedValue: ProfilePicture(player: player))
-    _color = State(initialValue: player?.color ?? swatches[0])
+    _color = State(initialValue: player?.color ?? swatches[0].hex)
     _email = State(initialValue: player?.email ?? "")
   }
 
@@ -794,7 +798,7 @@ struct TeamEditor: View {
     self.team = team
     _name = State(initialValue: team?.name ?? "")
     _members = State(initialValue: team?.members ?? members)
-    _color = State(initialValue: team?.color ?? swatches[0])
+    _color = State(initialValue: team?.color ?? swatches[0].hex)
     self.onSave = onSave
   }
 

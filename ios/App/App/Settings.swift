@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsScreen: View {
   @EnvironmentObject private var store: ScoreStore
+  @Environment(\.accentPalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.locale) private var locale
   @AppStorage("dartSoundStyle") private var soundStyle = DartSoundStyle.classic
@@ -69,7 +70,7 @@ struct SettingsScreen: View {
   }
 
   private var heading: some View {
-    PageHeading(icon: Area.settings.symbol, title: L("Settings")).id(store.accent)
+    PageHeading(icon: Area.settings.symbol, title: L("Settings"))
   }
 
   private var categories: some View {
@@ -185,12 +186,12 @@ struct SettingsScreen: View {
       HStack {
         Text(L("Accent color")).font(.footnote.bold())
         Spacer()
-        Text(L(AccentPalette.current.name)).font(.footnote).foregroundStyle(Color.muted)
+        Text(L(palette.name)).font(.footnote).foregroundStyle(Color.muted)
       }
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 0)
       {
         ForEach(AccentPalette.choices) { choice in
-          let selected = store.accent == choice.id
+          let selected = palette.id == choice.id
           Button {
             store.accent = choice.id
           } label: {
@@ -313,7 +314,7 @@ struct SettingsScreen: View {
     _ title: String, _ icon: String, @ViewBuilder content: () -> Content
   ) -> some View {
     VStack(alignment: .leading, spacing: 16) {
-      SectionHeading(title: title, icon: icon).id(store.accent)
+      SectionHeading(title: title, icon: icon)
       content()
     }.card()
   }
@@ -373,7 +374,7 @@ struct SettingsScreen: View {
   private var cloudHelp: String {
     if !store.cloudEnabled {
       return L(
-        "Keep players, teams, favorites and matches in sync on your iPhone and iPad using the same Apple Account."
+        "Sync your library and preferences between your iPhone and iPad using the same Apple Account."
       )
     }
     if !store.cloudLinked {
@@ -509,6 +510,15 @@ private struct TransferSheet: View {
         VStack(alignment: .leading, spacing: 18) {
           direction
           Text(question).font(.title3.bold())
+          if plan.sending {
+            Text(L("This copy includes your preferences, saved game setups and player goals.")).helpText()
+          } else if plan.includesPreferences {
+            Text(
+              L("Your preferences will also be replaced, including announcements, Live Activities and external display settings.")
+            ).helpText()
+          } else {
+            Text(L("This copy has no preferences. Your current settings will be kept.")).helpText()
+          }
           if !plan.newCopy && plan.remote == nil {
             Label(
               L("The iCloud copy is unreadable. Sending will replace it."),

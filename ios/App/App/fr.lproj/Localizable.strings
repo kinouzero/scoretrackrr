@@ -5,6 +5,7 @@
 "0 points" = "0 point";
 "1 point" = "1 point";
 "A copy changed. Check both libraries and try again." = "Une copie a changé. Vérifiez les deux bibliothèques et réessayez.";
+"Sync your library and preferences between your iPhone and iPad using the same Apple Account." = "Synchronisez votre bibliothèque et vos préférences entre votre iPhone et votre iPad avec le même compte Apple.";
 "The library changed. Review your selection and try again." = "La bibliothèque a changé. Vérifiez votre sélection et réessayez.";
 "About" = "À propos";
 "Action %d" = "Action %d";
@@ -113,7 +114,6 @@
 "In progress" = "En cours";
 "Initials" = "Initiales";
 "Keep" = "Garder";
-"Keep players, teams, favorites and matches in sync on your iPhone and iPad using the same Apple Account." = "Synchronisez vos joueurs, équipes, favoris et parties entre votre iPhone et votre iPad avec le même compte Apple.";
 "Keep screen awake" = "Garder l’écran allumé";
 "Kept" = "Gardé";
 "L" = "D";
@@ -233,6 +233,8 @@
 "Match won" = "Partie gagnée";
 "Preview a sound" = "Écouter un effet";
 "Announcements" = "Annonces";
+"This copy has no preferences. Your current settings will be kept." = "Cette copie ne contient pas de préférences. Vos réglages actuels seront conservés.";
+"This copy includes your preferences, saved game setups and player goals." = "Cette copie inclut vos préférences, vos configurations de jeu et les objectifs des joueurs.";
 "Voice" = "Voix";
 "Female" = "Féminine";
 "Male" = "Masculine";
@@ -302,6 +304,7 @@
 "Wins and losses" = "Victoires et défaites";
 "Your Apple Account changed. Turn on iCloud Drive and choose a copy to continue." = "Le compte Apple a changé. Réactivez iCloud Drive et choisissez la copie à conserver.";
 "Your next match starts here." = "La prochaine partie commence ici.";
+"Your preferences will also be replaced, including announcements, Live Activities and external display settings." = "Vos préférences seront aussi remplacées, y compris les réglages des annonces, des activités en direct et de l’écran externe.";
 "Your roll" = "Votre lancer";
 "draws" = "égalités";
 "iCloud is downloading the latest copy." = "iCloud télécharge la dernière copie.";
@@ -388,10 +391,8 @@
 "pt" = "pt";
 "Each team needs two players." = "Chaque équipe doit compter deux joueurs.";
 "Each team needs at least two players. Each match can have up to 12 players." = "Il faut au moins deux joueurs par équipe et au maximum 12 joueurs par rencontre.";
-"Darts lab" = "Espace fléchettes";
 "Darts statistics" = "Statistiques de fléchettes";
 "Could not load darts statistics." = "Impossible de charger les statistiques de fléchettes.";
-"Darts practice" = "Entraînement aux fléchettes";
 "Bob’s 27" = "Bob’s 27";
 "Start with 27 points. Throw three darts at each double from D1 to D20, then the double bull. Add the double’s value for each hit. Miss all three and subtract its value once. Stay at or above zero to win." = "Vous partez avec 27 points. Lancez trois fléchettes par double, de D1 à D20 puis au double bull. Chaque réussite rapporte la valeur du double. Si vous ratez les trois tirs, retirez cette valeur une fois. Terminez sans passer sous zéro pour gagner.";
 "Below zero" = "Score négatif";
@@ -710,6 +711,5 @@
 "Sync off" = "Synchronisation désactivée";
 "Automatic sync" = "Synchronisation automatique";
 "Choose a copy" = "Choisissez une copie";
-"Lab" = "Labo";
 "Choose a profile to see its opponents." = "Choisissez un profil pour voir ses adversaires.";
 "Individual" = "Individuel";

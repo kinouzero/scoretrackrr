@@ -1,6 +1,6 @@
 # Scoretrackrr
 
-Keep score for **32 games** on an iPhone, iPad, Android phone or tablet. Save players and teams, play offline and pick up a match where you left off. You can play without a Scoretrackrr account.
+Keep score for **32 games** and practice darts on an iPhone, iPad, Android phone or tablet. Save players and teams, play offline and pick up a match where you left off. You can play without a Scoretrackrr account.
 
 - **iPhone and iPad** · [Install the beta with TestFlight](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#try-the-beta-on-iphone-or-ipad) when enrollment is open.
 - **Android** · [Join a Google Play test by invitation or install the signed APK from GitHub](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#android-phones-and-tablets) when a build is available. You can also [build a test APK](CONTRIBUTING.md#mobile-builds).
@@ -10,7 +10,7 @@ Keep score for **32 games** on an iPhone, iPad, Android phone or tablet. Save pl
 
 ## Moving to 0.3.0
 
-Version 0.3.0 has new native screens for iOS, iPadOS and Android. All 32 games run on the device. X01 and Cricket can connect directly to a GranBoard 3s over Bluetooth.
+Version 0.3.0 has new native screens for iOS, iPadOS and Android. All 32 games run on the device. X01, Cricket and Darts practice can connect directly to a GranBoard 3s over Bluetooth.
 
 **Coming from the 0.2.0 beta?** The 0.3.0 app has a separate library. Keep the old app installed if you still need its scores.
 
@@ -18,11 +18,13 @@ Version 0.3.0 has new native screens for iOS, iPadOS and Android. All 32 games r
 
 Sync is optional. On iPhone and iPad, use iCloud Drive with the same Apple Account. On Android, sign in with the same Google Account to use Scoretrackrr’s private space in Google Drive.
 
+iCloud also syncs your app preferences, favorite setups, playing order and match goals. For example, change the accent color on your iPhone and your iPad will use it after the next sync. On Android, these settings stay on each device.
+
 In **Settings → iCloud** or **Settings → Google Drive**, [choose which library to keep](https://github.com/kinouzero/scoretrackrr/wiki/Backups#set-up-sync) and confirm the first transfer on each device. **Sending replaces the cloud copy. Retrieving replaces the local copy.** After setup, changes sync automatically while the app is open and no match is active. If both copies change, sync pauses for you to choose one. The app never merges them.
 
 ## Start playing
 
-Scoretrackrr opens on **Games**. If a match is in progress, tap the play button beside it to continue.
+Scoretrackrr opens on **Games**. Your last game appears first, followed by the other games in alphabetical order. If a match is in progress, tap the play button beside it to continue.
 
 1. Open **Players** to add names. Use **Teams** to share a score or **Groups** to save a regular lineup.
 2. In **Games**, search for a game and tap its name. Check **Match settings**, select the participants and arrange the playing order. Tap **Create match** at the bottom.
@@ -49,7 +51,7 @@ Tap the lightning bolt next to a game to reuse a lineup. Tap **Rematch** after a
 
 Open **Games → Ideas** (also called **What shall we play?**) and select the people at the table and your available time. Start a suggested game with that lineup, or build balanced teams from four or more players. People can join or leave a game night between matches. Share the podium when you finish.
 
-- [Darts lab](https://github.com/kinouzero/scoretrackrr/wiki/Darts#darts-lab) includes Around the Clock, Shanghai, Killer, Halve-It and Baseball. See your practice history, play an adaptive opponent or try a timed light challenge with a GranBoard. Open **Stats → General → Darts** for X01 and Cricket averages, finishes and hit maps.
+- Open **Games → [Darts practice](https://github.com/kinouzero/scoretrackrr/wiki/Darts)** for Around the Clock, Shanghai, Killer, Halve-It and Baseball. See your practice history, play an adaptive opponent or try a timed light challenge with a GranBoard. Open **Stats → General → Darts** for X01 and Cricket averages, finishes and hit maps.
 - [Seasons and awards](https://github.com/kinouzero/scoretrackrr/wiki/Stats#seasons-and-awards) compares results within one game and date range. Open a match to see how the lead changed.
 - [Live scores](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#live-scores) can appear on a connected display or on your lock screen. On supported iPhones, you can also follow the match in the Dynamic Island. In **Settings**, choose from ten accent colors, six game themes, five darts sound styles including Sitcom and [a female or male announcer](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#choose-the-announcer). Choose a personality and listen to a sample before you play. Spoken scores and confirmed voice commands are optional.
 

@@ -216,7 +216,8 @@ internal fun DriveSettings(store: Engine) {
         }
         val canSend = drive.linked || listOf("players", "teams", "matches").any {
             store.view.list(it).isNotEmpty()
-        } || store.view.list("games").any { it.optBoolean("favorite") }
+        } || store.view.list("games").any { it.optBoolean("favorite") } ||
+            store.view.optJSONObject("dartsPractice")?.optBoolean("favorite") == true
         if (canSend) {
             SoftButton(tr(R.string.drive_send), LineIcons.Upload, Modifier.fillMaxWidth(), enabled) {
                 drive.prepare(true)

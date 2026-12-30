@@ -1,6 +1,15 @@
 import Foundation
 import JavaScriptCore
 
+struct GameListing: Decodable, Identifiable {
+  let id: String
+  let name: String
+  let kind: String
+  let description: String
+  let favorite: Bool
+  var matchGame: Game?
+}
+
 struct Game: Decodable, Identifiable {
   let id: String
   let name: String
@@ -15,6 +24,11 @@ struct Game: Decodable, Identifiable {
   let maxLegsPerSet: Int?
   let surprisesMax: Int?
   var quickId: String?
+
+  var listing: GameListing {
+    GameListing(
+      id: id, name: name, kind: kind, description: description, favorite: favorite, matchGame: self)
+  }
 
   func quickStart(in library: Library, defaults: UserDefaults = .standard) -> [String: Any]? {
     if let config = defaults.dictionary(forKey: "setup." + id) as? [String: String],
@@ -519,6 +533,7 @@ struct Library: Decodable {
   let results: [MatchResult]
   let byGame: [String: Ranking]
   let games: [Game]
+  var dartsPractice: GameListing?
   let players: [Player]
   let teams: [Team]
   var matches: [MatchRecord]
@@ -552,7 +567,8 @@ struct Library: Decodable {
   // Only an already-linked device can propagate deletion of its last saved item.
   func maySendToCloud(linked: Bool) -> Bool {
     linked || !players.isEmpty || !teams.isEmpty || !matches.isEmpty
-      || games.contains(where: \.favorite) || competitions?.isEmpty == false
+      || games.contains(where: \.favorite) || dartsPractice?.favorite == true
+      || competitions?.isEmpty == false
   }
 }
 

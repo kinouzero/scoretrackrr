@@ -33,7 +33,7 @@ After `pnpm build`, run `bash scripts/test-mobile-ui.sh ios` or `bash scripts/te
 - For iOS, install a simulator runtime compatible with iPhone 17e.
 - For Android, set `ANDROID_HOME`, install the emulator and the API 36 Google APIs system image for your CPU. Port 5580 must be free. Set `UI_EMULATOR_PORT` to choose another even port.
 
-These checks run in the existing validation jobs on version tags and manual builds. A failed check blocks publication.
+Manual builds and version tags run both device checks. The Android emulator test must pass before publishing the GitHub release or Android packages. The iPhone simulator test must pass before signing and uploading to TestFlight.
 
 ### Upgrade and sync checks
 
@@ -134,7 +134,9 @@ Use synthetic data and native screenshot tools on the simulator and emulator. Up
 
 The CI workflow runs extended CodeQL checks on `master`, pull requests and a weekly schedule. Leave GitHub's default CodeQL setup off when this workflow is active. The Android analysis builds the scoring engine, app, unit tests and instrumentation tests. Only that job uses `-Pcodeql` to select Kotlin and Compose 2.4.20 for [extractor compatibility](https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/). Regular checks and packages use 2.5.0.
 
-Wait for `master` to pass before pushing the release tag. The iOS archive and upload require the `xcode-27` runner. If GitHub reports that no runner acquired a job and no steps ran, retry only that job with `gh run rerun RUN_ID --job JOB_ID`. Check the step logs before retrying any job that started a delivery.
+Check the shared and Android jobs on `master` before pushing the release tag. Investigate any failed checks. A Mac waiting for capacity does not block Android distribution. On a release tag, one `xcode-27` runner handles Swift tests, the simulator, the release archive, signing and upload. Branches, pull requests and manual runs keep a separate unsigned iOS check.
+
+If GitHub reports that no runner acquired a job and no steps ran, retry only that job with `gh run rerun RUN_ID --job JOB_ID`. Check the step logs before retrying any job that started a delivery. A failed Apple job can coexist with a successful Android release. Check each channel before retrying.
 
 ## Releases
 

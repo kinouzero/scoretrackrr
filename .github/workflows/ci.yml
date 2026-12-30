@@ -139,7 +139,8 @@ jobs:
 
   ios:
     name: Verify iPhone and iPad archive
-    if: github.event_name != 'schedule'
+    # Release tags run the Swift and simulator tests on the Mac that signs the app.
+    if: github.event_name != 'schedule' && (github.event_name != 'push' || github.ref_type != 'tag')
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -152,14 +153,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm mobile:ios
       - name: Test scoring, undo and resume on a disposable simulator
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 15
-        run: |
-          bash scripts/test-mobile-ui.sh ios
+        run: bash scripts/test-mobile-ui.sh ios
 
   publish:
     name: Create GitHub release
-    needs: [verify, android, ios]
+    needs: [verify, android]
     if: ${{ needs.verify.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -352,12 +352,12 @@ jobs:
         run: node scripts/google-play-internal.mts
 
   testflight:
-    name: Sign and upload the tagged iPhone and iPad build
+    name: Verify, sign and upload the tagged iPhone and iPad build
     needs: [verify, publish]
     if: github.event_name == 'push' && needs.verify.outputs.publish == 'true'
     runs-on: xcode-27
     environment: testflight
-    timeout-minutes: 55
+    timeout-minutes: 75
     permissions:
       actions: read
       contents: read
@@ -379,6 +379,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm mobile:build
+      - name: Test the Swift app and scoring engine
+        run: bash ios/Tests/run.sh
+      - name: Test scoring, undo and resume on a disposable simulator
+        timeout-minutes: 15
+        run: bash scripts/test-mobile-ui.sh ios
       - name: Recheck the remote tag and master before signing
         run: |
           git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"

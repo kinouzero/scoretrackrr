@@ -147,6 +147,7 @@ internal fun SettingsScreen(store: Engine) {
                     DartSoundStyle.entries.map { it.code to tr(it.label) }) { store.preference("soundStyle", it) }
                 if (store.soundStyle == DartSoundStyle.Sitcom) {
                     var expanded by remember { mutableStateOf(false) }
+                    Muted(tr(R.string.quote_rotation))
                     Box {
                         OutlineButton(tr(R.string.preview_sitcom), LineIcons.Play) { expanded = true }
                         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
@@ -237,10 +238,10 @@ internal fun SettingsScreen(store: Engine) {
 
 @Composable
 private fun AccentSelector(store: Engine) {
-    val active = Accent.entries.firstOrNull { it.code == store.accent } ?: Accent.Blue
+    val active = Accent.entries.firstOrNull { it.code == store.accent }
     val dark = MaterialTheme.colorScheme.night
     Column(Modifier.selectableGroup()) {
-        FieldLabel(tr(R.string.accent_color) + " · " + tr(active.label))
+        FieldLabel(tr(R.string.accent_color) + if (active == null) "" else " · " + tr(active.label))
         FlowRow(maxItemsInEachRow = 5, modifier = Modifier.fillMaxWidth()) {
             for (accent in Accent.entries) {
                 val selected = active == accent
@@ -257,5 +258,8 @@ private fun AccentSelector(store: Engine) {
                 }
             }
         }
+    }
+    CustomColorPicker(store.accent.asColor() ?: active?.light ?: Accent.Blue.light) {
+        store.preference("accent", it)
     }
 }

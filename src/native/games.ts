@@ -232,10 +232,6 @@ export function controls(
         ...data.metadata,
         [active]: { ...data.metadata?.[active], member: player.displayName },
       };
-      data.details = {
-        ...data.details,
-        [active]: [player.displayName, data.details?.[active]].filter(Boolean).join(' · '),
-      };
     }
   }
   return {

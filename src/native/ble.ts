@@ -152,6 +152,7 @@ export function receive(lib: Library, match: MatchRecord, frame: string, previou
   let visit = previous.id === m.id ? previous : resetVisit(m.id);
   let progress: VisitProgress | undefined;
   let sound: string | undefined;
+  let turnChanged = false;
   const boardWrites: number[][] = [];
   const illuminated = () => {
     const state = current(lib, m);
@@ -168,6 +169,7 @@ export function receive(lib: Library, match: MatchRecord, frame: string, previou
     m = append(lib, m, [record(owner, { sector: hit.sector, multiplier: hit.multiplier })]);
     const state = current(lib, m);
     const after = state.leg;
+    if (after.status === 'finished') turnChanged = false;
     const result = dartsFeedback(
       leg,
       after,
@@ -207,6 +209,8 @@ export function receive(lib: Library, match: MatchRecord, frame: string, previou
         )
           continue;
         const { leg, owner, view } = current(lib, m);
+        // A button and the next throw can arrive in the same notification.
+        turnChanged = leg.status === 'in_progress';
         if (leg.status === 'finished') {
           m = append(lib, m, commands(m, view, 'nextLeg', {}));
         } else if (!visit.locked) {
@@ -227,5 +231,5 @@ export function receive(lib: Library, match: MatchRecord, frame: string, previou
       }
     }
   }
-  return { match: m, visit, boardWrites, sound };
+  return { match: m, visit, boardWrites, sound, turnChanged };
 }

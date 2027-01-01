@@ -307,6 +307,7 @@ private fun DartSide(p: JSONObject, turn: DartsTurn, live: Boolean, compact: Boo
             Text(p.rankedName, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 16.sp, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
         }
+        TeamMembers(p, muted, active = live && selected)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             Text(p.getString("score"), fontWeight = FontWeight.Black, fontSize = 27.sp)

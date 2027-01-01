@@ -2,7 +2,7 @@ import { statePatch } from './state-patch';
 import { mergePlayers, MergeConflict } from './merge';
 import { BackupLimitError } from '#lib/storage/backup';
 import { dartsLab } from './darts-lab';
-import { dartAudience } from './board';
+import { dartAudience, scorecard } from './board';
 export { createCameraAnalyzer } from './optics';
 import { remoteScore } from './remote';
 import { dealCards, manageDeck, playCard, pruneDeals, reconcileCards } from './party';
@@ -141,7 +141,10 @@ export function createSession() {
       if (!current && op !== 'init') throw new Error('init required');
       if (op === 'insights') return JSON.stringify({ ok: true, ...insights(current!, req) });
       if (op === 'dartsLab')
-        return JSON.stringify({ ok: true, lab: dartsLab(current!, req.action, values, req.data) });
+        return JSON.stringify({
+          ok: true,
+          lab: dartsLab(current!, req.action, values, lang, req.data),
+        });
       // Periodic sync needs only the portable bytes. Rendering would duplicate avatars and scores.
       if (op === 'snapshot') return JSON.stringify({ ok: true, export: portable(current!) });
       const read =
@@ -155,6 +158,7 @@ export function createSession() {
       let nextVisit = visit;
       let boardWrites: number[][] | undefined;
       let sound: string | undefined;
+      let turnChanged = false;
       let match: MatchRecord | undefined;
       let original: MatchRecord | undefined;
       let savedId: string | undefined;
@@ -320,6 +324,7 @@ export function createSession() {
                   nextVisit = result.visit;
                   boardWrites = result.boardWrites;
                   sound = result.sound;
+                  turnChanged = result.turnChanged;
                   if (match === m) lib.data.exportedAt = current!.data.exportedAt;
                   break;
                 }
@@ -381,6 +386,7 @@ export function createSession() {
               validateRecord(m.status === 'in_progress');
               if (req.action === 'handoff') {
                 nextVisit = releaseVisit(lib, m);
+                turnChanged = true;
                 lib.data.exportedAt = current!.data.exportedAt;
                 match = m;
                 break;
@@ -403,6 +409,7 @@ export function createSession() {
               if (match === m && changed) lib.data.exportedAt = current!.data.exportedAt;
               boardWrites = response.boardWrites;
               sound = response.sound;
+              turnChanged = response.turnChanged;
               break;
             }
             default:
@@ -431,6 +438,16 @@ export function createSession() {
         (op === 'board' && sound && sound !== 'next') ||
         (op === 'remote' && req.action === 'score') ||
         (op === 'score' && req.action !== 'handoff');
+      let audienceSound: string | undefined;
+      if (throwRecorded && match?.rulesSnapshot.gameId === 'darts') {
+        const view = journal(lib, match);
+        audienceSound = dartAudience(match, view);
+        // Manual and spoken scores pass play immediately. Board hits wait for a handoff.
+        if (op !== 'board') {
+          const completed = scorecard(match, view).completedVisit;
+          turnChanged = !!completed && !completed.finish;
+        }
+      }
       const output = JSON.stringify({
         ok: true,
         state: delta ? undefined : state,
@@ -451,10 +468,8 @@ export function createSession() {
         ),
         boardWrites,
         sound,
-        audienceSound:
-          throwRecorded && match?.rulesSnapshot.gameId === 'darts'
-            ? dartAudience(match, journal(lib, match))
-            : undefined,
+        audienceSound,
+        turnChanged: turnChanged || undefined,
       });
       // Commit only after the entire transaction, including all score rows, validates.
       if (state) savedState = req.compactState ? state : undefined;

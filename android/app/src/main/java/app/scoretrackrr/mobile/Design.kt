@@ -83,13 +83,16 @@ internal fun scoreColors(dark: Boolean, accent: String, gameTheme: String = "sta
             surfaceContainer = Color(0xFF303439), outlineVariant = Color(0xFF474B50))
         GameTheme.Standard -> baseColors(dark)
     }
+    val custom = accent.asColor()
     val primary = when {
+        custom != null -> custom.readable(colors.night)
         !colors.night -> palette.light
         // The brighter green and teal playing surfaces need a lighter red for small text.
         palette == Accent.Red && (theme == GameTheme.Felt || theme == GameTheme.Lagoon) -> Color(0xFFFF675E)
         else -> palette.dark
     }
-    val container = if (colors.night) palette.shade else palette.tint
+    val container = if (colors.night) custom?.mixed(Color(0xFF101A29), .85f) ?: palette.shade
+        else custom?.mixed(Color.White, .90f) ?: palette.tint
     return colors.copy(primary = primary, onPrimary = if (colors.night) Color(0xFF101C2D) else Color.White,
         primaryContainer = container, onPrimaryContainer = primary,
         secondaryContainer = container, onSecondaryContainer = primary)

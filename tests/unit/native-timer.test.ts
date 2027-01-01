@@ -60,14 +60,14 @@ it('freezes the fractional second across match pause and resumes only on explici
   const resumed = play('resume');
   expect(resumed.timer).toBeUndefined();
   expect(resumed.seconds).toBe(8);
-  expect(active(resumed)?.detail).toBe('Alice');
+  expect(active(resumed)?.member).toBe('Alice');
   expect(timer('startTimer').deadline).toBe(Date.now() + 7500);
   vi.advanceTimersByTime(7500);
   const expired = play('match');
   expect(expired.timer).toBe(0);
   expect(expired.hint).toBe('3 cards remaining · Time’s up!');
   expect(actions(expired)).toEqual(['score', 'resetTimer']);
-  expect(active(score(0))?.detail).toBe('Cora');
+  expect(active(score(0))?.member).toBe('Cora');
   const corrected = play('undo');
   expect(corrected.seconds).toBe(0);
   expect(actions(corrected)).toEqual(['score', 'resetTimer']);
@@ -91,7 +91,7 @@ it.each(['score', 'resetTimer'])(
     expect(undone.round).toContain('Round 1');
     expect(undone.seconds).toBe(8);
     expect(undone.deadline).toBeUndefined();
-    expect(active(undone)?.detail).toBe('Alice');
+    expect(active(undone)?.member).toBe('Alice');
     vi.advanceTimersByTime(30000);
     expect(reopen().seconds).toBe(8);
     expect(timer('startTimer').deadline).toBe(Date.now() + 7500);

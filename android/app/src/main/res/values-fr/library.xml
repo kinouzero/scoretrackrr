@@ -40,11 +40,11 @@
     <string name="teams_save_batch">Enregistrer les équipes</string>
     <string name="teams_search">Rechercher une équipe</string>
     <string name="teams_no_results">Aucune équipe ne correspond à cette recherche.</string>
-    <string name="teams_draw_title">À vous de laisser faire le hasard</string>
+    <string name="teams_draw_title">Tirage des équipes</string>
     <string name="teams_draw">Répartir les joueurs</string>
     <string name="teams_team_size">Joueurs par équipe</string>
-    <string name="teams_preview">Composition proposée</string>
-    <string name="teams_invalid_distribution">Sélectionnez des joueurs distincts, au moins deux équipes complètes, sans joueur restant (32 équipes et 256 joueurs maximum).</string>
+    <string name="teams_preview">Équipes proposées</string>
+    <string name="teams_invalid_distribution">Choisissez les joueurs et la taille des équipes pour former 2 à 32 équipes de même taille.</string>
     <string name="teams_generated_name">Équipe %1$d</string>
     <string name="teams_generated_label">Nom de l’équipe %1$d</string>
     <string name="matches_delete_help">La partie et tous ses scores seront supprimés définitivement. Les joueurs et les équipes seront conservés.</string>
@@ -84,13 +84,17 @@
     <string name="sound_arcade">Arcade</string>
     <string name="sound_percussion">Percussions</string>
     <string name="sound_crystal">Cristal</string>
-    <string name="sound_sitcom">Sitcom</string>
+    <string name="sound_sitcom">Public</string>
+    <string name="quote_rotation">3 extraits par action, en ordre aléatoire.</string>
     <string name="sound_bull">Bull</string>
     <string name="sound_high">Gros score</string>
     <string name="sound_maximum">Score maximal</string>
+    <string name="sound_miss">Raté</string>
+    <string name="sound_bust">Bust</string>
+    <string name="sound_turn">Changement de tour</string>
     <string name="sound_leg_win">Manche gagnée</string>
     <string name="sound_win">Partie gagnée</string>
-    <string name="preview_sitcom">Écouter un effet</string>
+    <string name="preview_sitcom">Écouter une réaction</string>
     <string name="language_label">Langue de l’application</string>
     <string name="theme_label">Thème</string>
     <string name="about_github">Code source sur GitHub</string>
@@ -124,4 +128,9 @@
     <string name="setup_standard">Règles classiques</string>
     <string name="setup_individual">Individuel</string>
     <string name="match_total">Total</string>
+    <string name="custom_color">Couleur personnalisée</string>
+    <string name="color_hue">Teinte</string>
+    <string name="color_saturation">Saturation</string>
+    <string name="color_brightness">Luminosité</string>
+    <string name="color_hex">Code hexadécimal</string>
 </resources>

@@ -89,6 +89,10 @@ struct CloudPreferences: Codable, Equatable, Sendable {
     Announcer.preference("fr"): AnnouncementVoice.allCases.map(\.rawValue),
     Announcer.preference("en"): AnnouncementVoice.allCases.map(\.rawValue),
   ]
+  private static func validChoice(_ key: String, _ value: String) -> Bool {
+    choices[key]?.contains(value) == true || (key == "accent" && RGBColor(hex: value) != nil)
+  }
+
   private static let switches = [
     "sounds": true, "haptics": true, "announcementReplies": true,
     "leftHanded": false, "spokenScores": false, "liveScores": false,
@@ -146,8 +150,8 @@ struct CloudPreferences: Codable, Equatable, Sendable {
   init(_ defaults: UserDefaults, library: Library) {
     selections = Dictionary(
       uniqueKeysWithValues: Self.choices.map { key, choices in
-        let value = defaults.string(forKey: key)
-        return (key, choices.first { $0 == value } ?? choices[0])
+        let value = defaults.string(forKey: key) ?? choices[0]
+        return (key, Self.validChoice(key, value) ? value : choices[0])
       })
     flags = Dictionary(
       uniqueKeysWithValues: Self.switches.map { key, fallback in
@@ -175,7 +179,7 @@ struct CloudPreferences: Codable, Equatable, Sendable {
 
   fileprivate var isValid: Bool {
     selections.count == Self.choices.count
-      && selections.allSatisfy { Self.choices[$0.key]?.contains($0.value) == true }
+      && selections.allSatisfy { Self.validChoice($0.key, $0.value) }
       && (flags.keys == Self.switches.keys || Set(flags.keys) == Set(Self.switches.keys).subtracting(["outdoorMode"]))
       && (namedSetups ?? [:]).values.allSatisfy { presets in
         presets.count <= NamedSetup.limit

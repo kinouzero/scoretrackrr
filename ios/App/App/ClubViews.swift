@@ -1,5 +1,37 @@
 import SwiftUI
 
+struct SelectionRows: View {
+  let choices: [Choice]
+  let maximum: Int
+  @Binding var selected: Set<String>
+
+  var body: some View {
+    HStack {
+      Text("\(selected.count) / \(maximum)").monospacedDigit()
+      Spacer()
+      Button {
+        selected.removeAll()
+      } label: { Label(L("Clear selection"), systemImage: "xmark.circle") }
+        .buttonStyle(.borderless).disabled(selected.isEmpty)
+    }
+    ForEach(choices) { choice in
+      let picked = selected.contains(choice.id)
+      Button {
+        if picked { selected.remove(choice.id) } else { selected.insert(choice.id) }
+      } label: {
+        HStack {
+          Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+            .foregroundStyle(Color.ocean).accessibilityHidden(true)
+          Text(choice.name)
+          Spacer()
+        }.frame(minHeight: 44).contentShape(Rectangle())
+      }.buttonStyle(.plain)
+        .accessibilityAddTraits(picked ? .isSelected : [])
+        .disabled(!picked && selected.count >= maximum)
+    }
+  }
+}
+
 private struct SelectionList: View {
   @Environment(\.dismiss) private var dismiss
   let title: String
@@ -16,29 +48,7 @@ private struct SelectionList: View {
           Text(L("Leave this list empty to suggest and vote on all games."))
             .font(.subheadline).foregroundStyle(.secondary)
         }
-        HStack {
-          Text("\(selected.count) / \(maximum)").monospacedDigit()
-          Spacer()
-          Button {
-            selected.removeAll()
-          } label: { Label(L("Clear selection"), systemImage: "xmark.circle") }
-            .buttonStyle(.borderless).disabled(selected.isEmpty)
-        }
-        ForEach(choices) { choice in
-          let picked = selected.contains(choice.id)
-          Button {
-            if picked { selected.remove(choice.id) } else { selected.insert(choice.id) }
-          } label: {
-            HStack {
-              Image(systemName: picked ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(Color.ocean).accessibilityHidden(true)
-              Text(choice.name)
-              Spacer()
-            }.frame(minHeight: 44).contentShape(Rectangle())
-          }.buttonStyle(.plain)
-            .accessibilityAddTraits(picked ? .isSelected : [])
-            .disabled(!picked && selected.count >= maximum)
-        }
+        SelectionRows(choices: choices, maximum: maximum, selected: $selected)
       }
       .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
       .toolbar {

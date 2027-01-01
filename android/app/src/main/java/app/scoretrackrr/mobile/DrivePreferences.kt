@@ -36,10 +36,13 @@ private fun validateSetup(setup: JSONObject) {
         (0 until order.length()).any { order.opt(it) !is String }) invalidPreferences()
 }
 
+private fun validChoice(key: String, options: List<String>, value: String) =
+    value in options || (key == "accent" && value.asColor() != null)
+
 private fun readPreferences(data: JSONObject): Map<String, Any> = buildMap {
     for ((key, options) in choices) {
         val value = data.opt(key) as? String ?: invalidPreferences()
-        if (value !in options) invalidPreferences()
+        if (!validChoice(key, options, value)) invalidPreferences()
         put(key, value)
     }
     for (key in switches.keys) put(key, data.opt(key) as? Boolean ?: invalidPreferences())
@@ -101,7 +104,10 @@ private fun setup(raw: Any?): JSONObject? {
 internal fun driveSettings(
     view: JSONObject, source: Map<String, *>, local: Map<String, *> = emptyMap<String, Any>()
 ): Map<String, Any?> = buildMap {
-    for ((key, options) in choices) put(key, options.firstOrNull { it == source[key] } ?: options.first())
+    for ((key, options) in choices) {
+        val value = source[key] as? String
+        put(key, value?.takeIf { validChoice(key, options, it) } ?: options.first())
+    }
     for ((key, fallback) in switches) put(key, source[key] as? Boolean ?: fallback)
     val players = view.list("players")
     val teams = view.list("teams")

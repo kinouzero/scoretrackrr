@@ -81,17 +81,32 @@ private enum Drill: String, CaseIterable {
   }
 }
 
+private struct PracticeActionLabel: LabelStyle {
+  let stacked: Bool
+
+  func makeBody(configuration: Configuration) -> some View {
+    let layout = stacked ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 7))
+    return layout {
+      configuration.icon.font(.body.weight(.medium))
+      configuration.title.font(stacked ? .caption.bold() : .footnote.bold())
+        .minimumScaleFactor(0.85)
+    }
+  }
+}
+
 struct DartsLab: View {
-  let title: String
+  let game: GameListing
   @EnvironmentObject private var store: ScoreStore
   @EnvironmentObject private var board: GranBoard
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var textSize
+  @AppStorage("gameTheme") private var theme = GameTheme.standard
+  @State private var keepAwake = false
   @AppStorage("dartsPractice.v1") private var saved = ""
   @State private var ghosts = [DartLabView.Ghost]()
   @State private var coaches = [DartLabView.Coach]()
   @State private var ghostID = ""
   @State private var coachID = ""
-  @State private var session: DartLabView.Practice?
+  private var session: DartLabView.Practice? { store.practiceSession }
   @State private var drill = Drill.clock.rawValue
   @State private var seconds = "0"
   @State private var level = "progressive"
@@ -121,45 +136,78 @@ struct DartsLab: View {
     store.library.active == nil && store.openMatch == nil && (board.matchID == nil || ownsBoard)
   }
 
+  private var active: Bool { session?.status == "active" }
+
   var body: some View {
-    NavigationStack {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 14) {
-          if failed {
-            Label(
-              L("Cannot load this entry. Try again or start a new session."),
-              systemImage: "exclamationmark.triangle"
-            )
-            .foregroundStyle(Color.negative)
+    VStack(spacing: 0) {
+      header
+      GeometryReader { area in
+        let wide = session != nil && PageLayout.wide(area.size.width - 28, textSize)
+        ScrollView {
+          VStack(alignment: .leading, spacing: 14) {
+            if failed {
+              Label(
+                L("Cannot load this entry. Try again or start a new session."),
+                systemImage: "exclamationmark.triangle"
+              ).foregroundStyle(Color.negative)
+            }
+            if let session { practice(session, wide: wide) } else { setup }
+            if historyFailed {
+              Text(L("Practice history is unavailable.")).foregroundStyle(Color.negative)
+            }
+            if !active, let history, !history.points.isEmpty {
+              PracticeHistory(history: history)
+            }
           }
-          if let session { practice(session) } else { setup }
-          if historyFailed {
-            Text(L("Practice history is unavailable.")).foregroundStyle(Color.negative)
-          }
-          if session?.status != "active", let history, !history.points.isEmpty {
-            PracticeHistory(history: history)
-          }
-        }.frame(maxWidth: 650).page()
-      }.id(session?.mode ?? "setup")
-        .background(Color.canvas)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .confirmationAction) {
-            Button(L("Done")) { dismiss() }
-          }
-        }
+          .frame(maxWidth: wide ? .infinity : 650).frame(maxWidth: .infinity).page()
+        }.id(session?.mode ?? "setup")
+      }
+    }
+    .background {
+      Color.canvas
+      if theme != .standard { theme.gradient.opacity(0.06) }
     }
     .onAppear {
       if players.isEmpty, let id = store.primaryPlayerID { players = [id] }
       if !saved.isEmpty { send("resume") }
     }
     .onChange(of: available) { if !$0 { stop() } }
-    .onDisappear { stop() }
+    .onChange(of: keepAwake && active && store.foreground) {
+      UIApplication.shared.isIdleTimerDisabled = $0
+    }
+    .onDisappear {
+      UIApplication.shared.isIdleTimerDisabled = false
+      stop()
+    }
     .alert(L("Replace this practice session?"), isPresented: $confirm) {
       Button(L("Keep practicing"), role: .cancel) {}
       Button(L("New session"), role: .destructive) { reset() }
     }
+  }
+
+  private var header: some View {
+    HStack(spacing: 10) {
+      GameIcon(id: game.id, size: 40)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(game.name).font(.headline).accessibilityAddTraits(.isHeader)
+        if session != nil {
+          Text(mode.title).font(.subheadline.bold()).foregroundStyle(Color.ocean)
+        }
+      }
+      Spacer(minLength: 0)
+      if active {
+        Button { keepAwake.toggle() } label: {
+          Label(L("Keep screen awake"), systemImage: keepAwake ? "sun.max.fill" : "sun.max")
+            .labelStyle(.iconOnly)
+        }.buttonStyle(ScoreButton(primary: keepAwake)).frame(width: 44)
+          .accessibilityValue(keepAwake ? L("On") : L("Off"))
+      }
+      Button { store.practiceOpen = false } label: {
+        Label(L("Done"), systemImage: "xmark").labelStyle(.iconOnly)
+      }.buttonStyle(ScoreButton()).frame(width: 44)
+    }
+    .frame(maxWidth: 1120).padding(.horizontal, 14).padding(.vertical, 6)
+    .frame(maxWidth: .infinity).background(.regularMaterial)
   }
 
   private func send(_ action: String, _ values: [String: String] = [:]) {
@@ -174,7 +222,6 @@ struct DartsLab: View {
       }
       guard let session = result.session, let data = result.data else { return }
       saved = data
-      self.session = session
       drill = session.mode
       if mode.bot { level = session.progressive ? "progressive" : String(session.level) }
       if session.status != "active" || action == "undo" { loadHistory(data: data) }
@@ -201,7 +248,7 @@ struct DartsLab: View {
   private func reset() {
     stop()
     saved = ""
-    session = nil
+    store.practiceSession = nil
     failed = false
   }
 
@@ -223,21 +270,21 @@ struct DartsLab: View {
     board.toggle(token)
   }
 
-  @ViewBuilder private var boardControls: some View {
-    if available {
-      Button(action: toggle) {
-        Label(
-          connection.connecting
-            ? L("Connecting…") : connection == .connected ? L("Disconnect") : L("GranBoard"),
-          systemImage: connection == .connected
-            ? "checkmark.circle.fill" : "dot.radiowaves.left.and.right")
-      }.buttonStyle(ActionStyle(primary: connection.controlsScoring))
-      if connection == .failed {
-        Text(L("Could not connect. Check Bluetooth and permissions.")).foregroundStyle(
-          Color.negative)
-      }
-    } else {
+  private var boardButton: some View {
+    Button(action: toggle) {
+      Label(
+        connection.connecting
+          ? L("Connecting…") : connection == .connected ? L("Disconnect") : L("GranBoard"),
+        systemImage: connection == .connected
+          ? "checkmark.circle.fill" : "dot.radiowaves.left.and.right")
+    }.buttonStyle(ScoreButton(primary: connection.controlsScoring))
+  }
+
+  @ViewBuilder private var boardNotice: some View {
+    if !available {
       Text(L("Pause your match to use the board for practice.")).helpText()
+    } else if connection == .failed {
+      Text(L("Could not connect. Check Bluetooth and permissions.")).foregroundStyle(Color.negative)
     }
   }
 
@@ -413,7 +460,10 @@ struct DartsLab: View {
         }
       }
     }.card()
-    if !missing || ownsBoard { boardControls }
+    if !missing || ownsBoard {
+      if available { boardButton }
+      boardNotice
+    }
     Button {
       send(
         "start",
@@ -434,16 +484,61 @@ struct DartsLab: View {
       .helpText()
   }
 
-  @ViewBuilder private func practice(_ round: DartLabView.Practice) -> some View {
-    let active = round.status == "active"
-    let rival = mode == .ghost ? (round.source ?? L("Ghost opponent")) : L("Computer")
-    VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        Text(mode.title).font(.headline)
-        Spacer()
-        if active, let deadline = round.deadline {
-          Countdown(end: Date(timeIntervalSince1970: deadline / 1000)) { send("resume") }
+  @ViewBuilder private func practice(_ round: DartLabView.Practice, wide: Bool) -> some View {
+    let manual = active && !connection.controlsScoring
+    ShortcutGrid(compact: !textSize.isAccessibilitySize) {
+      if active || (round.darts > 0 && round.status != "expired") {
+        Button { send("undo") } label: {
+          Label(L("Undo"), systemImage: "arrow.uturn.backward")
+        }.buttonStyle(ScoreButton()).disabled(round.darts == 0)
+      }
+      Button {
+        if active { confirm = true } else { reset() }
+      } label: {
+        Label(L("New session"), systemImage: "arrow.clockwise")
+      }.buttonStyle(ScoreButton())
+      if active && available { boardButton }
+    }
+    .labelStyle(PracticeActionLabel(stacked: !wide && !textSize.isAccessibilitySize))
+    .groupedControls()
+    if active { boardNotice }
+
+    let layout = wide
+      ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+      : AnyLayout(VStackLayout(spacing: 12))
+    layout {
+      VStack(alignment: .leading, spacing: 12) {
+        practiceScore(round)
+        if round.goal > 0 || mode == .lights {
+          metric(L("Target accuracy"), round.darts > 0 ? percent(round.hits, round.darts) : "—")
         }
+        if active && round.waiting && !manual {
+          Label(L("Press the board button to continue."), systemImage: "button.programmable")
+            .font(.headline)
+        }
+      }.frame(maxWidth: .infinity)
+      if manual {
+        VStack(spacing: 12) {
+          if round.waiting {
+            Button { send("next") } label: {
+              Label(L("Next visit"), systemImage: "arrow.right")
+            }.buttonStyle(ScoreButton(primary: true))
+          } else {
+            practicePad(selecting: false)
+          }
+        }.frame(maxWidth: .infinity)
+      } else if round.darts > 0 {
+        HitMap(rows: round.distribution)
+      }
+    }
+    if manual && round.darts > 0 { HitMap(rows: round.distribution) }
+  }
+
+  private func practiceScore(_ round: DartLabView.Practice) -> some View {
+    let rival = mode == .ghost ? (round.source ?? L("Ghost opponent")) : L("Computer")
+    return VStack(alignment: .leading, spacing: 10) {
+      if active, let deadline = round.deadline {
+        Countdown(end: Date(timeIntervalSince1970: deadline / 1000)) { send("resume") }
       }
       if mode == .ghost {
         let rules =
@@ -487,6 +582,8 @@ struct DartsLab: View {
           }
           if mode != .bobs27 { score(L("Darts"), String(round.darts)) }
         }
+        .padding(.horizontal, 10).padding(.vertical, 12)
+        .background(theme.gradient, in: RoundedRectangle(cornerRadius: 16))
       }
       if mode == .bobs27 {
         metric(L("Hits"), round.darts == 0 ? "—" : "\(round.hits)/\(round.darts)")
@@ -511,44 +608,7 @@ struct DartsLab: View {
       )
       .foregroundStyle(round.bust ? Color.negative : .ink)
       if mode.bot || mode == .ghost { metric(rival, visit(round.reply)) }
-    }.card()
-    if active {
-      boardControls
-      if connection.controlsScoring {
-        if round.waiting {
-          Label(L("Press the board button to continue."), systemImage: "button.programmable").font(
-            .headline)
-        }
-      } else if round.waiting {
-        Button {
-          send("next")
-        } label: {
-          Label(L("Next visit"), systemImage: "arrow.right")
-        }
-        .buttonStyle(ActionStyle(primary: true))
-      } else {
-        practicePad(selecting: false)
-      }
-    }
-    HStack {
-      if round.darts > 0 && round.status != "expired" {
-        Button {
-          send("undo")
-        } label: {
-          Label(L("Undo"), systemImage: "arrow.uturn.backward")
-        }
-        .buttonStyle(ActionStyle(outline: true))
-      }
-      Button {
-        if active { confirm = true } else { reset() }
-      } label: {
-        Label(L("New session"), systemImage: "arrow.clockwise")
-      }.buttonStyle(ActionStyle())
-    }
-    if (round.goal > 0 || mode == .lights) && round.darts > 0 {
-      metric(L("Target accuracy"), percent(round.hits, round.darts))
-    }
-    if round.darts > 0 { HitMap(rows: round.distribution) }
+    }.matchBox()
   }
 
   @ViewBuilder private func gameTable(
@@ -620,9 +680,11 @@ struct DartsLab: View {
   }
 
   private func score(_ title: String, _ value: String) -> some View {
-    VStack {
-      Text(title).font(.caption).foregroundStyle(Color.muted)
-      Text(value).font(.title.bold()).foregroundStyle(Color.ocean).minimumScaleFactor(0.6)
+    let playing = session != nil
+    return VStack(spacing: 4) {
+      Text(title).font(.caption.bold()).foregroundStyle(playing ? .white.opacity(0.85) : Color.muted)
+      Text(value).font(.system(playing ? .largeTitle : .title, design: .rounded, weight: .heavy))
+        .foregroundStyle(playing ? Color.white : Color.ocean).minimumScaleFactor(0.6)
         .lineLimit(1)
     }.monospacedDigit().frame(maxWidth: .infinity)
   }

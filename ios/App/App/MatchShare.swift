@@ -34,6 +34,10 @@ struct FinalPodium: View {
                 .font(.subheadline.bold()).foregroundStyle(tint)
               Text(player.name).font(.subheadline.bold()).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+              if !match.darts {
+                TeamLineup(names: player.memberNames).foregroundStyle(Color.muted)
+                  .multilineTextAlignment(.center)
+              }
               Text(player.score).font(first ? .title.bold() : .title2.bold())
                 .monospacedDigit().foregroundStyle(first ? Color.ocean : Color.ink)
                 .minimumScaleFactor(0.7)
@@ -60,7 +64,10 @@ struct FinalPodium: View {
       if !match.darts {
         ForEach(rows.filter { $0.resultPosition > 3 }) { player in
           HStack {
-            Text(player.rankedName).font(.subheadline.bold())
+            VStack(alignment: .leading, spacing: 3) {
+              Text(player.rankedName).font(.subheadline.bold())
+              TeamLineup(names: player.memberNames).foregroundStyle(Color.muted)
+            }
             Spacer()
             let extra = detail(player)
             if !extra.isEmpty { Text(extra).font(.caption).foregroundStyle(Color.muted) }

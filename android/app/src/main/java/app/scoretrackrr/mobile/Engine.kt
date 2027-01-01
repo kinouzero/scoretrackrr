@@ -206,6 +206,8 @@ internal class Engine(application: Application, private val session: SavedStateH
     }
     var recapRevision by mutableStateOf<String?>(null)
     val current get() = view.optJSONObject("match")
+    // Visible practice only. Its resumable copy is stored separately from match history.
+    var practiceSession by mutableStateOf<JSONObject?>(null)
     val board = GranBoard(application) { id, frame ->
         run("board", "id" to id, "frame" to frame)
     }
@@ -353,10 +355,11 @@ internal class Engine(application: Application, private val session: SavedStateH
     }
 
     fun playDartSound(response: JSONObject) {
-        soundStyle.cue(sound, response)?.let { tones.play(soundStyle, it) }
+        soundStyle.cues(sound, response).forEach { tones.play(soundStyle, it) }
     }
 
     fun playDartSound(cue: String) {
+        tones.stop()
         if (sound) tones.play(soundStyle, cue)
     }
 

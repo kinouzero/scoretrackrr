@@ -116,7 +116,7 @@ describe('native scoring forms', () => {
     for (let i = 0; i < 2; ++i) {
       game.play('score', { points: '0' });
       game.play('score', { points: '4' });
-      if (!i) expect(game.panel().details?.s0).toContain('s0b');
+      if (!i) expect(game.panel().metadata?.s0?.member).toBe('s0b');
     }
     expect(game.play('score').actions).toEqual([]);
     expect(game.state().winnerIds).toEqual(['s1']);
@@ -237,7 +237,7 @@ describe('native scoring forms', () => {
       expect(game.play('startTimer').timer).toBe(8);
       expect(game.play('score', { points: '2' }).active).toBe('s1');
       game.play('startTimer');
-      expect(game.play('score', { points: '1' }).details?.s0).toContain('s0b');
+      expect(game.play('score', { points: '1' }).metadata?.s0?.member).toBe('s0b');
     } finally {
       vi.useRealTimers();
     }

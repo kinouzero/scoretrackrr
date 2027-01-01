@@ -245,6 +245,7 @@ extension EngineTests {
         ).lab
         try require(
             result?.session?.status == "won" && result?.session?.distribution[21][1] == 1
+                && result?.session?.audience.players.first?.role == .winner
                 && result?.sound == "win" && result?.audienceSound == "win"
                 && result?.boardWrites?.first?.count == 20,
             "X01 practice did not decode a winning double bull and its feedback")

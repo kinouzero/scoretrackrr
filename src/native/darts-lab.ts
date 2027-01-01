@@ -23,7 +23,8 @@ import {
 } from '#lib/domain/games/cricket';
 import { validateRecord } from '#lib/storage/errors';
 import { tables, type Library } from './library';
-import type { Values } from './types';
+import type { Lang, Values } from './types';
+import { practiceAudience } from './audience';
 import { countHit, emptyBoard, trainingProfiles, type GhostLeg } from './dart-reports';
 
 import { games, gameRoster, practiceGame } from './darts-games';
@@ -542,7 +543,9 @@ function openPractice(
   return { saved, round: practice(saved) };
 }
 
-export function dartsLab(lib: Library, action: string, values: Values, data?: string) {
+export type PracticeSession = ReturnType<ReturnType<typeof practice>['view']>['session'];
+
+export function dartsLab(lib: Library, action: string, values: Values, lang: Lang, data?: string) {
   if (action === 'stats') return { reports: trainingProfiles(lib).reports };
   if (action === 'plans') {
     const { ghosts, coaches } = trainingProfiles(lib);
@@ -653,5 +656,11 @@ export function dartsLab(lib: Library, action: string, values: Values, data?: st
   validateRecord(encoded.length <= 6000);
   lastPractice.set(lib, { data: encoded, saved, round });
   const audienceSound = impact && sound ? audienceCue(sound, effect) : undefined;
-  return { session, data: encoded, boardWrites, sound, audienceSound };
+  return {
+    session: { ...session, audience: practiceAudience(session, lang) },
+    data: encoded,
+    boardWrites,
+    sound,
+    audienceSound,
+  };
 }

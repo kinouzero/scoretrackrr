@@ -14,6 +14,7 @@ import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.random.Random
 
 internal enum class DartSoundStyle(val code: String, val label: Int) {
     Classic("classic", R.string.sound_classic),
@@ -22,11 +23,15 @@ internal enum class DartSoundStyle(val code: String, val label: Int) {
     Crystal("crystal", R.string.sound_crystal),
     Sitcom("sitcom", R.string.sound_sitcom);
 
-    fun cue(enabled: Boolean, response: JSONObject): String? {
-        if (!enabled) return null
+    fun cues(enabled: Boolean, response: JSONObject): List<String> {
+        if (!enabled) return emptyList()
+        val sound = response.opt("sound") as? String
+        if (this != Sitcom) return listOfNotNull(sound)
         val audienceSound = response.opt("audienceSound") as? String
-        if (this == Sitcom && audienceSound in sitcomSounds) return audienceSound
-        return response.opt("sound") as? String
+        val impact = audienceSound?.takeIf { it in sitcomSounds } ?: sound
+        if (!response.optBoolean("turnChanged")) return listOfNotNull(impact)
+        // A manual score can end the turn in the same response as the last hit.
+        return listOfNotNull(impact?.takeUnless { it == "next" || it == "turn" }, "turn")
     }
 
     companion object {
@@ -47,18 +52,37 @@ internal val sitcomSounds = mapOf(
     "doubleBull" to R.string.diag_double_bull,
     "high" to R.string.sound_high,
     "maximum" to R.string.sound_maximum,
-    "miss" to R.string.lab_miss,
-    "bust" to R.string.lab_bust,
+    "miss" to R.string.sound_miss,
+    "bust" to R.string.sound_bust,
+    "turn" to R.string.sound_turn,
     "legWin" to R.string.sound_leg_win,
     "win" to R.string.sound_win
 )
 
+private val quoteVariants = 1..3
+
+// Each cue has its own shuffled cycle. A new cycle must start with a different clip.
+internal class QuoteRotation(private val random: Random = Random.Default) {
+    private var order = quoteVariants.shuffled(random)
+    private var index = 0
+    val current get() = order[index]
+
+    fun advance() {
+        if (++index == order.size) {
+            val first = (quoteVariants - order.last()).random(random)
+            order = listOf(first) + (quoteVariants - first).shuffled(random)
+            index = 0
+        }
+    }
+}
+
 // These bundled clips have a fixed 44-byte WAV header and mono PCM16 samples.
-internal fun sitcomSamples(cue: String, open: (String) -> InputStream): ShortArray? {
-    if (cue !in sitcomSounds) return null
+internal fun sitcomSamples(cue: String, variant: Int = 1, open: (String) -> InputStream): ShortArray? {
+    if (cue !in sitcomSounds || variant !in quoteVariants) return null
+    val name = if (variant == 1) cue else "$cue-$variant"
     val header = 44
     val bytes = try {
-        open("sitcom/$cue.wav").use { it.readBounded(header + rate * Short.SIZE_BYTES * 10) }
+        open("sitcom/$name.wav").use { it.readBounded(header + rate * Short.SIZE_BYTES * 10) }
     } catch (_: IOException) {
         return null
     } catch (_: IllegalArgumentException) {
@@ -135,39 +159,78 @@ internal fun dartSamples(style: DartSoundStyle, cue: String): ShortArray? {
     return pcm
 }
 
+// Let Android route the announcer and effects to the same game output.
+internal fun gameAudioAttributes(contentType: Int): AudioAttributes =
+    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(contentType).build()
+
+// Match the handoff to the actual clip length, including a manual score's last dart.
+internal suspend fun awaitSitcomTurn(impact: Job?): Boolean {
+    impact?.join()
+    return impact?.isCancelled != true
+}
+
 internal class DartsTones(private val open: (String) -> InputStream) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val clips = mutableMapOf<String, ShortArray>()
+    private val rotations = sitcomSounds.keys.associateWith { QuoteRotation() }
+    private val clips = mutableMapOf<Pair<String, Int>, ShortArray>()
     private var playback: Job? = null
+    private var turnPlayback: Job? = null
     private var generator: ToneGenerator? = null
 
+    private suspend fun nextQuote(cue: String): ShortArray? {
+        val rotation = rotations[cue] ?: return null
+        val variant = rotation.current
+        val key = cue to variant
+        val samples = clips[key] ?: withContext(Dispatchers.IO) {
+            sitcomSamples(cue, variant, open)
+        }?.also { clips[key] = it }
+        // A canceled handoff must not consume an unheard quote while loading it.
+        rotation.advance()
+        return samples
+    }
+
     fun play(selected: DartSoundStyle, sound: String) {
-        val previous = playback
-        stop()
-        playback = scope.launch {
+        val turn = selected == DartSoundStyle.Sitcom && sound == "turn"
+        val impact = playback
+        val previous = if (turn) turnPlayback else impact
+        turnPlayback?.cancel()
+        if (!turn) {
+            impact?.cancel()
+            generator?.stopTone()
+        }
+        val job = scope.launch {
             previous?.join()
+            if (turn && !awaitSitcomTurn(impact)) return@launch
             val hit = when (sound) {
                 "high", "maximum" -> Impact.Triple
+                "turn" -> Impact.Next
                 else -> Impact.from(sound)
             }
             val samples = when {
                 selected == DartSoundStyle.Classic || hit == Impact.Alarm -> null
-                selected == DartSoundStyle.Sitcom -> clips[sound] ?:
-                    withContext(Dispatchers.IO) { sitcomSamples(sound, open) }?.also { clips[sound] = it }
+                selected == DartSoundStyle.Sitcom -> nextQuote(sound)
                 else -> withContext(Dispatchers.Default) { dartSamples(selected, sound) }
             }
-            if (samples != null && playSamples(samples, rate)) return@launch
+            // A new dart may also arrive while the clip is loading.
+            if (turn && playback !== impact) return@launch
+            if (samples != null && playSamples(samples, rate, if (turn) 0.6f else 1f)) return@launch
             val speaker = generator ?: runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 75) }
                 .getOrNull()?.also { generator = it } ?: return@launch
+            val duration = if (hit == Impact.Bust) 490 else 95
             hit.tones.forEachIndexed { index, tone ->
                 if (index > 0) delay(pulseMs.toLong())
-                speaker.startTone(tone, if (hit == Impact.Bust) 490 else 95)
+                speaker.startTone(tone, duration)
             }
+            if (selected == DartSoundStyle.Sitcom) delay(duration.toLong())
         }
+        if (turn) turnPlayback = job else playback = job
     }
 
     fun stop() {
         playback?.cancel()
+        playback = null
+        turnPlayback?.cancel()
+        turnPlayback = null
         generator?.stopTone()
     }
 
@@ -178,18 +241,18 @@ internal class DartsTones(private val open: (String) -> InputStream) {
     }
 }
 
-private suspend fun playSamples(samples: ShortArray, sampleRate: Int): Boolean {
+private suspend fun playSamples(samples: ShortArray, sampleRate: Int, volume: Float): Boolean {
     var track: AudioTrack? = null
     try {
         track = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            .setAudioAttributes(gameAudioAttributes(AudioAttributes.CONTENT_TYPE_SONIFICATION))
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(sampleRate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setTransferMode(AudioTrack.MODE_STATIC)
             .setBufferSizeInBytes(samples.size * Short.SIZE_BYTES)
             .build()
         if (track.write(samples, 0, samples.size) != samples.size) return false
+        track.setVolume(volume)
         track.play()
         delay(samples.size * 1000L / sampleRate + 80)
         return true

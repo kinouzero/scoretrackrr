@@ -284,7 +284,18 @@ function sameProfile<T extends object>(left: T, right: T) {
   return (Object.keys(left) as (keyof T)[]).every((key) => left[key] === right[key]);
 }
 
-const colors = ['#2563eb', '#ea580c', '#059669', '#7c3aed', '#db2777', '#0891b2'];
+// Quick creation has no color picker. Use the same vivid hue range as the native forms.
+function randomProfileColor() {
+  const hue = Math.random() * 6;
+  const channel = (offset: number) => {
+    const k = (hue + offset) % 6;
+    return Math.round(255 * 0.86 * (1 - 0.78 * Math.max(0, Math.min(1, k, 4 - k))))
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return '#' + channel(5) + channel(3) + channel(1);
+}
+
 export function savePlayer(
   lib: Library,
   input: {
@@ -309,7 +320,7 @@ export function savePlayer(
     email,
     avatar,
     avatarImage: keepAvatar ? old?.avatarImage : input.photo || undefined,
-    color: input.color ?? old?.color ?? colors[players.length % colors.length]!,
+    color: input.color ?? old?.color ?? randomProfileColor(),
   });
   if (old && sameProfile(profile, normalizePlayerProfile(old)))
     return { savedId: old.id, changed: false };
@@ -344,7 +355,7 @@ export function saveTeam(
       name: input.name,
       avatar: old?.avatar,
       format: input.members.length === 2 ? old?.format : 'free',
-      color: input.color ?? old?.color ?? colors[t.teams.length % colors.length]!,
+      color: input.color ?? old?.color ?? randomProfileColor(),
     },
     input.members,
   );

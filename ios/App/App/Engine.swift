@@ -452,6 +452,7 @@ struct Participant: Decodable, Identifiable {
   let legs: Int?
   let sets: Int?
   let member: String?
+  let memberNames: [String]?
   let progress: Double?
   let grid: [Int?]?
   let detail: String?
@@ -507,6 +508,7 @@ struct AudienceScore: Decodable, Equatable {
     enum Role: String, Decodable { case active, winner, waiting, idle }
 
     let id, name, score, primary, secondary: String
+    let memberNames: [String]?
     let role: Role
     let progress: Double?
     let marks: [Int]?
@@ -789,6 +791,7 @@ struct EngineReply: Decodable {
   let boardWrites: [[UInt8]]?
   let sound: String?
   let audienceSound: String?
+  let turnChanged: Bool?
   let hits: [DiagnosticHit]?
   let button: Bool?
 }
@@ -1090,6 +1093,7 @@ struct DartLabView: Decodable {
     let players: [Player]
   }
   struct Practice: Decodable {
+    let audience: AudienceScore
     let table: Table?
     let progressive: Bool
     let mode, game, status, target: String

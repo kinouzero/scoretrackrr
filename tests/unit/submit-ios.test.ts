@@ -41,6 +41,13 @@ function fixture(...responses: unknown[]) {
   };
 }
 
+it('checks the exact TestFlight build without opening or editing an App Review submission', async () => {
+  const { api, wait } = fixture([valid]);
+  expect(await publishProcessedBuild(api, version, '4', wait, true, true)).toBe('TestFlight only');
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(api.mock.calls[0]?.slice(0, 2)).toEqual(['GET', 'builds']);
+});
+
 it('waits for the uploaded iOS build and its declaration, then submits just that build', async () => {
   const previous = appVersion('READY_FOR_DISTRIBUTION', '0.1.0');
   const { api, submit, wait } = fixture(

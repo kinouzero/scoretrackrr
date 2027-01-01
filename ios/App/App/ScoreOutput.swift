@@ -50,14 +50,14 @@ final class ScoreOutput {
       match.remoteMatch(controls: true).accepts(command)
     else { return false }
     guard let result = store.run("remote", command.parameters) else { return false }
-    DartsSound.shared.play(result.sound, audienceSound: result.audienceSound)
+    DartsSound.shared.play(
+      result.sound, audienceSound: result.audienceSound, turnChanged: result.turnChanged == true)
     return true
   }
 
   func publish(store: ScoreStore, operation: String = "") {
     self.store = store
     let prefs = UserDefaults.standard
-    let external = store.foreground && prefs.bool(forKey: "externalScores")
     let activity = prefs.bool(forKey: "liveScores")
     let announcements = prefs.bool(forKey: "spokenScores")
     if !store.foreground {
@@ -81,8 +81,7 @@ final class ScoreOutput {
     {
       announce(match, after: previousMatch, operation: operation)
     }
-    let display = external ? store.library.audience(for: store.openMatch) : nil
-    if ExternalScore.shared.match != display { ExternalScore.shared.match = display }
+    store.publishExternalScore()
     if #available(iOS 16.2, *) {
       let controller = live as? LiveScoreController ?? LiveScoreController()
       live = controller
@@ -124,17 +123,19 @@ final class ScoreOutput {
     pendingSpeech = Task {
       let available = await voices.value
       guard !Task.isCancelled else { return }
+      let ready = await DartsSound.shared.preparePlayback()
+      guard !Task.isCancelled else { return }
       defer {
         pendingSpeech = nil
         pendingLines.removeAll()
       }
-      guard language == appLanguage else { return }
+      guard ready, language == appLanguage else { return }
       for line in pendingLines {
         guard let speech = Announcer.utterance(line, language: language, voices: available)
         else { continue }
         let voice = synthesizer ?? AVSpeechSynthesizer()
         synthesizer = voice
-        voice.usesApplicationAudioSession = false
+        voice.usesApplicationAudioSession = true
         voice.speak(speech)
       }
     }

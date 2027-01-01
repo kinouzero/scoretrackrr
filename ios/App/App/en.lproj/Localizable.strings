@@ -1,3 +1,4 @@
+"%d member" = "%d member";
 "%d members" = "%d members";
 "%d points" = "%d points";
 "%d shown" = "%d shown";
@@ -57,6 +58,7 @@
 "Clear search" = "Clear search";
 "Close" = "Close";
 "Collapsed" = "Collapsed";
+"Custom color" = "Custom color";
 "Color" = "Color";
 "Complete the entry to preview the score." = "Complete the entry to preview the score.";
 "Confirm" = "Confirm";
@@ -80,6 +82,7 @@
 "Draft" = "Draft";
 "Drag the handles to change the playing order." = "Drag the handles to change the playing order.";
 "Draw random teams" = "Draw random teams";
+"Draw teams" = "Draw teams";
 "Draws" = "Draws";
 "Each player can belong to only one team in this match." = "Each player can belong to only one team in this match.";
 "Primary profile" = "Primary profile";
@@ -226,12 +229,13 @@
 "Arcade" = "Arcade";
 "Percussion" = "Percussion";
 "Crystal" = "Crystal";
-"Sitcom" = "Sitcom";
+"Crowd" = "Crowd";
 "High score" = "High score";
 "Maximum score" = "Maximum score";
 "Leg won" = "Leg won";
 "Match won" = "Match won";
-"Preview a sound" = "Preview a sound";
+"Preview a reaction" = "Preview a reaction";
+"3 clips per event, in random order." = "3 clips per event, in random order.";
 "Announcements" = "Announcements";
 "This copy has no preferences. Your current settings will be kept." = "This copy has no preferences. Your current settings will be kept.";
 "This copy includes your preferences, saved game setups and player goals." = "This copy includes your preferences, saved game setups and player goals.";
@@ -354,6 +358,7 @@
 "The board does not report LED controls." = "The board does not report LED controls.";
 "Preview a win" = "Preview a win";
 "Miss" = "Miss";
+"Turn change" = "Turn change";
 "Entry restored" = "Entry restored";
 "Clear entry" = "Clear entry";
 "Game nights & tournaments" = "Game nights & tournaments";

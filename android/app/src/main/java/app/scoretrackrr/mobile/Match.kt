@@ -29,9 +29,13 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -106,6 +110,17 @@ internal fun MatchScreen(store: Engine, match: JSONObject, navigationVisible: Bo
             // Keep the clock and its editor in the same list item when the timer expires.
             val split = wide && entry != null && !liveGrid && (!darts || manualDarts)
             val compact = maxHeight < 250.dp * scale
+            val scoreCards: @Composable () -> Unit = {
+                val columns = when {
+                    wideScore() -> 4
+                    scoreWidth() < 300.dp * scale -> 1
+                    else -> 2
+                }
+                MatchGrid(players, columns, sameHeight = true) { row ->
+                    if (outdoors) OutdoorScore(row)
+                    else ScoreCard(row, row.id == active?.id, gameId == "yams")
+                }
+            }
             val scorePanel: @Composable () -> Unit = {
                 if (turn != null) {
                     DartBoard(match, players, turn, store, manualDarts && !compact, connected)
@@ -115,17 +130,7 @@ internal fun MatchScreen(store: Engine, match: JSONObject, navigationVisible: Bo
                         }
                     }
                 } else {
-                    if (!complete && !liveGrid && !countdown) {
-                        val columns = when {
-                            wideScore() -> 4
-                            scoreWidth() < 300.dp * scale -> 1
-                            else -> 2
-                        }
-                        MatchGrid(players, columns, sameHeight = true) { row ->
-                            if (outdoors) OutdoorScore(row)
-                            else ScoreCard(row, row.id == active?.id, gameId == "yams")
-                        }
-                    }
+                    if (!complete && !liveGrid && !countdown) scoreCards()
                     val dealer = match.optString("dealer")
                     if (!countdown && dealer.isNotBlank())
                         Section(LineIcons.Matches, tr(R.string.play_dealer) + " · " + dealer)
@@ -226,7 +231,10 @@ internal fun MatchScreen(store: Engine, match: JSONObject, navigationVisible: Bo
                                         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = spacing,
                                             verticalAlignment = Alignment.CenterVertically) {
                                             MatchAvatar(row, 32)
-                                            Text(row.name, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                                            Column(Modifier.weight(1f)) {
+                                                Text(row.name, fontWeight = FontWeight.Bold)
+                                                TeamMembers(row)
+                                            }
                                             Icon(LineIcons.Lock, tr(R.string.totals_hidden))
                                         }
                                     }
@@ -275,7 +283,11 @@ internal fun MatchScreen(store: Engine, match: JSONObject, navigationVisible: Bo
                     } else if (!live && gameId == "yams") {
                         item { YamsGrid(match, null, emptyList()) {} }
                     }
-                    if (countdown) return@LazyColumn
+                    if (countdown) {
+                        // Keep the timer and its controls first while the clue-giver is playing.
+                        item("teams") { scoreCards() }
+                        return@LazyColumn
+                    }
                     if (!suspense || (complete && !revealing)) item(key = "chart") { TimelineButton(store, match) }
                     if (!revealing && history.total > 0) item(key = "history") {
                         MatchHistory(store, history) {
@@ -478,6 +490,23 @@ private fun ResumeRecap(match: JSONObject, player: JSONObject?, draft: Boolean, 
 }
 
 @Composable
+internal fun TeamMembers(row: JSONObject, color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+                         centered: Boolean = false, style: TextStyle = MaterialTheme.typography.bodySmall,
+                         active: Boolean = row.optBoolean("active")) {
+    val members = row.strings("memberNames")
+    if (members.isEmpty()) return
+    val current = if (active) row.optString("member") else null
+    val lineup = buildAnnotatedString {
+        members.forEachIndexed { index, name ->
+            if (index > 0) append(" · ")
+            if (name == current) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(name) }
+            else append(name)
+        }
+    }
+    Text(lineup, color = color, style = style, textAlign = if (centered) TextAlign.Center else TextAlign.Start)
+}
+
+@Composable
 private fun OutdoorScore(row: JSONObject) {
     val active = row.optBoolean("active")
     Surface(Modifier.fillMaxWidth(), shape = cardShape, border = BorderStroke(1.dp, Color.White),
@@ -487,6 +516,7 @@ private fun OutdoorScore(row: JSONObject) {
                 if (active) Icon(LineIcons.Play, null)
                 Text(row.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
+            TeamMembers(row, LocalContentColor.current, style = MaterialTheme.typography.bodyMedium)
             Text(row.getString("score"), fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.Black)
             row.optString("detail").takeIf { it.isNotEmpty() }?.let { Text(it, fontWeight = FontWeight.Bold) }
         }
@@ -509,6 +539,7 @@ private fun ScoreCard(row: JSONObject, active: Boolean, grid: Boolean) {
                 Text(row.getString("score"), Modifier.scorePulse(row), color = if (active || winner) accent else colors.onSurface,
                     fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
             }
+            TeamMembers(row, if (active) colors.onPrimaryContainer else colors.onSurfaceVariant)
             val detail = row.optString("detail")
             if (detail.isNotEmpty()) {
                 // Yams lists filled cells after its upper and bonus totals. The grid already shows the cells.

@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { gameCatalog } from '#lib/domain/games/catalog';
+import { gameLineup } from '#lib/domain/games/lineup';
 import { openSession, addPlayers } from '../fixtures/native';
 import type { detail } from '../../src/native/matches';
 
@@ -19,6 +21,22 @@ function teams(gameId: string, values: Record<string, string> = {}) {
   const board = (frame: string) => play('board', { frame });
   return { match, play, board, call };
 }
+
+it.each(gameCatalog.filter(({ id }) => gameLineup(id).teams !== 'none'))(
+  'shows both ordered team rosters on the scorer and audience boards for $id',
+  ({ id }) => {
+    const { match } = teams(id);
+    const rosters = [
+      { name: 'Blue', memberNames: ['Alice', 'Bert'] },
+      { name: 'Red', memberNames: ['Cara', 'Drew'] },
+    ];
+    expect(match.players).toMatchObject(rosters);
+    expect(match.audience?.players).toMatchObject(rosters);
+    if (id === 'petanque') {
+      for (const team of match.players) expect(team.member).toBeUndefined();
+    }
+  },
+);
 
 it.each(['darts', 'cricket'])(
   'keeps the last %s thrower on screen until the GranBoard handoff',
@@ -99,14 +117,17 @@ it('stops naming a new Mölkky thrower once an elimination ends play', () => {
   const { play } = teams('molkky');
   const score = (points: string) => play('score', { action: 'score', values: { points } });
   score('0');
-  expect(active(score('1'))?.detail).toContain('Bert');
+  const second = active(score('1'));
+  expect(second).toMatchObject({ member: 'Bert', memberNames: ['Alice', 'Bert'] });
+  expect(second?.detail).not.toContain('Bert');
   score('0');
   score('1');
   const done = score('0');
   expect(done.status).toBe('finished');
   expect(done.players.find((row) => row.winner)?.detail).not.toContain('Cara');
+  expect(done.players.find((row) => row.winner)?.member).toBeUndefined();
   expect(done.players.map((row) => row.rank)).toEqual([2, 1]);
-  expect(active(play('rematch'))?.detail).toContain('Alice');
+  expect(active(play('rematch'))?.member).toBe('Alice');
 });
 
 it('keeps the correct Time’s Up! clue giver across rounds and stops rotating after round three', () => {
@@ -114,13 +135,14 @@ it('keeps the correct Time’s Up! clue giver across rounds and stops rotating a
   const start = () => play('score', { action: 'startTimer' });
   const score = () => play('score', { action: 'score', values: { points: '1' } });
   for (const name of ['Alice', 'Cara']) {
-    expect(active(start())?.detail).toBe(name);
+    expect(active(start())?.member).toBe(name);
     score();
   }
-  expect(active(start())?.detail).toBe('Bert');
+  expect(active(start())?.member).toBe('Bert');
   const done = score();
   expect(done.status).toBe('finished');
   expect(done.highlights?.entries).toBe(3);
   expect(done.players[1]?.detail).not.toContain('Drew');
-  expect(active(play('rematch'))?.detail).toBe('Cara');
+  expect(done.players[1]?.member).toBeUndefined();
+  expect(active(play('rematch'))?.member).toBe('Cara');
 });

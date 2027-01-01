@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -13,6 +14,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
@@ -212,6 +214,9 @@ internal class LocalAnnouncer(context: Context, private val language: String, pr
         val tts = synthesizer ?: return
         val installed = runCatching {
             if (status != TextToSpeech.SUCCESS) return@runCatching emptyList()
+            val route = runCatching { tts.setAudioAttributes(gameAudioAttributes(AudioAttributes.CONTENT_TYPE_SPEECH)) }
+            if (route.getOrNull() != TextToSpeech.SUCCESS)
+                Log.w("Scoretrackrr", "Speech engine is using its default audio output.")
             available = tts.voices.orEmpty().associateBy(Voice::getName)
             localVoices(language, available.values.map {
                 SpeechVoice(it.name, it.locale, it.quality, it.isNetworkConnectionRequired,

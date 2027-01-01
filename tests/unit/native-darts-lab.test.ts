@@ -48,6 +48,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('projects only public practice details and rebuilds them on resume and undo', () => {
+  const { lab, hit, save, send } = harness();
+  const initial = lab('start', { mode: 'clock' });
+  const played = hit(1);
+  expect(JSON.parse(save())).not.toHaveProperty('audience');
+  const french = send('dartsLab', { lang: 'fr', action: 'resume', data: save() }).lab.session;
+  expect(french.audience).toMatchObject({
+    title: 'Tour de cadran',
+    context: 'Cible · 2',
+    highlight: '1',
+    players: [{ name: 'Vous', role: 'active', score: '1/21', progress: 1 / 21 }],
+  });
+  expect(french.audience).not.toHaveProperty('distribution');
+  expect(lab('resume').audience).toEqual(played.audience);
+  expect(lab('undo').audience).toEqual(initial.audience);
+});
+
 it.each([
   ['clock', 1],
   ['doubles', 2],
@@ -83,7 +100,13 @@ it('scores every matching double in Bob’s 27 and charges a missed target only 
   send('dartsLab', { action: 'resume', data: tampered }, false);
   expect(hit(1, 2)).toMatchObject({ score: 29, target: 'D1', hits: 1 });
   hit(1, 3);
-  expect(hit(1, 2)).toMatchObject({ score: 31, target: 'D2', hits: 2, visits: 1 });
+  expect(hit(1, 2)).toMatchObject({
+    score: 31,
+    target: 'D2',
+    hits: 2,
+    visits: 1,
+    audience: { round: 'Visits · 1/21', context: 'Target · D2', players: [{ score: '31' }] },
+  });
   hit(2);
   expect(hit(1, 2).score).toBe(31);
   expect(hit(0)).toMatchObject({ score: 27, target: 'D3', visits: 2, recent: ['2', 'D1', '–'] });
@@ -143,7 +166,10 @@ it('requires a legal checkout in one visit and resets misses and busts', () => {
   const { lab, hit } = harness();
   lab('start', { mode: 'checkout', start: '169' }, false);
   expect(lab('start', { mode: 'checkout', start: '87' }).score).toBe(87);
-  expect(hit(17, 3).checkout).toEqual(['D18']);
+  expect(hit(17, 3)).toMatchObject({
+    checkout: ['D18'],
+    audience: { context: expect.stringContaining('D18'), players: [{ score: '36' }] },
+  });
   expect(hit(12, 3)).toMatchObject({ bust: true, score: 87, used: 0 });
   hit(1);
   hit(0);
@@ -156,11 +182,16 @@ it('keeps elapsed time across relaunch and never accepts a late dart', () => {
   const { lab, hit, send, save } = harness();
   const before = send('snapshot').export;
   lab('start', { mode: 'sprint', seconds: '30' });
-  expect(hit(20, 3).score).toBe(60);
+  expect(hit(20, 3)).toMatchObject({
+    score: 60,
+    audience: { deadline: Date.now() + 30000, players: [{ score: '60' }] },
+  });
   vi.advanceTimersByTime(30000);
   const other = harness();
   const restored = other.send('dartsLab', { action: 'resume', data: save() }).lab.session;
   expect(restored).toMatchObject({ status: 'expired', score: 60 });
+  expect(restored.audience.deadline).toBeUndefined();
+  expect(restored.audience.players[0].role).toBe('idle');
   hit(20, 1, false);
   expect(send('snapshot').export).toEqual(before);
 });
@@ -302,7 +333,17 @@ it('plays Cricket using marks and points against a real opponent', () => {
   expect(hit(20, 3).score).toBe(60);
   for (let i = 19; i >= 15; i--) hit(i, 3);
   hit(25, 2);
-  expect(hit(25)).toMatchObject({ status: 'won', marks: [3, 3, 3, 3, 3, 3, 3] });
+  const marks = [3, 3, 3, 3, 3, 3, 3];
+  expect(hit(25)).toMatchObject({
+    status: 'won',
+    marks,
+    audience: {
+      players: [
+        { marks, role: 'winner' },
+        { name: 'Computer', role: 'idle' },
+      ],
+    },
+  });
 });
 it('varies opponent accuracy by level without altering the opening player or physical scores', () => {
   const { lab, hit } = harness();
@@ -481,6 +522,7 @@ it('builds a two-pass coaching round from missed one-dart checkouts and less fre
   expect(ada.targets.slice(1).every((t: { hits: number }) => t.hits === 0)).toBe(true);
   const state = lab('start', { mode: 'coach', coach: ada.id });
   expect(state).toMatchObject({ target: 'DBull', goal: 8, source: 'Ada' });
+  expect(JSON.stringify(state.audience)).not.toContain('Ada');
   expect(hit(25)).toMatchObject({ hits: 0, target: 'DBull' });
   let result;
   for (const target of [...ada.targets, ...ada.targets])
@@ -733,6 +775,19 @@ it('ignores unknown notifications during a practice visit', () => {
   const { board, lab } = harness();
   const started = lab('start', { mode: 'clock' });
   expect(board('NOISE@')).toEqual(started);
+});
+
+it('shows closed targets for both sides on the external display when replaying no-points Cricket', () => {
+  const { lab, save, send } = harness();
+  lab('start', { mode: 'cricket' });
+  const data = JSON.stringify({
+    ...JSON.parse(save()),
+    mode: 'ghost',
+    ghost: { cricket: true, points: false, name: 'Ada', visits: [[193, 183, 173]] },
+    throws: [203, 203, 0],
+  });
+  const session = send('dartsLab', { action: 'resume', data }).lab.session;
+  expect(session.audience.players).toMatchObject([{ score: '1/7' }, { score: '3/7' }]);
 });
 
 it('rejects a partial intermediate Cricket recording and stops at the actual winning dart on replay', () => {
@@ -1164,8 +1219,20 @@ it('plays an identical ordered target challenge with GranBoard handoff, replay, 
   expect(board('3.4@3.6@3.3@')).toMatchObject({
     waiting: true,
     table: { players: [{ score: 1, attempts: 3 }, {}] },
+    audience: {
+      context: '',
+      players: [
+        { name: 'Ada', score: '1/3', role: 'waiting' },
+        { name: 'Ben', role: 'idle' },
+      ],
+    },
   });
-  expect(board('BTN@')).toMatchObject({ waiting: false, target: 'D20', table: { index: 1 } });
+  expect(board('BTN@')).toMatchObject({
+    waiting: false,
+    target: 'D20',
+    table: { index: 1 },
+    audience: { context: 'Target · D20', players: [{ role: 'idle' }, { role: 'active' }] },
+  });
   hit(20, 2);
   hit(0);
   expect(hit(20, 2)).toMatchObject({ target: 'DBull', table: { index: 0, round: 2 } });
@@ -1181,6 +1248,7 @@ it('plays an identical ordered target challenge with GranBoard handoff, replay, 
     status: 'won',
     hits: 6,
     darts: 12,
+    audience: { players: [{ role: 'winner' }, { role: 'winner' }], context: '' },
     table: {
       players: [
         { name: 'Ada', score: 3, attempts: 6, winner: true },

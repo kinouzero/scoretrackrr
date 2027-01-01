@@ -40,11 +40,11 @@
     <string name="teams_save_batch">Save teams</string>
     <string name="teams_search">Search teams</string>
     <string name="teams_no_results">No teams match this search.</string>
-    <string name="teams_draw_title">Let chance take a turn</string>
+    <string name="teams_draw_title">Team draw</string>
     <string name="teams_draw">Distribute players</string>
     <string name="teams_team_size">Players per team</string>
-    <string name="teams_preview">Proposed roster</string>
-    <string name="teams_invalid_distribution">Select distinct players and at least two complete teams, with no players left over (up to 32 teams and 256 players).</string>
+    <string name="teams_preview">Proposed teams</string>
+    <string name="teams_invalid_distribution">Choose players and a team size that make 2 to 32 equal teams.</string>
     <string name="teams_generated_name">Team %1$d</string>
     <string name="teams_generated_label">Name of team %1$d</string>
     <string name="matches_delete_help">The match and all its scores will be permanently deleted. Players and teams will be kept.</string>
@@ -84,13 +84,17 @@
     <string name="sound_arcade">Arcade</string>
     <string name="sound_percussion">Percussion</string>
     <string name="sound_crystal">Crystal</string>
-    <string name="sound_sitcom">Sitcom</string>
+    <string name="sound_sitcom">Crowd</string>
+    <string name="quote_rotation">3 clips per event, in random order.</string>
     <string name="sound_bull">Bull</string>
     <string name="sound_high">High score</string>
     <string name="sound_maximum">Maximum score</string>
+    <string name="sound_miss">Miss</string>
+    <string name="sound_bust">Bust</string>
+    <string name="sound_turn">Turn change</string>
     <string name="sound_leg_win">Leg won</string>
     <string name="sound_win">Match won</string>
-    <string name="preview_sitcom">Preview a sound</string>
+    <string name="preview_sitcom">Preview a reaction</string>
     <string name="language_label">App language</string>
     <string name="theme_label">Theme</string>
     <string name="about_github">Source code on GitHub</string>
@@ -123,4 +127,9 @@
     <string name="setup_standard">Standard rules</string>
     <string name="setup_individual">Individual</string>
     <string name="match_total">Total</string>
+    <string name="custom_color">Custom color</string>
+    <string name="color_hue">Hue</string>
+    <string name="color_saturation">Saturation</string>
+    <string name="color_brightness">Brightness</string>
+    <string name="color_hex">Hex color</string>
 </resources>

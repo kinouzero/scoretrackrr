@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { parseBackup, validateBackup } from '#lib/storage/backup';
 import { openSession, addPlayers } from '../fixtures/native';
 
@@ -91,7 +91,10 @@ it('reuses older guest profiles without losing their teams or changing completed
     email: 'anna@example.org',
     name: 'Anna',
   });
-  expect(call('match', { id: matchId }).view.match.players[0].member).toBe('Ana');
+  expect(call('match', { id: matchId }).view.match.players[0]).toMatchObject({
+    member: 'Ana',
+    memberNames: ['Ana', 'Ben'],
+  });
   const saved = JSON.parse(call('snapshot').export).tables;
   expect(saved.players[0]).not.toHaveProperty('isGuest');
   expect(saved.matches[0].playersSnapshot[0]).not.toHaveProperty('isGuest');
@@ -114,7 +117,10 @@ it('repairs obsolete memberships on upgrade and sync without changing the histor
   expect(call('init', { state: synced.state }).view.teams).toMatchObject([
     { id: blue.id, members: [members[1]] },
   ]);
-  expect(call('match', { id }).view.match.players[0].member).toBe('Ana');
+  expect(call('match', { id }).view.match.players).toMatchObject([
+    { member: 'Ana', memberNames: ['Ana', 'Ben'] },
+    { memberNames: ['Cam', 'Dee'] },
+  ]);
   call('team', { id: teams[0], name: 'Navy', members: [members[1]] });
   const repaired = parseBackup(call('snapshot').export);
   validateBackup(repaired);
@@ -168,7 +174,12 @@ it('allows a reordered team to play again but requires a new match for a differe
   expect(issue()).toBeUndefined();
   call('team', { id: teams[1], name: 'Orange', members: members.slice(2).reverse() });
   const next = call('rematch', { id }).view.match;
-  expect(next.players[0]).toMatchObject({ name: 'Orange', member: 'Dee' });
+  expect(next.players[0]).toMatchObject({
+    name: 'Orange',
+    member: 'Dee',
+    memberNames: ['Dee', 'Cam'],
+  });
+  expect(call('match', { id }).view.match.players[1].memberNames).toEqual(['Cam', 'Dee']);
   call('team', { id: teams[1], name: 'Orange', members: [members[2]] });
   expect(issue()).toBeTruthy();
   expect(call('match', { id }).view.match.rematchIssue).toBe(issue());
@@ -192,4 +203,27 @@ it('does not save a profile revision that cannot be reopened', () => {
   call('player', { id, name: 'Ann' }, false);
   call('deletePlayer', { id }, false);
   expect(call('snapshot').export).toEqual(before);
+});
+
+it('assigns a random frame once on quick creation and preserves custom choices on edits', () => {
+  const call = openSession();
+  const random = vi.spyOn(Math, 'random').mockReturnValueOnce(0);
+  try {
+    const first = call('player', { name: 'Ana' });
+    expect(first.view.players[0].color).toBe('#db3030');
+    call('player', { id: first.savedId, name: 'Anna' });
+    const second = call('player', { name: 'Ben', color: '#197abc' });
+    const members = [first.savedId, second.savedId];
+    const team = call('team', { name: 'Pair', members });
+    const color = team.view.teams[0].color;
+    expect(color).toMatch(/^#[a-f0-9]{6}$/);
+    const edited = call('team', { id: team.savedId, name: 'Duo', members });
+    expect(edited.view.teams[0].color).toBe(color);
+    expect(edited.view.players.map(({ color }: { color: string }) => color).sort()).toEqual([
+      '#197abc',
+      '#db3030',
+    ]);
+  } finally {
+    random.mockRestore();
+  }
 });

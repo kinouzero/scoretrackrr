@@ -31,12 +31,24 @@ it.each(gameCatalog)('projects a separate read-only scoreboard for $id', ({ id }
   expect(board).toMatchObject({ title: initial.name, round: initial.round });
   expect(board.players).toHaveLength(initial.players.length);
   for (const [index, player] of board.players.entries()) {
-    const { id, name, score, active } = initial.players[index];
+    const { id, name, score, active, memberNames } = initial.players[index];
     expect(player).toMatchObject({ id, name, score, role: active ? 'active' : 'idle' });
+    if (memberNames) expect(player.memberNames).toEqual(memberNames);
+    else expect(player).not.toHaveProperty('memberNames');
     expect(Object.keys(player).sort()).toEqual(expect.arrayContaining(['primary', 'secondary']));
     expect(
       Object.keys(player).every((key) =>
-        ['id', 'name', 'score', 'role', 'primary', 'secondary', 'progress', 'marks'].includes(key),
+        [
+          'id',
+          'name',
+          'memberNames',
+          'score',
+          'role',
+          'primary',
+          'secondary',
+          'progress',
+          'marks',
+        ].includes(key),
       ),
     ).toBe(true);
   }

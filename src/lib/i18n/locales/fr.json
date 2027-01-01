@@ -1,4 +1,82 @@
 {
+  "practice.clock": {
+    "defaultMessage": "Tour de cadran"
+  },
+  "practice.targets": {
+    "defaultMessage": "Entraînement ciblé"
+  },
+  "practice.doubles": {
+    "defaultMessage": "Doubles"
+  },
+  "practice.bobs27": {
+    "defaultMessage": "Bob’s 27"
+  },
+  "practice.shanghai": {
+    "defaultMessage": "Shanghai"
+  },
+  "practice.killer": {
+    "defaultMessage": "Killer"
+  },
+  "practice.halveIt": {
+    "defaultMessage": "Halve-It"
+  },
+  "practice.baseball": {
+    "defaultMessage": "Baseball"
+  },
+  "practice.triples": {
+    "defaultMessage": "Triples"
+  },
+  "practice.checkout": {
+    "defaultMessage": "Sortie imposée"
+  },
+  "practice.sprint": {
+    "defaultMessage": "Défi chronométré"
+  },
+  "practice.lights": {
+    "defaultMessage": "Défi lumineux"
+  },
+  "practice.coach": {
+    "defaultMessage": "Entraîneur personnel"
+  },
+  "practice.ghost": {
+    "defaultMessage": "Adversaire fantôme"
+  },
+  "practice.x01": {
+    "defaultMessage": "X01 contre l’ordinateur"
+  },
+  "practice.cricket": {
+    "defaultMessage": "Cricket contre l’ordinateur"
+  },
+  "practice.you": {
+    "defaultMessage": "Vous"
+  },
+  "practice.computer": {
+    "defaultMessage": "Ordinateur"
+  },
+  "practice.rivals": {
+    "defaultMessage": "Doubles adverses"
+  },
+  "practice.free": {
+    "defaultMessage": "Volée libre"
+  },
+  "practice.armed": {
+    "defaultMessage": "Armé"
+  },
+  "practice.expired": {
+    "defaultMessage": "Temps écoulé"
+  },
+  "practice.limit": {
+    "defaultMessage": "Limite de 300 fléchettes atteinte"
+  },
+  "practice.draw": {
+    "defaultMessage": "Fin de la partie sans vainqueur"
+  },
+  "practice.belowZero": {
+    "defaultMessage": "Score négatif"
+  },
+  "practice.won": {
+    "defaultMessage": "Victoire !"
+  },
   "audience.turn": {
     "defaultMessage": "À {name} de jouer"
   },

@@ -45,6 +45,17 @@ struct ScoreButton: ButtonStyle {
   }
 }
 
+struct TeamLineup: View {
+  let names: [String]?
+  var font: Font = .footnote.weight(.medium)
+
+  var body: some View {
+    if let names, !names.isEmpty {
+      Text(names.joined(separator: " · ")).font(font).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
+
 struct MatchScreen: View {
   @EnvironmentObject private var store: ScoreStore
   @EnvironmentObject private var board: GranBoard
@@ -153,7 +164,10 @@ struct MatchScreen: View {
           if live && !entries.isEmpty { editor }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
-        if !countdown {
+        if countdown {
+          // Keep the timer and scoring controls above the team cards during a timed turn.
+          scoreStrip
+        } else {
           if !live && match.gameId == "yams" && !match.categories.isEmpty {
             YamsGrid(match: match, category: nil, selection: .constant(""))
           }
@@ -312,6 +326,7 @@ struct MatchScreen: View {
           }
           .accessibilityElement(children: .combine)
           .accessibilityHint(L("Current player"))
+          .accessibilityIdentifier("match.currentPlayer")
           .id(player.id).transition(.opacity)
         } else {
           Text(pinnedRound ? match.round : match.name).font(.headline).lineLimit(2)
@@ -458,6 +473,7 @@ struct MatchScreen: View {
               if player.active { Image(systemName: "arrowtriangle.right.fill") }
               Text(player.name).font(.headline).lineLimit(2)
             }
+            TeamLineup(names: player.memberNames, font: .subheadline.bold())
             Text(player.score).font(.system(.largeTitle, design: .rounded, weight: .black))
               .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
             if let detail = player.detail, !detail.isEmpty { Text(detail).font(.subheadline.bold()) }
@@ -492,6 +508,7 @@ struct MatchScreen: View {
           .contentTransition(.numericText())
           .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: player.score)
       }
+      TeamLineup(names: player.memberNames).foregroundStyle(Color.muted)
       if let progress = player.progress {
         ProgressView(value: min(1, max(0, progress))).tint(.ocean)
       }
@@ -547,13 +564,23 @@ struct MatchScreen: View {
           systemImage: "trophy.fill")
       }.buttonStyle(ScoreButton(primary: true)).accessibilityIdentifier("match.reveal")
       ForEach(results) { row in
-        LabeledContent(row.rankedName, value: row.score).font(.headline.monospacedDigit()).matchBox()
+        LabeledContent {
+          Text(row.score)
+        } label: {
+          VStack(alignment: .leading, spacing: 3) {
+            Text(row.rankedName)
+            TeamLineup(names: row.memberNames).foregroundStyle(Color.muted)
+          }
+        }.font(.headline.monospacedDigit()).matchBox()
       }
       // Hidden players stay in their original seat order, never in finishing order.
       ForEach(hidden) { row in
         HStack(spacing: 10) {
           Avatar(name: row.name, photo: row.photo, size: 32, avatar: row.avatar, color: row.color)
-          Text(row.name).font(.headline)
+          VStack(alignment: .leading, spacing: 3) {
+            Text(row.name).font(.headline)
+            TeamLineup(names: row.memberNames).foregroundStyle(Color.muted)
+          }
           Spacer()
           Image(systemName: "lock.fill").foregroundStyle(Color.muted)
         }.matchBox().accessibilityElement(children: .combine)
@@ -653,16 +680,9 @@ private struct TurnClock: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
       : AnyLayout(HStackLayout(spacing: 10))
     VStack(alignment: .leading, spacing: 8) {
-      Text(match.round).font(.subheadline.bold()).foregroundStyle(.secondary)
       layout {
-        VStack(alignment: .leading, spacing: 4) {
-          if let active = match.players.first(where: \.active) {
-            Label(active.name, systemImage: "play.fill").font(.headline)
-            if let member = active.member ?? active.detail, !member.isEmpty {
-              Text(member).font(.body.bold()).foregroundStyle(Color.ocean)
-            }
-          }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        Text(match.round).font(.subheadline.bold()).foregroundStyle(Color.muted)
+          .frame(maxWidth: .infinity, alignment: .leading)
         Text(String(format: "%02d:%02d", time / 60, time % 60))
           .font(.system(size: running ? (height == .compact ? 72 : 100) : 52, weight: .heavy, design: .rounded)).monospacedDigit()
           .frame(maxWidth: running ? .infinity : nil)

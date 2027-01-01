@@ -246,6 +246,8 @@ private struct StadiumCard: View {
       }
       .font(.system(size: unit * 0.104, weight: .semibold))
       .foregroundStyle(accent)
+      TeamLineup(names: player.memberNames, font: .system(size: unit * 0.066, weight: .medium))
+        .foregroundStyle(StadiumColor.pale).multilineTextAlignment(.center).lineLimit(2)
       Text(player.score)
         .font(.system(size: unit * 0.54, weight: .heavy, design: .rounded))
         .foregroundStyle(accent)

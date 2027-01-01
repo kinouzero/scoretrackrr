@@ -7,6 +7,16 @@ import org.junit.Test
 
 class DrivePreferencesTest {
     private val library = playerLibrary("Ada")
+
+    @Test fun customAccentSurvivesDriveRestore() {
+        val settings = mapOf("accent" to "#0dc89e")
+        val copy = DriveSnapshot.read(driveSnapshot(library, view, settings))
+        assertEquals("#0dc89e", driveSettings(view, requireNotNull(copy.preferences))["accent"])
+        for (bad in listOf("#abcd", "#11223344", "#zzzzzz", "123456", "#-23456")) {
+            assertEquals("blue", driveSettings(view, mapOf("accent" to bad))["accent"])
+        }
+    }
+
     private val game = payload("id" to "times-up", "teams" to "only", "max" to 2,
         "options" to listOf(payload("id" to "timer", "type" to "select", "value" to "30",
             "choices" to listOf(payload("id" to "30"), payload("id" to "60")))))

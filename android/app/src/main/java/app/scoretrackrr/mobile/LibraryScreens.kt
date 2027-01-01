@@ -41,7 +41,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import androidx.compose.ui.graphics.asImageBitmap
 
-private const val DARTS_PRACTICE = "darts-practice"
+internal const val DARTS_PRACTICE = "darts-practice"
 // Each list follows the three rows of its sheet, from left to right.
 private val pieceSheets = mapOf(
     R.drawable.pieces_four to listOf(
@@ -381,7 +381,7 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
                     Row(Modifier.fillMaxWidth().weight(1f).heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f).fillMaxHeight().clickable(enabled, role = Role.Button,
                             onClickLabel = tr(R.string.game_action, game.name)) {
-                            if (practice) tool = "lab" else select(game.id, null)
+                            select(game.id, null)
                         }
                             .padding(start = 10.dp, top = 7.dp, bottom = 7.dp),
                             horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {

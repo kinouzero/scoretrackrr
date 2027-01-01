@@ -1,4 +1,82 @@
 {
+  "practice.clock": {
+    "defaultMessage": "Around the clock"
+  },
+  "practice.targets": {
+    "defaultMessage": "Target practice"
+  },
+  "practice.doubles": {
+    "defaultMessage": "Doubles"
+  },
+  "practice.bobs27": {
+    "defaultMessage": "Bob’s 27"
+  },
+  "practice.shanghai": {
+    "defaultMessage": "Shanghai"
+  },
+  "practice.killer": {
+    "defaultMessage": "Killer"
+  },
+  "practice.halveIt": {
+    "defaultMessage": "Halve-It"
+  },
+  "practice.baseball": {
+    "defaultMessage": "Baseball"
+  },
+  "practice.triples": {
+    "defaultMessage": "Triples"
+  },
+  "practice.checkout": {
+    "defaultMessage": "Checkout challenge"
+  },
+  "practice.sprint": {
+    "defaultMessage": "Timed scoring"
+  },
+  "practice.lights": {
+    "defaultMessage": "Light challenge"
+  },
+  "practice.coach": {
+    "defaultMessage": "Personal coach"
+  },
+  "practice.ghost": {
+    "defaultMessage": "Ghost opponent"
+  },
+  "practice.x01": {
+    "defaultMessage": "X01 vs. computer"
+  },
+  "practice.cricket": {
+    "defaultMessage": "Cricket vs. computer"
+  },
+  "practice.you": {
+    "defaultMessage": "You"
+  },
+  "practice.computer": {
+    "defaultMessage": "Computer"
+  },
+  "practice.rivals": {
+    "defaultMessage": "Rival doubles"
+  },
+  "practice.free": {
+    "defaultMessage": "Free scoring"
+  },
+  "practice.armed": {
+    "defaultMessage": "Armed"
+  },
+  "practice.expired": {
+    "defaultMessage": "Time’s up"
+  },
+  "practice.limit": {
+    "defaultMessage": "300 darts reached"
+  },
+  "practice.draw": {
+    "defaultMessage": "Replay ended without a winner"
+  },
+  "practice.belowZero": {
+    "defaultMessage": "Below zero"
+  },
+  "practice.won": {
+    "defaultMessage": "You won!"
+  },
   "audience.turn": {
     "defaultMessage": "{name} to play"
   },

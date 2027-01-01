@@ -65,6 +65,7 @@ internal fun FinalPodium(match: JSONObject) {
             Text(label, color = color, fontWeight = FontWeight.Bold)
             MatchAvatar(player, if (rank == 1) 40 else 32)
             Text(player.name, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
+            if (!darts) TeamMembers(player, centered = true)
             Text(player.getString("score"), fontWeight = FontWeight.ExtraBold,
                 style = if (rank == 1) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge)
             if (darts) {
@@ -84,7 +85,10 @@ internal fun FinalPodium(match: JSONObject) {
         for (player in rows.filter { it.optInt("rank", Int.MAX_VALUE) > 3 }) {
             val extra = detail(player)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(player.rankedName, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                Column(Modifier.weight(1f)) {
+                    Text(player.rankedName, fontWeight = FontWeight.SemiBold)
+                    TeamMembers(player)
+                }
                 if (extra.isNotEmpty()) Text(extra, Modifier.weight(1f), color = colors.onSurfaceVariant)
                 Text(player.getString("score"), fontWeight = FontWeight.Bold)
             }
@@ -178,7 +182,7 @@ internal fun ShareResults(store: Engine, match: JSONObject) {
 internal fun ShareScores(store: Engine, name: String, date: String, rows: List<ResultRow>, title: String) {
     val context = LocalContext.current
     val localized = LocalResources.current
-    val accent = Accent.entries.firstOrNull { it.code == store.accent } ?: Accent.Blue
+    val accent = scoreColors(true, store.accent).primary
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf(false) }
     OutlineButton(title, LineIcons.Upload, Modifier.fillMaxWidth(), enabled = !pending && !store.busy) {
@@ -187,7 +191,7 @@ internal fun ShareScores(store: Engine, name: String, date: String, rows: List<R
             try {
                 val uri = withContext(Dispatchers.IO) {
                     val local = context.createConfigurationContext(localized.configuration)
-                    shareCard(local, name, date, rows, accent.dark.toArgb())
+                    shareCard(local, name, date, rows, accent.toArgb())
                 }
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "image/png"

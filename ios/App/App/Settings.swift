@@ -186,7 +186,9 @@ struct SettingsScreen: View {
       HStack {
         Text(L("Accent color")).font(.footnote.bold())
         Spacer()
-        Text(L(palette.name)).font(.footnote).foregroundStyle(Color.muted)
+        if !palette.id.hasPrefix("#") {
+          Text(L(palette.name)).font(.footnote).foregroundStyle(Color.muted)
+        }
       }
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 0)
       {
@@ -205,6 +207,7 @@ struct SettingsScreen: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
         }
       }
+      CustomColorPicker(hex: palette.source) { store.accent = $0 }
     }
   }
 
@@ -219,15 +222,20 @@ struct SettingsScreen: View {
           set: { soundStyle = DartSoundStyle(rawValue: $0) ?? .classic }))
       Group {
         if soundStyle == .sitcom {
-          Menu {
-            ForEach(SitcomCue.allCases, id: \.rawValue) { cue in
-              Button { DartsSound.shared.play(cue.rawValue) } label: {
-                Label(cue.title, systemImage: "play.fill")
+          VStack(spacing: 6) {
+            Menu {
+              ForEach(SitcomCue.allCases, id: \.rawValue) { cue in
+                Button {
+                  DartsSound.shared.play(cue.rawValue)
+                } label: {
+                  Label(cue.title, systemImage: "play.fill")
+                }
               }
-            }
-          } label: {
-            Label(L("Preview a sound"), systemImage: "speaker.wave.2")
-          }.buttonStyle(ActionStyle())
+            } label: {
+              Label(L("Preview a reaction"), systemImage: "speaker.wave.2")
+            }.buttonStyle(ActionStyle())
+            Text(L("3 clips per event, in random order.")).helpText()
+          }
         } else {
           HStack(spacing: 8) {
             Button {

@@ -277,13 +277,18 @@ function matchCard(
   // Keep the seat order for turns, grids and corrections. Only result views sort by rank.
   const finalRanks = m.status === 'finished' ? places(lib, m) : undefined;
   const hidden = row.suspense && m.status !== 'finished';
+  const people = new Map(m.playersSnapshot.map((player) => [player.id, player]));
   const players = sides(m).map(({ id, name }) => {
-    const person = m.playersSnapshot.find((p) => p.id === id);
+    const person = people.get(id);
+    const team = m.teamsSnapshot.find((t) => t.id === id);
     return {
       ...display.metadata?.[id],
       rank: finalRanks?.get(id),
       winner: !!view.projection.winnerIds?.includes(id),
-      color: person?.color ?? m.teamsSnapshot.find((t) => t.id === id)?.color,
+      color: person?.color ?? team?.color,
+      memberNames: team?.playerIds
+        .map((playerId) => people.get(playerId)?.displayName)
+        .filter((name) => name !== undefined),
       photo: person?.avatarImage,
       avatar: person?.avatar,
       grid: display.grid?.[id],

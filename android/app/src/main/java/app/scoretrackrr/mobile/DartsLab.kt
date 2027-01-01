@@ -2,6 +2,7 @@ package app.scoretrackrr.mobile
 
 import android.content.Context
 import android.graphics.Paint
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -78,7 +79,7 @@ private class Practice(context: Context, private val store: Engine, private val 
     private val queue = Mutex()
     val board = GranBoard(context) { _, frame -> send("board", mapOf("frame" to frame)) }
     var mode by mutableStateOf("clock")
-    var session by mutableStateOf<JSONObject?>(null)
+    var session by store::practiceSession
         private set
     var ghosts by mutableStateOf<List<JSONObject>>(emptyList())
         private set
@@ -165,6 +166,7 @@ private class Practice(context: Context, private val store: Engine, private val 
     }
 
     fun close() {
+        session = null
         board.disconnect()
         store.stopDartSound()
     }
@@ -176,6 +178,7 @@ internal fun DartsLab(store: Engine, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val lab = remember(store) { Practice(context, store, scope) }
     var confirm by remember { mutableStateOf(false) }
+    var confirmExit by remember { mutableStateOf(false) }
     val session = lab.session
     val active = session?.optString("status") == "active"
     val toggle = boardToggle(lab.board, "practice") { (active || session == null) && store.canDiagnose }
@@ -196,12 +199,15 @@ internal fun DartsLab(store: Engine, close: () -> Unit) {
             lab.send("resume")
         }
     }
+    BackHandler { if (active) confirmExit = true else close() }
+    if (confirmExit) Confirm(tr(R.string.lab_leave), { confirmExit = false }, close)
     if (confirm) Confirm(tr(R.string.lab_confirm), { confirm = false }) { lab.send("reset") }
     val listState = rememberLazyListState()
     LaunchedEffect(session?.optString("mode")) { listState.scrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = bottomGap) {
         item {
             Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
+                GameArt(DARTS_PRACTICE, 38)
                 Title(tr(R.string.lab_title), Modifier.weight(1f))
                 OutlineButton(tr(R.string.back), LineIcons.ArrowLeft, onClick = close)
             }

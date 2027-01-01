@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
                 "light" -> false
                 else -> isSystemInDarkTheme()
             }
-            val gameTheme = if (engine.current != null) engine.gameTheme else "standard"
+            val gameTheme = if (engine.current != null || engine.practiceSession != null) engine.gameTheme else "standard"
             val colors = remember(dark, engine.accent, gameTheme) { scoreColors(dark, engine.accent, gameTheme) }
             SideEffect {
                 val bars = WindowCompat.getInsetsController(window, window.decorView)
@@ -156,7 +156,7 @@ private fun App(store: Engine, pendingAction: String?, handled: () -> Unit) {
         it.optString("status") == "in_progress" && setup == null && !events && club.isEmpty()
     }?.id
     var menuVisible by rememberSaveable(liveId) { mutableStateOf(false) }
-    val showNavigation = liveId == null || menuVisible
+    val showNavigation = setup != DARTS_PRACTICE && (liveId == null || menuVisible)
     val game = view.list("games").find { it.id == setup }
     val history = remember(view) { GameHistory(view.list("matches")) }
     val active = view.activeMatch()
@@ -213,9 +213,9 @@ private fun App(store: Engine, pendingAction: String?, handled: () -> Unit) {
                     .filter { it.optBoolean("favorite") }
                 val only = favorites.singleOrNull()
                 when {
-                    pendingAction == OPEN_PRACTICE || only?.id == "darts-practice" -> {
-                        navigate(Tab.Games)
-                        club = "lab"
+                    pendingAction == OPEN_PRACTICE || only?.id == DARTS_PRACTICE -> {
+                        openSetup(DARTS_PRACTICE)
+                        if (current != null) store.run("view")
                     }
                     only != null -> openSetup(only.id, store.namedSetups(only.id).firstOrNull()?.first)
                     else -> {
@@ -291,10 +291,7 @@ private fun App(store: Engine, pendingAction: String?, handled: () -> Unit) {
                     }
                     Column(Modifier.weight(1f)) {
                         when {
-                            club == "lab" -> PlayTools(store, "lab", { club = "" }) {
-                                club = ""
-                                tab = Tab.Matches
-                            }
+                            setup == DARTS_PRACTICE -> DartsLab(store) { setup = null }
                             club == "tables" -> TablesScreen(store, { club = "" }, ::openMatch) {
                                 club = ""
                                 tab = Tab.Matches

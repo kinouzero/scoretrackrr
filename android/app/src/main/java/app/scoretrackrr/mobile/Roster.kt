@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.shape.CircleShape
@@ -20,6 +21,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
@@ -127,9 +129,6 @@ private fun symbolIcon(symbol: String): ImageVector? = when (symbol) {
     "boules" -> LineIcons.Petanque
     else -> null
 }
-
-private fun String.asColor() = removePrefix("#").takeIf { it.length == 6 }?.toLongOrNull(16)
-    ?.let { Color((it or 0xff000000).toInt()) }
 
 internal fun profileInitials(name: String): String = name.trim().split(Regex("\\s+")).take(2)
     .joinToString("") { if (it.isEmpty()) "" else String(Character.toChars(it.codePointAt(0))) }
@@ -291,10 +290,7 @@ internal fun RosterScreen(store: Engine) {
         }
         if (multi) item {
             Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Title(tr(R.string.selection_count, selected.size), Modifier.weight(1f))
-                    TextButton({ selected = emptyList() }) { Text(tr(R.string.players_clear_selection)) }
-                }
+                SelectionSummary(selected.size) { selected = emptyList() }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SoftButton(tr(R.string.teams_add), LineIcons.Teams, enabled = selected.size in 1..32) { edit = "" }
                     OutlineButton(tr(R.string.players_distribute_teams_short), LineIcons.Shuffle,
@@ -388,7 +384,7 @@ internal fun RosterScreen(store: Engine) {
         merging = false
         switch(0)
     }
-    if (draw) TeamDraw(store, people, if (multi) selected else people.map { it.id }.take(256), { draw = false }) {
+    if (draw) TeamDraw(store, people, selected, { draw = false }) {
         draw = false
         teamSearch = ""
         switch(1)
@@ -431,31 +427,23 @@ internal fun teamLineup(members: List<String>, players: Map<String, JSONObject>)
     members.distinct().mapNotNull(players::get)
 
 @Composable
-private fun MemberPicker(players: List<JSONObject>, members: List<String>, limit: Int,
-                         pageSize: Int = 32, toggle: (String) -> Unit) {
+private fun SelectionSummary(count: Int, clear: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Title(tr(R.string.selection_count, count), Modifier.weight(1f))
+        TextButton(clear, enabled = count > 0) { Text(tr(R.string.players_clear_selection)) }
+    }
+}
+
+@Composable
+private fun MemberSearch(players: List<JSONObject>, pageSize: Int, content: @Composable (List<JSONObject>) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var page by rememberSaveable(query) { mutableIntStateOf(0) }
     val matches = remember(players, query) { matchingProfiles(players, query) }
     val pages = (matches.size + pageSize - 1) / pageSize
     val current = page.coerceAtMost((pages - 1).coerceAtLeast(0))
     val offered = matches.subList(current * pageSize, minOf(matches.size, (current + 1) * pageSize))
-    FieldLabel(tr(R.string.teams_members))
     Search(query, Modifier.fillMaxWidth(), R.string.search_by_name) { query = it }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (person in offered) {
-            val checked = person.id in members
-            val canChange = checked || members.size < limit
-            Row(Modifier.widthIn(max = 220.dp).clip(controlShape)
-                .background(if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
-                .clickable(enabled = canChange) { toggle(person.id) }
-                .padding(end = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked, null, Modifier.padding(12.dp), enabled = canChange)
-                PersonIcon(person, 28)
-                Text(person.name, Modifier.padding(start = 7.dp), maxLines = 2,
-                    fontSize = 14.sp, lineHeight = 17.sp, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
+    content(offered)
     if (matches.isEmpty()) Muted(tr(R.string.players_no_results))
     if (pages > 1) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -468,7 +456,28 @@ private fun MemberPicker(players: List<JSONObject>, members: List<String>, limit
             }
         }
     }
-    Muted(tr(R.string.selection_count, members.size))
+}
+
+@Composable
+private fun MemberPicker(players: List<JSONObject>, members: List<String>, limit: Int, toggle: (String) -> Unit) {
+    FieldLabel(tr(R.string.teams_members))
+    MemberSearch(players, 8) { offered ->
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (person in offered) {
+                val checked = person.id in members
+                val canChange = checked || members.size < limit
+                Row(Modifier.widthIn(max = 220.dp).clip(controlShape)
+                    .background(if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+                    .toggleable(checked, enabled = canChange, role = Role.Checkbox) { toggle(person.id) }
+                    .padding(end = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked, null, Modifier.padding(12.dp), enabled = canChange)
+                    PersonIcon(person, 28)
+                    Text(person.name, Modifier.padding(start = 7.dp), maxLines = 2,
+                        fontSize = 14.sp, lineHeight = 17.sp, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -479,7 +488,7 @@ internal fun Editor(store: Engine, row: JSONObject, team: Boolean, initial: List
     var primary by rememberSaveable(id) { mutableStateOf(!team && id != null && id == store.primaryPlayerId) }
     var name by rememberSaveable { mutableStateOf(row.optString("name")) }
     var email by rememberSaveable { mutableStateOf(row.optString("email")) }
-    var color by rememberSaveable { mutableStateOf(row.optString("color", profileColors[players.size % profileColors.size])) }
+    var color by rememberSaveable { mutableStateOf(row.optString("color").ifBlank { profileColor() }) }
     val key = rememberSaveable { UUID.randomUUID().toString() }
     val draft = remember(key) { store.avatarDraft(key, row) }
     val byId = remember(players, team) { if (team) players.associateBy { it.id } else emptyMap() }
@@ -521,7 +530,8 @@ internal fun Editor(store: Engine, row: JSONObject, team: Boolean, initial: List
         FieldLabel(tr(R.string.players_identity_title).uppercase())
         EditField(tr(if (team) R.string.teams_name else R.string.players_name), name) { name = it.take(120) }
         if (team) {
-            MemberPicker(players, members, 32, pageSize = 8) { members = toggleMember(members, it, 32) }
+            MemberPicker(players, members, 32) { members = toggleMember(members, it, 32) }
+            Muted(tr(R.string.selection_count, members.size))
             if (ordered.isNotEmpty()) OrderRows(ordered, emptyMap()) { members = it }
         } else {
             EditField(tr(R.string.players_email), email, true) {
@@ -586,6 +596,7 @@ internal fun Editor(store: Engine, row: JSONObject, team: Boolean, initial: List
                 }
             }
         }
+        CustomColorPicker(color.asColor() ?: MaterialTheme.colorScheme.primary) { color = it }
         if (store.error.isNotBlank()) Text(store.error, color = MaterialTheme.colorScheme.error)
     }
 }
@@ -594,34 +605,132 @@ internal fun validDraw(count: Int, size: Int) =
     size in 1..32 && count in 2..256 && count % size == 0 && count / size in 2..32
 
 @Composable
+private fun DrawPlayers(players: List<JSONObject>, selected: List<String>, update: (List<String>) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    MemberSearch(players, 16) { offered ->
+        SelectionSummary(selected.size) { update(emptyList()) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val columns = (maxWidth / (152.dp * LocalDensity.current.fontScale)).toInt().coerceIn(1, 4)
+            MatchGrid(offered, columns, sameHeight = true) { person ->
+                val checked = person.id in selected
+                val enabled = checked || selected.size < 256
+                Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(controlShape)
+                    .background(if (checked) colors.primaryContainer else colors.surfaceContainer)
+                    .border(1.dp, if (checked) colors.primary else colors.outlineVariant, controlShape)
+                    .toggleable(checked, enabled = enabled, role = Role.Checkbox) {
+                        update(toggleMember(selected, person.id, 256))
+                    }.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PersonIcon(person, 30)
+                    Text(person.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                        color = if (checked) colors.onPrimaryContainer else colors.onSurface)
+                    Checkbox(checked, null, enabled = enabled)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawTeam(index: Int, name: String, color: String, players: List<JSONObject>, change: (String) -> Unit) {
+    val tint = color.asColor() ?: MaterialTheme.colorScheme.primary
+    val label = tr(R.string.teams_generated_label, index + 1)
+    Surface(Modifier.fillMaxWidth(), shape = cardShape, border = BorderStroke(1.dp, tint.copy(alpha = .4f)),
+        color = tint.copy(alpha = .06f), contentColor = MaterialTheme.colorScheme.onSurface) {
+        Column(Modifier.padding(12.dp), verticalArrangement = spacing) {
+            OutlinedTextField(name, change, singleLine = true, shape = controlShape,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+                placeholder = { Text(label) }, trailingIcon = { Icon(LineIcons.Edit, null, Modifier.size(18.dp)) },
+                leadingIcon = { ProfileAvatar(name, size = 30, symbol = "flag", tint = color) },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold))
+            for (player in players) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PersonIcon(player, 28)
+                    Text(player.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawSheet(preview: Boolean, dismiss: () -> Unit, edit: () -> Unit, action: @Composable () -> Unit,
+                      content: @Composable (Dp) -> Unit) {
+    Dialog(onDismissRequest = { if (preview) edit() else dismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(10.dp).imePadding(), shape = cardShape) {
+            BoxWithConstraints(Modifier.padding(16.dp)) {
+                val scale = LocalDensity.current.fontScale
+                val width = maxWidth / scale
+                // In landscape with the keyboard open the whole sheet must remain scrollable.
+                val short = maxHeight < 320.dp * scale
+                val scroll = Modifier.verticalScroll(key(preview, short) { rememberScrollState() })
+                Column(if (short) scroll else Modifier, verticalArrangement = spacing) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Title(tr(if (preview) R.string.teams_preview else R.string.teams_draw_title), Modifier.weight(1f))
+                        IconButton(dismiss) { Icon(LineIcons.Close, tr(R.string.cancel)) }
+                    }
+                    val middle = if (short) Modifier else Modifier.weight(1f, fill = false).then(scroll)
+                    Column(middle.fillMaxWidth(), verticalArrangement = spacing) { content(width) }
+                    action()
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TeamDraw(store: Engine, players: List<JSONObject>, initial: List<String>, dismiss: () -> Unit, saved: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(initial) }
     var size by rememberSaveable { mutableStateOf("2") }
     val count = size.toIntOrNull() ?: 0
     var groups by rememberSaveable(selected, count) { mutableStateOf(listOf<List<String>>()) }
-    val names = rememberSaveable(groups, saver = formSaver) { mutableStateMapOf<String, String>() }
-    val playerNames = remember(players) { players.associate { it.id to it.name } }
+    val names = rememberSaveable(saver = formSaver) { mutableStateMapOf<String, String>() }
+    val people = remember(players) { players.associateBy { it.id } }
     val resources = androidx.compose.ui.platform.LocalResources.current
+    val preview = groups.isNotEmpty()
+    val allowed = validDraw(selected.size, count)
+    val initialHue = rememberSaveable { kotlin.random.Random.nextFloat() }
+    fun teamColor(index: Int) = profileColor(initialHue, index)
     fun teamName(index: Int) = names[index.toString()] ?: resources.getString(R.string.teams_generated_name, index + 1)
-    EditorDialog(tr(R.string.teams_draw_title), tr(R.string.teams_save_batch),
-        groups.isNotEmpty() && groups.indices.none { teamName(it).isBlank() } && !store.busy, dismiss, {
-            val rows = groups.mapIndexed { i, members ->
-                payload("name" to teamName(i), "color" to profileColors[i % profileColors.size], "members" to members)
+    fun shuffle() { groups = selected.shuffled().chunked(count) }
+    fun edit() { groups = emptyList() }
+
+    DrawSheet(preview, dismiss, ::edit, action = {
+        if (preview) {
+            Primary(tr(R.string.teams_save_batch), LineIcons.Save,
+                !store.busy && groups.indices.none { teamName(it).isBlank() }) {
+                val rows = groups.mapIndexed { i, members ->
+                    payload("name" to teamName(i), "color" to teamColor(i), "members" to members)
+                }
+                store.run("createTeams", "groups" to rows) { saved() }
             }
-            store.run("createTeams", "groups" to rows) { saved() }
-        }) {
-        MemberPicker(players, selected, 256) { selected = toggleMember(selected, it, 256) }
-        TextButton({ selected = emptyList() }) { Text(tr(R.string.players_clear_selection)) }
-        Choice(tr(R.string.teams_team_size), size, (1..32).map { it.toString() to it.toString() }) { size = it }
-        val allowed = validDraw(selected.size, count)
-        if (!allowed) Muted(tr(R.string.teams_invalid_distribution))
-        SoftButton(tr(R.string.teams_draw), LineIcons.Shuffle, Modifier.fillMaxWidth(), allowed) {
-            groups = selected.shuffled().chunked(count)
-        }
-        if (groups.isNotEmpty()) Title(tr(R.string.teams_preview))
-        groups.forEachIndexed { i, members ->
-            EditField(tr(R.string.teams_generated_label, i + 1), teamName(i)) { names[i.toString()] = it.take(120) }
-            Muted(members.mapNotNull { playerNames[it] }.joinToString(" · "))
+        } else Primary(tr(R.string.teams_draw), LineIcons.Shuffle, allowed, ::shuffle)
+    }) { width ->
+        if (preview) {
+            if (width < 338.dp) {
+                SoftButton(tr(R.string.play_attendees), LineIcons.Teams, Modifier.fillMaxWidth(), onClick = ::edit)
+                OutlineButton(tr(R.string.shuffle), LineIcons.Shuffle, Modifier.fillMaxWidth(), onClick = ::shuffle)
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SoftButton(tr(R.string.play_attendees), LineIcons.Teams, Modifier.weight(1.55f), onClick = ::edit)
+                OutlineButton(tr(R.string.shuffle), LineIcons.Shuffle, Modifier.weight(1f), onClick = ::shuffle)
+            }
+            MatchGrid(groups.indices.toList(), if (width >= 520.dp) 2 else 1) { index ->
+                DrawTeam(index, teamName(index), teamColor(index), teamLineup(groups[index], people)) {
+                    names[index.toString()] = it.take(120)
+                }
+            }
+        } else {
+            DrawPlayers(players, selected) { selected = it }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
+                val label = tr(R.string.teams_team_size)
+                Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                Box(Modifier.width(100.dp)) {
+                    ChoiceButton(label, size, (1..32).map { it.toString() to it.toString() }) { size = it }
+                }
+            }
+            if (selected.isNotEmpty() && !allowed) Muted(tr(R.string.teams_invalid_distribution))
         }
         if (store.error.isNotBlank()) Text(store.error, color = MaterialTheme.colorScheme.error)
     }

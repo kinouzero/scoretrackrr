@@ -60,12 +60,14 @@ struct AccentPalette: Identifiable {
   let name: String
   let tint: Color
   let selected: Color
+  let source: String
 
   private init(
     _ id: String, _ name: String, _ light: String, _ dark: String, _ day: String, _ night: String
   ) {
     self.id = id
     self.name = name
+    source = "#" + light
     tint = .pair(light, dark)
     selected = .pair(day, night)
   }
@@ -84,7 +86,18 @@ struct AccentPalette: Identifiable {
   ]
 
   static func resolve(_ id: String?) -> Self {
-    choices.first { $0.id == id } ?? choices[0]
+    if let preset = choices.first(where: { $0.id == id }) { return preset }
+    guard let id, let rgb = RGBColor(hex: id) else { return choices[0] }
+    return AccentPalette(custom: rgb)
+  }
+
+  private init(custom rgb: RGBColor) {
+    source = rgb.hex
+    id = source
+    name = "Custom color"
+    tint = .pair(rgb.readable(dark: false).hex, rgb.readable(dark: true).hex)
+    selected = .pair(rgb.mixed(with: RGBColor(1, 1, 1), amount: 0.90).hex,
+                     rgb.mixed(with: RGBColor(0.06, 0.10, 0.16), amount: 0.85).hex)
   }
 
   static var current: Self {
@@ -94,6 +107,31 @@ struct AccentPalette: Identifiable {
 
 extension EnvironmentValues {
   @Entry var accentPalette = AccentPalette.current
+}
+
+struct CustomColorPicker: View {
+  let hex: String
+  let change: (String) -> Void
+
+  var body: some View {
+    ColorPicker(selection: Binding(
+      get: { Color(hex: hex) },
+      set: { color in
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: nil) else { return }
+        change(RGBColor(r, g, b).hex)
+      }), supportsOpacity: false
+    ) {
+      HStack {
+        Text(L("Custom color")).font(.subheadline.weight(.medium))
+        Spacer()
+        Text(hex.uppercased()).font(.footnote.monospaced()).foregroundStyle(Color.muted)
+      }.frame(minHeight: 44).accessibilityHidden(true)
+    }
+    .accessibilityLabel(L("Custom color"))
+    .accessibilityValue(hex.uppercased())
+    .accessibilityIdentifier("customColor")
+  }
 }
 
 enum GameTheme: String, CaseIterable {

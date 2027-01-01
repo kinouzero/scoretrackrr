@@ -1,3 +1,4 @@
+"%d member" = "%d membre";
 "%d members" = "%d membres";
 "%d points" = "%d points";
 "%d shown" = "%d affichés";
@@ -57,6 +58,7 @@
 "Clear search" = "Effacer la recherche";
 "Close" = "Fermer";
 "Collapsed" = "Replié";
+"Custom color" = "Couleur personnalisée";
 "Color" = "Couleur";
 "Complete the entry to preview the score." = "Complétez la saisie pour voir le score.";
 "Confirm" = "Confirmer";
@@ -80,6 +82,7 @@
 "Draft" = "Brouillon";
 "Drag the handles to change the playing order." = "Glissez les poignées pour modifier l’ordre de jeu.";
 "Draw random teams" = "Tirer au sort des équipes";
+"Draw teams" = "Tirer au sort";
 "Draws" = "Égalités";
 "Each player can belong to only one team in this match." = "Chaque joueur doit appartenir à une seule équipe dans cette partie.";
 "Primary profile" = "Profil principal";
@@ -226,12 +229,13 @@
 "Arcade" = "Arcade";
 "Percussion" = "Percussions";
 "Crystal" = "Cristal";
-"Sitcom" = "Sitcom";
+"Crowd" = "Public";
 "High score" = "Gros score";
 "Maximum score" = "Score maximal";
 "Leg won" = "Manche gagnée";
 "Match won" = "Partie gagnée";
-"Preview a sound" = "Écouter un effet";
+"Preview a reaction" = "Écouter une réaction";
+"3 clips per event, in random order." = "3 extraits par action, en ordre aléatoire.";
 "Announcements" = "Annonces";
 "This copy has no preferences. Your current settings will be kept." = "Cette copie ne contient pas de préférences. Vos réglages actuels seront conservés.";
 "This copy includes your preferences, saved game setups and player goals." = "Cette copie inclut vos préférences, vos configurations de jeu et les objectifs des joueurs.";
@@ -354,6 +358,7 @@
 "The board does not report LED controls." = "La cible ne propose pas de commande des LED.";
 "Preview a win" = "Tester une victoire";
 "Miss" = "Raté";
+"Turn change" = "Changement de tour";
 "Entry restored" = "Saisie restaurée";
 "Clear entry" = "Effacer";
 "Game nights & tournaments" = "Soirées et tournois";

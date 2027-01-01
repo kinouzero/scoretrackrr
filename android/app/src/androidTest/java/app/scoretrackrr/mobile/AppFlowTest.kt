@@ -1,6 +1,12 @@
 package app.scoretrackrr.mobile
 
+import android.content.Context
 import android.content.res.Resources
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.media.ImageReader
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -118,6 +124,28 @@ class AppFlowTest {
         }
     }
 
+    @Test fun customAccentCanBeEditedCancelledAndRestored() {
+        val picker = button(R.string.custom_color)
+        val field = hasSetTextAction() and hasAnyAncestor(isDialog())
+        launch {
+            navigate(R.string.settings)
+            setting(R.string.appearance)
+            pageItem(picker).performClick()
+            await(field).performTextReplacement("abc")
+            await(button(R.string.confirm)).assertIsNotEnabled()
+            await(field).performTextReplacement("#0c357f")
+            await(button(R.string.confirm)).assertIsEnabled().performClick()
+            pageItem(picker).assert(hasText("#0C357F")).performClick()
+            await(field).performTextReplacement("ffeeff")
+            await(button(R.string.cancel)).performClick()
+        }
+        launch {
+            navigate(R.string.settings)
+            setting(R.string.appearance)
+            pageItem(picker).assert(hasText("#0C357F"))
+        }
+    }
+
     @Test fun soundAndAnnouncementStylesAndAccentSurviveRelaunch() {
         val color = hasContentDescription(text(R.string.accent_cyan))
         val gameTheme = hasContentDescription(text(R.string.game_theme))
@@ -132,8 +160,11 @@ class AppFlowTest {
             setting(R.string.settings_sound_title)
             pageItem(sound).performClick()
             await(button(R.string.sound_sitcom)).performClick()
-            pageItem(button(R.string.preview_sitcom)).performClick()
-            await(button(R.string.lab_triple)).performClick()
+            pageItem(hasText(text(R.string.quote_rotation))).assertIsDisplayed()
+            for (preview in listOf(R.string.lab_triple, R.string.sound_miss, R.string.sound_bust, R.string.sound_turn)) {
+                pageItem(button(R.string.preview_sitcom)).performClick()
+                await(button(preview)).performScrollTo().assertIsDisplayed().performClick()
+            }
             pageItem(sound).performClick()
             await(button(R.string.sound_crystal)).performClick()
             pageItem(button(R.string.preview_triple)).performClick()
@@ -406,6 +437,66 @@ class AppFlowTest {
         for (person in players) team.assert(hasText(person))
     }
 
+    @Test fun teamDrawIncludesOnlyExplicitlySelectedPlayers() {
+        fun member(name: String) = await(hasText(name) and hasAnyAncestor(isDialog()) and hasClickAction())
+        launch {
+            navigate(R.string.players)
+            await(button(R.string.add_player)).performClick()
+            profileFields(app.resources).performTextReplacement("Ada")
+            await(button(R.string.players_primary)).performScrollTo().performClick()
+            await(button(R.string.players_save)).performClick()
+            await(hasText(text(R.string.players_me)) and hasText("Ada"))
+            addPlayer("Ben")
+            addPlayer("Cara")
+
+            pageItem(button(R.string.select)).performClick()
+            for (name in listOf("Ben", "Cara")) pageItem(hasText(name) and hasClickAction()).performClick()
+            pageItem(button(R.string.players_distribute_teams_short)).performClick()
+            member("Ada").assertIsOff()
+            member("Ben").assertIsOn()
+            member("Cara").assertIsOn()
+            await(hasContentDescription(text(R.string.cancel)) and hasAnyAncestor(isDialog())).performClick()
+
+            pageItem(section(R.string.teams)).performClick()
+            pageItem(button(R.string.teams_random)).performClick()
+            for (name in listOf("Ada", "Ben", "Cara")) member(name).assertIsOff()
+            await(hasText(text(R.string.selection_count, 0))).assertIsDisplayed()
+            val draw = await(button(R.string.teams_draw)).assertIsNotEnabled()
+            val save = ui.onNode(button(R.string.teams_save_batch))
+            save.assertDoesNotExist()
+            await(hasContentDescription(text(R.string.teams_team_size))).performScrollTo().performClick()
+            await(hasText("1") and hasAnyAncestor(isPopup())).performClick()
+            member("Ben").performScrollTo().performClick()
+            member("Cara").performClick()
+            await(hasText(text(R.string.selection_count, 2))).assertIsDisplayed()
+            draw.assertIsEnabled().assertIsDisplayed().performClick()
+            await(hasText(text(R.string.teams_preview))).assertIsDisplayed()
+            save.assertIsEnabled()
+            draw.assertDoesNotExist()
+            await(button(R.string.shuffle)).performClick()
+            for (name in listOf("Ben", "Cara")) {
+                await(hasText(name) and hasAnyAncestor(isDialog())).performScrollTo().assertIsDisplayed()
+            }
+            await(button(R.string.play_attendees)).performScrollTo().performClick()
+            member("Cara").assertIsOn().performScrollTo().performClick()
+            draw.assertIsNotEnabled()
+            save.assertDoesNotExist()
+            ui.onNode(hasText(text(R.string.teams_preview))).assertDoesNotExist()
+            member("Ada").performClick()
+            draw.assertIsDisplayed().performClick()
+            val first = await(hasContentDescription(text(R.string.teams_generated_label, 1)) and hasSetTextAction())
+            first.performTextClearance()
+            save.assertIsNotEnabled()
+            first.performTextReplacement(text(R.string.teams_generated_name, 1))
+            save.assertIsEnabled().performClick()
+            for (index in 1..2) {
+                val team = text(R.string.teams_generated_name, index)
+                await(hasContentDescription(text(R.string.score_change, team))).assert(!hasText("Cara"))
+            }
+            for (name in listOf("Ada", "Ben")) ui.onAllNodes(hasText(name)).assertCountEquals(1)
+        }
+    }
+
     @Test fun dartsPracticeIsSearchableAndCanBeSavedWithoutCreatingAMatch() {
         val search = hasContentDescription(text(R.string.me_search)) and hasSetTextAction()
         val star = hasContentDescription(text(R.string.favorite) + " · " + text(R.string.lab_title))
@@ -448,6 +539,35 @@ class AppFlowTest {
             pageItem(button(R.string.lab_miss)).performClick()
             await(hasText(text(R.string.lab_finished)))
             await(hasText("1/3"))
+        }
+    }
+
+    @Test fun practiceFollowsThrowsOnAnAttachedDisplayAndClearsOnExit() {
+        app.getSharedPreferences("preferences", Context.MODE_PRIVATE).edit()
+            .putBoolean(LiveOption.Screen.key, true).apply()
+        val manager = app.getSystemService(DisplayManager::class.java)
+        launch {
+            pageItem(button(R.string.lab_title)).performClick()
+            pageItem(button(R.string.lab_start)).performClick()
+            await(hasText("0/21"))
+            ImageReader.newInstance(960, 540, PixelFormat.RGBA_8888, 2).use { frames ->
+                frames.setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, Handler(Looper.getMainLooper()))
+                val display = checkNotNull(manager.createVirtualDisplay("Practice", 960, 540, 160, frames.surface,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY))
+                try {
+                    fun both(score: String) = ui.waitUntil(timeoutMillis = 15_000) {
+                        ui.onAllNodes(hasText(score)).fetchSemanticsNodes().size == 2
+                    }
+                    both("0/21")
+                    pageItem(hasText("1") and hasClickAction()).performClick()
+                    both("1/21")
+                    pageItem(button(R.string.back)).performClick()
+                    await(tab(text(R.string.games))).assertIsDisplayed()
+                    ui.onNode(hasText("1/21")).assertDoesNotExist()
+                } finally {
+                    display.release()
+                }
+            }
         }
     }
 
@@ -650,8 +770,19 @@ class AppFlowTest {
 
     @Test fun practiceShortcutOpensTrainingWithoutCreatingAMatch() {
         val intent = android.content.Intent(app, MainActivity::class.java).setAction("xyz.scoretrackrr.kinou.OPEN_PRACTICE")
-        ActivityScenario.launch<MainActivity>(intent).use {
+        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
             await(hasContentDescription(text(R.string.lab_challenge))).assertExists()
+            ui.onNode(tab(text(R.string.games))).assertDoesNotExist()
+            pageItem(button(R.string.lab_start)).performClick()
+            await(hasText("0/21"))
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            await(hasText(text(R.string.lab_leave))).assertIsDisplayed()
+            await(button(R.string.cancel)).performClick()
+            pageItem(hasText("1") and hasClickAction()).performClick()
+            await(hasText("1/21"))
+            pageItem(button(R.string.back)).performClick()
+            navigate(R.string.matches)
+            await(hasText(text(R.string.no_matches))).assertIsDisplayed()
         }
     }
 
@@ -725,6 +856,36 @@ class AppFlowTest {
             await(save and isEnabled()).assertIsDisplayed().performClick()
             await(ben).performScrollTo().assertIsDisplayed()
             ui.onNode(ada).assertDoesNotExist()
+        }
+    }
+
+    @Test fun teamRostersStayVisibleThroughTurnsAndOutdoorMode() {
+        launch {
+            navigate(R.string.players)
+            val teams = listOf("North" to listOf("Ada", "Ben"), "South" to listOf("Cara", "Dan"))
+            teams.flatMap { it.second }.forEach(::addPlayer)
+            for ((team, members) in teams) createTeam(team, members)
+            navigate(R.string.games)
+            pageItem(hasText("Mölkky") and hasClickAction()).performClick()
+            pageItem(button(R.string.match_setup)).performClick()
+            pageItem(button(R.string.mode_team)).performClick()
+            for ((team, _) in teams) {
+                pageItem(hasText(team) and hasClickAction()).performClick()
+                await(hasContentDescription(text(R.string.match_remove, team)))
+            }
+            await(button(R.string.match_create) and isEnabled()).performClick()
+            fun checkTeams(team: String, member: String) {
+                await(hasText(text(R.string.match_turn, team) + " · " + member)).assertIsDisplayed()
+                for ((name, members) in teams) {
+                    pageItem(hasText(members.joinToString(" · ")) and hasAnySibling(hasText(name)))
+                }
+            }
+            checkTeams("North", "Ada")
+            pageItem(button(R.string.outdoor_mode)).performClick()
+            recordThrow(9)
+            checkTeams("South", "Cara")
+            recordThrow(3)
+            checkTeams("North", "Ben")
         }
     }
 

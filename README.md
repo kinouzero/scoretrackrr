@@ -55,7 +55,7 @@ Open **Games → Ideas** (also called **What shall we play?**) and select the pe
 
 - Open **Games → [Darts practice](https://github.com/kinouzero/scoretrackrr/wiki/Darts)** for Around the Clock, Shanghai, Killer, Halve-It and Baseball. See your practice history, play an adaptive opponent or try a timed light challenge with a GranBoard. Open **Stats → General → Darts** for X01 and Cricket averages, finishes and hit maps.
 - [Seasons and awards](https://github.com/kinouzero/scoretrackrr/wiki/Stats#seasons-and-awards) compares results within one game and date range. Open a match to see how the lead changed.
-- [Live scores](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#live-scores) can appear on a connected display or on your lock screen. On supported iPhones, you can also follow the match in the Dynamic Island. In **Settings**, choose from ten accent colors, six game themes, five darts sound styles including Sitcom and [a female or male announcer](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#choose-the-announcer). Choose a personality and listen to a sample before you play. Spoken scores and confirmed voice commands are optional.
+- [Live scores](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#live-scores) can appear on a connected display or on your lock screen. On supported iPhones, you can also follow the match in the Dynamic Island. In **Settings**, choose from ten accent colors, six game themes, five darts sound styles including **Crowd** and [a female or male announcer](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#choose-the-announcer). Choose a personality and listen to a sample before you play. Spoken scores and confirmed voice commands are optional.
 
 You can check dice with the camera in 421, Yams and 5000 / 10000. Pétanque has an optional distance estimate using an A4 sheet. Time's Up! can use a deck you type on the device, with taps or tilt gestures to play.
 
@@ -64,6 +64,8 @@ You can check dice with the camera in 421, Yams and 5000 / 10000. Pétanque has 
 Turn on **External display** in **Settings → Live scores** on iOS or **Settings → Live match** on Android. Connect a display that supports a separate picture and keep the match open on your phone or tablet. Screen mirroring can reveal everything on your device.
 
 The scoreboard highlights the active player and adapts to the game. Follow checkout suggestions and recent visits in X01, marks in Cricket, or the countdown and remaining cards in Time's Up! Player names are visible. Photos, Skull King bids and the words on Time's Up! cards stay private. The result stays on screen until you close it.
+
+**Darts practice** opens in the game screen. Start a challenge to show its target, scores and any countdown on the second display. Close practice to clear the display. Reopen it to continue where you left off. Timed challenges keep counting down while you are away.
 
 ## Games
 
@@ -82,3 +84,5 @@ The scoreboard highlights the active player and adapts to the game. Follow check
 - [Contributing](CONTRIBUTING.md) · [Developer documentation](https://github.com/kinouzero/scoretrackrr/wiki/Developer-Home)
 
 The source code and original documentation use the [MIT License](LICENSE). Game names, trademarks, dependencies and publishers' rulebooks retain their own rights.
+
+The **Crowd** sound style plays 36 short clips offline. The [audio credits](AUDIO_CREDITS.md) list their sources and licensing information. The first miss reaction is available under CC0.

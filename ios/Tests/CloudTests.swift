@@ -160,6 +160,10 @@ extension EngineTests {
         try require(
             tabletDefaults.string(forKey: "dartSoundStyle") == "arcade" && tablet.primaryPlayerID == bob,
             "A preference-only download was missed or changed the tablet owner")
+        tablet.accent = "#1f09ac"
+        await tablet.autoSync()
+        await phone.autoSync()
+        try require(phone.accent == "#1f09ac", "Custom theme color lost in sync")
         // Make Home the tablet favorite. Quick start on the phone should now use its own Home deck.
         let promoted = Array(NamedSetup.read("times-up", defaults: tabletDefaults).reversed())
         NamedSetup.write(promoted, for: "times-up", defaults: tabletDefaults)

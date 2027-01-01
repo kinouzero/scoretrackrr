@@ -27,6 +27,7 @@
     <string name="lab_start">Start practice</string>
     <string name="lab_finish">New session</string>
     <string name="lab_confirm">Replace this practice session?</string>
+    <string name="lab_leave">Leave practice? Your progress is saved.</string>
     <string name="lab_notice">Practice history stays on this device. It does not change match standings.</string>
     <string name="lab_timer">Time limit</string>
     <string name="lab_untimed">No timer</string>

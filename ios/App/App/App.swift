@@ -181,6 +181,12 @@ private struct BrowserFilters {
   }
 }
 
+private struct GameSelection: Identifiable {
+  let game: Game
+  var preset: NamedSetup?
+  var id: String { game.id }
+}
+
 private struct MainScreen: View {
   @EnvironmentObject private var store: ScoreStore
   @Environment(\.accentPalette) private var palette
@@ -189,11 +195,20 @@ private struct MainScreen: View {
   @Namespace private var navigation
   @State private var filters = BrowserFilters()
   @ObservedObject private var shortcuts = HomeShortcuts.inbox
-  @State private var shortcutGame: GameListing?
+  @State private var selection: GameSelection?
+
+  private func select(_ listing: GameListing, preset: NamedSetup? = nil) {
+    if let game = listing.matchGame {
+      selection = GameSelection(game: game, preset: preset)
+    } else {
+      store.practiceOpen = true
+    }
+  }
 
   private func openShortcut(_ action: HomeAction) {
     guard !store.editing, store.transfer == nil else { return }
     shortcuts.pending = nil
+    guard !store.practiceOpen else { return }
     let library = store.library
     if action == .resume {
       if let record = library.active ?? library.matches.first(where: { $0.playable }) {
@@ -211,12 +226,15 @@ private struct MainScreen: View {
     store.openMatch = nil
     store.area = .games
     if action == .practice {
-      shortcutGame = library.dartsPractice
+      if let practice = library.dartsPractice { select(practice) }
     } else {
       let favorites = (library.games.map(\.listing) + [library.dartsPractice].compactMap { $0 })
         .filter(\.favorite)
-      if favorites.count == 1 { shortcutGame = favorites.first }
-      else { filters.favorites = !favorites.isEmpty }
+      if favorites.count == 1, let favorite = favorites.first {
+        select(favorite, preset: NamedSetup.read(favorite.id).first)
+      } else {
+        filters.favorites = !favorites.isEmpty
+      }
     }
   }
   @State private var menuVisible = false
@@ -303,11 +321,13 @@ private struct MainScreen: View {
   }
 
   @ViewBuilder private var content: some View {
-    if let match = store.library.match, store.openMatch == match.id {
+    if store.practiceOpen, let practice = store.library.dartsPractice {
+      DartsLab(game: practice)
+    } else if let match = store.library.match, store.openMatch == match.id {
       MatchScreen(match: match, navigationVisible: $menuVisible).id(match.id)
     } else {
       switch store.area {
-      case .games: GameBrowser(filters: $filters)
+      case .games: GameBrowser(filters: $filters, select: select)
       case .players: PeopleScreen()
       case .matches: MatchList(filters: $filters)
       case .stats: Statistics(filters: $store.statsFilters)
@@ -318,12 +338,12 @@ private struct MainScreen: View {
 
   var body: some View {
     GeometryReader { geo in
-      let showNavigation = liveID == nil || menuVisible
+      let showNavigation = !store.practiceOpen && (liveID == nil || menuVisible)
       let short = geo.size.height <= 448
       let narrow = geo.size.width < 576
       let wide = geo.size.width >= 1120 && !short
       VStack(spacing: 0) {
-        if (wide && showNavigation) || (!short && store.openMatch == nil && (!narrow || current == .games)) {
+        if showNavigation && (wide || (!short && store.openMatch == nil && (!narrow || current == .games))) {
           header(wide)
         }
         HStack(alignment: .top, spacing: 0) {
@@ -349,12 +369,8 @@ private struct MainScreen: View {
       .onChange(of: store.editing || store.transfer != nil) { blocked in
         if !blocked, let action = shortcuts.pending { openShortcut(action) }
       }
-      .sheet(item: $shortcutGame) { listing in
-        if let game = listing.matchGame {
-          GameSetup(game: game, preset: NamedSetup.read(game.id).first).editor(store)
-        } else {
-          DartsLab(title: listing.name).editor(store)
-        }
+      .sheet(item: $selection) { selected in
+        GameSetup(game: selected.game, preset: selected.preset).editor(store)
       }
     }
   }
@@ -363,12 +379,7 @@ private struct MainScreen: View {
 private struct GameBrowser: View {
   @EnvironmentObject private var store: ScoreStore
   @Binding var filters: BrowserFilters
-  private struct Selection: Identifiable {
-    let listing: GameListing
-    var preset: NamedSetup?
-    var id: String { listing.id }
-  }
-  @State private var selection: Selection?
+  let select: (GameListing, NamedSetup?) -> Void
   @State private var selectedGroup: FriendGroup?
   @State private var selectedEvent: Competition?
   @State private var profile: Player?
@@ -430,7 +441,7 @@ private struct GameBrowser: View {
               HStack(spacing: 4) {
                 Button {
                   searching = false
-                  selection = Selection(listing: game)
+                  select(game, nil)
                 } label: {
                   HStack(spacing: 12) {
                     GameIcon(id: game.id, size: 44)
@@ -506,13 +517,6 @@ private struct GameBrowser: View {
     .sheet(item: $profile) { player in PlayerEditor(player: player).editor(store) }
     .sheet(item: $selectedGroup) { group in PlayPicker(members: group.members).editor(store) }
     .sheet(item: $selectedEvent) { event in CompetitionBrowser(selected: event.id).editor(store) }
-    .sheet(item: $selection) { selected in
-      if let game = selected.listing.matchGame {
-        GameSetup(game: game, preset: selected.preset).editor(store)
-      } else {
-        DartsLab(title: selected.listing.name).editor(store)
-      }
-    }
   }
 
   private struct PresetResult: Identifiable {
@@ -529,7 +533,7 @@ private struct GameBrowser: View {
       ForEach(presets.prefix(searchLimit)) { result in
         Button {
           searching = false
-          selection = Selection(listing: result.game.listing, preset: result.setup)
+          select(result.game.listing, result.setup)
         } label: { Label(result.setup.name + " · " + result.game.name, systemImage: "star") }
           .buttonStyle(ActionStyle(outline: true))
       }

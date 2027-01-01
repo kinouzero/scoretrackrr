@@ -123,7 +123,8 @@ final class ScoretrackrrUITests: XCTestCase {
       }
     }
     tap("Play Darts practice")
-    check(app.navigationBars["Darts practice"])
+    check(app.staticTexts["Darts practice"])
+    XCTAssertFalse(app.sheets.firstMatch.exists)
     if app.buttons["New session"].exists {
       tap("New session")
       let replace = app.alerts.buttons["New session"]
@@ -149,7 +150,8 @@ final class ScoretrackrrUITests: XCTestCase {
     let shortcut = home.descendants(matching: .any)["Darts practice"].firstMatch
     check(shortcut)
     shortcut.tap()
-    check(app.navigationBars["Darts practice"])
+    check(app.staticTexts["Darts practice"])
+    XCTAssertFalse(app.sheets.firstMatch.exists)
     tap("Done")
   }
 
@@ -209,7 +211,14 @@ final class ScoretrackrrUITests: XCTestCase {
     tap("Start practice")
     check(app.staticTexts["27"])
     tap("1")
-    check(app.staticTexts["29"])
+    // The external scoreboard can show the same number in a second window.
+    let score = app.scrollViews.staticTexts["29"]
+    check(score)
+    XCTAssertFalse(app.buttons["Games"].exists)
+    // Tap the side margin beside the read-only score, clear of the keypad on phones.
+    let scoreY = score.frame.midY - app.frame.minY
+    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 6, dy: scoreY)).tap()
+    check(score)
     capture("Bob’s 27")
     tap("Done")
     checkFirstGame("Darts practice")
@@ -220,7 +229,7 @@ final class ScoretrackrrUITests: XCTestCase {
     tap("Close")
     tap("Games")
     tap("Play Darts practice")
-    check(app.staticTexts["29"])
+    check(score)
     tap("Undo")
     check(app.staticTexts["27"])
     tap("Done")
@@ -255,6 +264,29 @@ final class ScoretrackrrUITests: XCTestCase {
       check(general)
       XCTAssertNotEqual(try XCTUnwrap(general.screenshot().image.pngData()), original)
     }
+  }
+
+  func testSitcomSoundPreviews() throws {
+    launch()
+    tap("Settings")
+    settingsSection("Darts")
+    let style = try XCTUnwrap(app.buttons["Sound style"].firstMatch.value as? String)
+    let row = app.switches["Sound effects"].firstMatch
+    check(row)
+    let toggle = row.switches.firstMatch.exists ? row.switches.firstMatch : row
+    let enabled = toggle.value as? String == "1"
+    if !enabled { toggle.tap() }
+    tap("Sound style")
+    tap("Crowd")
+    for cue in ["Miss", "Bust", "Turn change"] {
+      tap("Preview a reaction")
+      tap(cue)
+    }
+    toggle.tap()
+    XCTAssertFalse(app.buttons["Preview a reaction"].firstMatch.isEnabled)
+    if enabled { toggle.tap() }
+    tap("Sound style")
+    tap(style)
   }
 
   func testAppearanceAndAudioSettingsPersist() {
@@ -447,7 +479,8 @@ final class ScoretrackrrUITests: XCTestCase {
     if star.value as? String != "Activé" { star.tap() }
     tap("Favoris")
     tap("Jouer à Entraînement fléchettes")
-    check(app.navigationBars["Entraînement fléchettes"])
+    check(app.staticTexts["Entraînement fléchettes"])
+    XCTAssertFalse(app.sheets.firstMatch.exists)
     XCTAssertFalse(app.buttons["Créer la partie"].exists)
     tap("Terminer")
     star.tap()
@@ -456,24 +489,68 @@ final class ScoretrackrrUITests: XCTestCase {
 
   private let players = ["Ada", "Ben"]
 
-  private func openRoster() {
+  private func addPlayer(_ name: String) {
+    tap("Add player")
+    let save = app.buttons["Save profile"]
+    check(save)
+    check(app.textFields["Email (optional)"])
+    XCTAssertFalse(
+      app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Guest'")).firstMatch.exists)
+    XCTAssertFalse(save.isEnabled)
+    enter(name, in: "Name")
+    XCTAssertTrue(save.isEnabled)
+    tap("Save profile")
+    check(app.buttons["Edit player · " + name])
+  }
+
+  private func openRoster(adding extraPlayers: [String] = []) {
     launch()
     tap("Players")
-    for name in players {
-      let edit = app.buttons["Edit player · " + name]
-      if edit.exists { continue }
-      tap("Add player")
-      let save = app.buttons["Save profile"]
-      check(save)
-      check(app.textFields["Email (optional)"])
-      XCTAssertFalse(
-        app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Guest'")).firstMatch.exists)
-      XCTAssertFalse(save.isEnabled)
-      enter(name, in: "Name")
-      XCTAssertTrue(save.isEnabled)
-      tap("Save profile")
-      check(edit)
+    for name in players + extraPlayers where !app.buttons["Edit player · " + name].exists {
+      addPlayer(name)
     }
+  }
+
+  func testCancelingBulkDeletionKeepsSelectedPlayersAccessibleInFrench() {
+    openRoster()
+    app.terminate()
+    launch(language: "fr")
+    tap("Joueurs")
+    tap("Sélectionner")
+    for name in players { tap(name) }
+    tap("Supprimer la sélection")
+    let alert = app.alerts.firstMatch
+    check(alert.staticTexts["Joueurs · 2"])
+    alert.buttons["Annuler"].tap()
+    for name in players {
+      let player = app.buttons[name]
+      XCTAssertTrue(player.isHittable)
+      XCTAssertTrue(player.isSelected)
+    }
+    capture("Selected players")
+  }
+
+  func testPlayerDeletionFromSearchCanBeCanceledAndConfirmed() {
+    launch()
+    tap("Players")
+    let name = "Robin \(UUID().uuidString.prefix(6))"
+    let edit = app.buttons["Edit player · " + name]
+    addPlayer(name)
+    enter(name, in: "Name or email")
+    tap("Delete · " + name)
+    capture("Player deletion")
+    let alert = app.alerts.firstMatch
+    check(alert.staticTexts[name])
+    XCTAssertTrue(alert.buttons["Delete"].isHittable)
+    XCTAssertTrue(alert.buttons["Cancel"].isHittable)
+    alert.buttons["Cancel"].tap()
+    check(edit)
+    XCTAssertEqual(app.textFields["Name or email"].value as? String, name)
+    tap("Delete · " + name)
+    check(alert.buttons["Delete"])
+    alert.buttons["Delete"].tap()
+    tap("Reset filters")
+    XCTAssertFalse(edit.exists)
   }
 
   private func startMatch(_ game: String, search: String? = nil, suspense: Bool = false) {
@@ -572,6 +649,29 @@ final class ScoretrackrrUITests: XCTestCase {
     } else {
       check(app.staticTexts["Terminez une partie pour consulter vos statistiques."])
     }
+  }
+
+  func testNewProfileKeepsItsProposedColor() throws {
+    launch()
+    tap("Players")
+    tap("Add player")
+    app.swipeUp()
+    let picker = app.buttons["customColor"]
+    check(picker)
+    let color = try XCTUnwrap(picker.value as? String)
+    XCTAssertTrue(color.hasPrefix("#"))
+    let name = "Robin \(UUID().uuidString.prefix(6))"
+    enter(name, in: "Name")
+    XCTAssertEqual(picker.value as? String, color)
+    tap("Save profile")
+    tap("Edit player · " + name)
+    check(picker)
+    XCTAssertEqual(picker.value as? String, color)
+    tap("Cancel")
+    tap("Delete · " + name)
+    let delete = app.alerts.firstMatch.buttons["Delete"]
+    check(delete)
+    delete.tap()
   }
 
   func testOptionalProfileEmailCanBeAddedLater() {
@@ -785,6 +885,133 @@ final class ScoretrackrrUITests: XCTestCase {
     tap("Save team")
     check(app.buttons["Edit team · Duo"].firstMatch)
     capture("Team")
+  }
+
+  func testRandomTeamsUseOnlyThePlayersChosenForTheDraw() throws {
+    openRoster(adding: ["Chris"])
+    tap("Select")
+    for name in players { tap(name) }
+    tap("Draw random teams")
+    let draw = app.buttons["Draw teams"].firstMatch
+    check(draw)
+    for name in players { XCTAssertTrue(app.buttons[name].firstMatch.isSelected) }
+    XCTAssertFalse(app.buttons["Chris"].firstMatch.isSelected)
+    tap("Cancel")
+    tap("Done")
+
+    tap("Teams")
+    tap("Draw random teams")
+    check(draw)
+    XCTAssertFalse(draw.isEnabled)
+    XCTAssertFalse(app.buttons["Clear selection"].isEnabled)
+    tap("Ada")
+    XCTAssertFalse(draw.isEnabled)
+    enter("Ben\n", in: "Name or email")
+    tap("Ben")
+    XCTAssertTrue(draw.isEnabled)
+    draw.tap()
+    // The short sheet can leave previously saved teams visible behind the preview.
+    let preview = app.scrollViews.containing(.textField, identifier: "Team name").firstMatch
+    check(preview.staticTexts["Ada"].firstMatch)
+    check(preview.staticTexts["Ben"].firstMatch)
+    XCTAssertFalse(preview.staticTexts["Chris"].exists)
+
+    tap("Change participants")
+    tap("Ben")
+    XCTAssertFalse(draw.isEnabled)
+    XCTAssertFalse(app.buttons["Create teams"].exists)
+    tap("Chris")
+    capture("Selected players for the draw")
+    draw.tap()
+    check(app.buttons["Create teams"])
+    tap("Shuffle")
+    check(preview.staticTexts["Chris"].firstMatch)
+    check(preview.staticTexts["Ada"].firstMatch)
+    XCTAssertFalse(preview.staticTexts["Ben"].exists)
+    capture("Team preview")
+    let names = try (0..<2).map {
+      try XCTUnwrap(preview.textFields.matching(identifier: "Team name").element(boundBy: $0).value as? String)
+    }
+    tap("Create teams")
+    let saved = names.map { name in
+      // The directory loads rows lazily. Search by name even when other teams already exist.
+      enter(name + "\n", in: "Team or player name")
+      let row = app.buttons["Edit team · " + name].firstMatch
+      check(row)
+      let members = row.value as? String ?? ""
+      tap("Clear search")
+      return members
+    }.joined(separator: ", ")
+    XCTAssertTrue(saved.contains("Ada") && saved.contains("Chris"))
+    XCTAssertFalse(saved.contains("Ben"))
+  }
+
+  func testTeamDrawAdjustsTheTeamCountAfterPlayersLeave() {
+    let others = ["Camille", "Sacha"]
+    openRoster(adding: others)
+    app.terminate()
+    launch(language: "fr")
+    tap("Joueurs")
+    tap("Équipes")
+    tap("Tirer au sort des équipes")
+    for name in players + others { tap(name) }
+    let stepper = app.steppers.firstMatch
+    check(stepper)
+    capture("Participants")
+    tap("Tirer au sort")
+    let save = app.buttons["Créer les équipes"]
+    check(save)
+    capture("Proposition")
+    let preview = app.scrollViews.containing(.textField, identifier: "Nom de l’équipe").firstMatch
+    let fields = preview.textFields.matching(identifier: "Nom de l’équipe")
+    XCTAssertEqual(fields.count, 2)
+    tap("Changer les participants")
+    stepper.buttons.element(boundBy: 1).tap()
+    tap("Tirer au sort")
+    check(save)
+    XCTAssertEqual(fields.count, 3)
+    tap("Changer les participants")
+    for name in others { tap(name) }
+    tap("Tirer au sort")
+    check(save)
+    XCTAssertEqual(fields.count, 2)
+    for name in players { check(preview.staticTexts[name].firstMatch) }
+    for name in others { XCTAssertFalse(preview.staticTexts[name].exists) }
+  }
+
+  func testTeamLineupsStayVisibleDuringTimedTurns() {
+    let partners = ["Dana", "Chris"]
+    openRoster(adding: partners)
+    let teams = [("Red", Array(players.reversed())), ("Blue", partners)]
+    tap("Teams")
+    for (name, members) in teams where !app.buttons["Edit team · " + name].exists {
+      tap("Create team")
+      for member in members { tap(member) }
+      enter(name, in: "Team name")
+      tap("Save team")
+      check(app.buttons["Edit team · " + name])
+    }
+    tap("Games")
+    enter("Time\n", in: "Games, players, matches")
+    tap("Play Time’s Up!")
+    for (name, members) in teams { tap(name + " · " + members.joined(separator: ", ")) }
+    tap("Create match")
+
+    func checkLineups() {
+      for (_, members) in teams {
+        let names = app.staticTexts[members.joined(separator: " · ")]
+        check(names)
+        XCTAssertTrue(names.isHittable)
+      }
+      let active = app.descendants(matching: .any)["match.currentPlayer"].firstMatch
+      check(active)
+      XCTAssertTrue(active.label.contains("Red") && active.label.contains("Ben"), active.label)
+    }
+    checkLineups()
+    tap("Start timer")
+    check(app.buttons["Pause timer"])
+    checkLineups()
+    capture("Team lineups during countdown")
   }
 
   private func liveActivitiesSwitch() -> XCUIElement {

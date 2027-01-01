@@ -27,6 +27,7 @@
     <string name="lab_start">Commencer l’entraînement</string>
     <string name="lab_finish">Nouvelle séance</string>
     <string name="lab_confirm">Remplacer cet entraînement ?</string>
+    <string name="lab_leave">Quitter l’entraînement ? Votre progression est enregistrée.</string>
     <string name="lab_notice">L’historique des entraînements reste sur cet appareil et ne modifie pas le classement des parties.</string>
     <string name="lab_timer">Durée du chrono</string>
     <string name="lab_untimed">Sans chrono</string>

@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,7 +37,7 @@ import kotlin.math.min
 
 internal data class AudienceSide(
     val name: String, val score: String, val role: String, val primary: String, val secondary: String,
-    val progress: Float?, val marks: List<Int>
+    val progress: Float?, val marks: List<Int>, val memberNames: List<String> = emptyList()
 )
 
 internal data class AudienceBoard(
@@ -45,14 +46,16 @@ internal data class AudienceBoard(
 )
 
 // Only the public projection crosses into the presentation window.
-internal fun JSONObject.audienceBoard(): AudienceBoard? {
-    if (optString("status") !in listOf("in_progress", "finished")) return null
+internal fun JSONObject.audienceBoard(practice: Boolean = false): AudienceBoard? {
+    val statuses = if (practice) listOf("active", "won", "lost", "draw", "expired", "limit")
+        else listOf("in_progress", "finished")
+    if (optString("status") !in statuses) return null
     val board = optJSONObject("audience") ?: return null
     val sides = board.list("players").map { side ->
         val marks = side.optJSONArray("marks")?.takeIf { it.length() == 7 }
         AudienceSide(side.name, side.getString("score"), side.optString("role"), side.optString("primary"),
             side.optString("secondary"), side.optDouble("progress").toFloat().takeIf { it in 0f..1f },
-            if (marks == null) emptyList() else List(7) { marks.optInt(it) })
+            if (marks == null) emptyList() else List(7) { marks.optInt(it) }, side.strings("memberNames"))
     }
     if (sides.isEmpty()) return null
     return AudienceBoard(board.optString("title"), board.optString("round"), board.optString("headline"),
@@ -72,12 +75,13 @@ private val amber = Color(0xFFFFCF78)
 
 @Composable
 private fun BoardText(value: String, modifier: Modifier, color: Color = Color.White,
-                      align: Alignment = Alignment.Center, size: Int = 60) {
+                      align: Alignment = Alignment.Center, size: Int = 60, maxLines: Int = 1) {
     BoxWithConstraints(modifier, contentAlignment = align) {
         val maximum = with(LocalDensity.current) { (maxHeight * .74f).toSp().value.coerceIn(7f, size.toFloat()) }
         // Resizing the display or changing the number of rows must reset the previous auto-fit.
         key(maximum) {
-            BasicText(value, style = TextStyle(color = color, fontWeight = FontWeight.Bold), maxLines = 1,
+            BasicText(value, style = TextStyle(color = color, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis,
                 autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = maximum.sp))
         }
@@ -127,6 +131,8 @@ private fun AudienceCard(side: AudienceSide, modifier: Modifier) {
             if (icon != null) Icon(icon, null, Modifier.fillMaxHeight(.60f).aspectRatio(1f), tint = accent)
             BoardText(side.name, Modifier.weight(1f, fill = false).fillMaxHeight(), accent, size = 94)
         }
+        if (side.memberNames.isNotEmpty()) BoardText(side.memberNames.joinToString(" · "),
+            Modifier.weight(1.2f).fillMaxWidth(.95f), pale, maxLines = 2)
         BoardText(side.score, Modifier.weight(4f).fillMaxWidth(.94f), accent, size = 380)
         if (side.primary.isNotBlank()) BoardText(side.primary, Modifier.weight(1f).fillMaxWidth(.95f))
         if (side.secondary.isNotBlank()) BoardText(side.secondary, Modifier.weight(.9f).fillMaxWidth(.95f), pale)
@@ -215,7 +221,10 @@ internal class ScorePresentation(
 @Composable
 internal fun ExternalScores(activity: ComponentActivity, lifecycle: Lifecycle, store: Engine) {
     if (LiveOption.Screen !in store.liveOptions) return
-    val audience = remember(store.current) { store.current?.audienceBoard() } ?: return
+    val practice = store.practiceSession
+    val audience = remember(practice, store.current) {
+        if (practice != null) practice.audienceBoard(practice = true) else store.current?.audienceBoard()
+    } ?: return
     val board = rememberUpdatedState(audience)
     val language = rememberUpdatedState(store.locale)
     val manager = remember(activity) { activity.getSystemService(DisplayManager::class.java) }

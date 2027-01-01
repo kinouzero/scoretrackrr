@@ -130,10 +130,12 @@ export async function submitReview(
   number: string,
   wait: () => Promise<void> = () => sleep(30000),
   verifiedExemption = false,
+  testFlightOnly = false,
 ) {
   if (!/^[1-9]\d*$/.test(number))
     throw new Error('The uploaded build number is missing or invalid.');
   const buildId = await processedBuild(api, version, number, wait, verifiedExemption);
+  if (testFlightOnly) return 'TestFlight only';
   const versions: Version[] = await api('GET', `apps/${appId}/appStoreVersions`, {
     'filter[platform]': platform,
     include: 'build',
@@ -296,6 +298,7 @@ if (import.meta.main) {
     number,
     undefined,
     process.env.IPA_USES_NON_EXEMPT_ENCRYPTION === 'false',
+    process.env.TESTFLIGHT_ONLY === 'true',
   );
   if (process.env.GITHUB_OUTPUT && result.startsWith('::warning::'))
     appendFileSync(process.env.GITHUB_OUTPUT, 'deferred=true\n');

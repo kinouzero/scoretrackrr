@@ -35,7 +35,6 @@ internal fun PlayTools(store: Engine, tool: String, close: () -> Unit, event: JS
     BackHandler { if (!store.busy) close() }
     if (event == null) BlockDriveEdits(store.drive)
     when {
-        tool == "lab" -> DartsLab(store, close)
         tool == "recap" && event != null -> NightRecap(store, event, close)
         else -> PlayPicker(store, event, initial, close, started)
     }

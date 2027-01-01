@@ -45,7 +45,7 @@ internal fun TurnClock(match: JSONObject, active: JSONObject?) {
         Muted(match.optString("round"))
         if (active != null) {
             if (running) Title(tr(R.string.match_turn, active.name))
-            if (active.optString("detail").isNotBlank()) Text(tr(R.string.match_clue, active.getString("detail")),
+            if (active.optString("member").isNotBlank()) Text(tr(R.string.match_clue, active.getString("member")),
                 color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         }
         Text(match.optString("hint"), color = accent, fontWeight = FontWeight.SemiBold)

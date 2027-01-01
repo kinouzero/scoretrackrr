@@ -447,7 +447,7 @@ jobs:
           echo 'encryption=false' >> "$GITHUB_OUTPUT"
 
   app-review:
-    name: Submit the processed build to App Review
+    name: Confirm Apple processing and apply the review policy
     needs: testflight
     if: github.event_name == 'push' && needs.testflight.outputs.build != ''
     runs-on: ubuntu-24.04
@@ -455,6 +455,7 @@ jobs:
     timeout-minutes: 50
     outputs:
       deferred: ${{ steps.review.outputs.deferred }}
+      beta_only: ${{ steps.policy.outputs.beta_only }}
     permissions:
       contents: read
     concurrency:
@@ -469,12 +470,20 @@ jobs:
         with:
           node-version-file: .node-version
       - name: Recheck the remote tag and master before review
+        id: policy
         run: |
           git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master "+$GITHUB_REF:$GITHUB_REF"
           node scripts/release-eligibility.mjs
-      - name: Wait for Apple processing and submit the exact uploaded build
+          policy=$(git log -1 --format='%(trailers:key=TestFlight-Only,valueonly)')
+          case "$policy" in
+            true) echo 'beta_only=true' >> "$GITHUB_OUTPUT" ;;
+            '') echo 'beta_only=false' >> "$GITHUB_OUTPUT" ;;
+            *) echo 'Invalid TestFlight-Only trailer' >&2; exit 1 ;;
+          esac
+      - name: Verify the exact uploaded build before any review submission
         id: review
         env:
+          TESTFLIGHT_ONLY: ${{ steps.policy.outputs.beta_only }}
           MOBILE_BUILD_NUMBER: ${{ needs.testflight.outputs.build }}
           IPA_USES_NON_EXEMPT_ENCRYPTION: ${{ needs.testflight.outputs.encryption }}
           IOS_APP_ID: ${{ vars.IOS_APP_ID }}
@@ -501,7 +510,7 @@ jobs:
       - name: Summarize delivery even if a channel failed
         env:
           PLAY: ${{ needs.google-play-internal.result == 'success' && needs.google-play-internal.outputs.delivery == 'skipped' && 'Disabled (bundle verified)' || needs.google-play-internal.result }}
-          REVIEW: ${{ needs.app-review.outputs.deferred == 'true' && 'Deferred (previous build under review)' || needs.app-review.result }}
+          REVIEW: ${{ needs.app-review.result == 'success' && needs.app-review.outputs.beta_only == 'true' && 'TestFlight only' || needs.app-review.outputs.deferred == 'true' && 'Deferred (previous build under review)' || needs.app-review.result }}
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## Release channels

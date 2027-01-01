@@ -14,6 +14,7 @@
 		9575E845302683A8004C1ED7 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E844302683A6004C1ED7 /* App.swift */; };
 		930F201BC30B4A87939486C0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 930F201BC30B4A87939486C1 /* InfoPlist.strings */; };
 		B7A1E001B7A1E001B7A10000 /* Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10000 /* Engine.swift */; };
+		B7A1E001B7A1E001B7A1C471 /* RGBColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1C471 /* RGBColor.swift */; };
 		B7A1E001B7A1E001B7A10001 /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10001 /* Store.swift */; };
 		B7A1E001B7A1E001B7A10002 /* CloudDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10002 /* CloudDrive.swift */; };
 		B7A1E001B7A1E001B7A1CC01 /* CloudPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1CC01 /* CloudPreferences.swift */; };
@@ -103,6 +104,7 @@
 		930F201BC30B4A87939486C2 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		930F201BC30B4A87939486C3 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10000 /* Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engine.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A1C471 /* RGBColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RGBColor.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10001 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10002 /* CloudDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudDrive.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A1CC01 /* CloudPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudPreferences.swift; sourceTree = "<group>"; };
@@ -184,6 +186,7 @@
 			isa = PBXGroup;
 			children = (
 				A7A1E001A7A1E001A7A10000 /* Engine.swift */,
+				A7A1E001A7A1E001A7A1C471 /* RGBColor.swift */,
 				A7A1E001A7A1E001A7A10001 /* Store.swift */,
 				A7A1E001A7A1E001A7A10002 /* CloudDrive.swift */,
 				A7A1E001A7A1E001A7A1CC01 /* CloudPreferences.swift */,
@@ -379,6 +382,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B7A1E001B7A1E001B7A10000 /* Engine.swift in Sources */,
+				B7A1E001B7A1E001B7A1C471 /* RGBColor.swift in Sources */,
 				B7A1E001B7A1E001B7A10001 /* Store.swift in Sources */,
 				B7A1E001B7A1E001B7A10002 /* CloudDrive.swift in Sources */,
 				B7A1E001B7A1E001B7A1CC01 /* CloudPreferences.swift in Sources */,

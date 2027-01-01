@@ -18,6 +18,7 @@ struct EngineTests {
 
     @MainActor static func runTests(root: URL) async throws {
         try testStats()
+        try testProfileColors()
         let script = URL(fileURLWithPath: "dist/native/scoretrackrr.js")
         try verifyRemoteCommands(script: script)
         try verifyCamera(script: script)
@@ -233,6 +234,20 @@ struct EngineTests {
     static func verifyDuels(_ scenario: Scenario, members: [String]) throws {
         func duel(_ ids: [String], teams: Bool) throws -> Library {
             let game = try scenario.start("darts", members: ids, values: ["start": "101"], teams: teams)
+            let lineups = game.players.map(\.memberNames)
+            try require(
+                game.audience?.players.map(\.memberNames) == lineups,
+                "The external display lost the team lineups")
+            if teams {
+                let other = game.players.first { $0.name == "Other" }
+                try require(other?.memberNames == ["Chris", "Pat"], "The team lost its playing order")
+                let active = game.players.first(where: \.active)
+                try require(
+                    active?.member != nil && active?.member == active?.memberNames?.first,
+                    "The lineup replaced the current thrower")
+            } else {
+                try require(lineups.allSatisfy { $0 == nil }, "A solo player has a team lineup")
+            }
             let result = try scenario.view("board", ["id": game.id, "frame": "10.0@4.0@"])
             try require(result.match?.status == "finished", "Duel did not finish")
             try require(
@@ -329,12 +344,24 @@ struct EngineTests {
         let directory = root.appendingPathComponent("practice-activity")
         let store = try await launchStore(in: directory, script: script, preferences: defaults)
         try require(store.lastPracticeAt == nil, "An empty library must not promote practice")
+        store.practiceOpen = true
         guard let data = try store.dartsLab("start", ["mode": "clock"], "").data,
             let started = store.lastPracticeAt else { throw Check("Practice start was not recorded") }
+        try require(store.externalScore == nil, "Practice ignored the external display preference")
+        defaults.set(true, forKey: "externalScores")
+        try require(store.externalScore?.players.first?.score == "0/21", "Missing first practice target")
         _ = try store.dartsLab("resume", [:], data)
         _ = try store.dartsLab("board", ["frame": "READY"], data)
         try require(store.lastPracticeAt == started, "Viewing a session or pairing must not count as play")
-        _ = try store.dartsLab("throw", ["sector": "1", "multiplier": "1"], data)
+        let hit = try store.dartsLab("throw", ["sector": "1", "multiplier": "1"], data)
+        try require(store.externalScore?.players.first?.score == "1/21", "Missed a practice hit")
+        store.foreground = false
+        try require(store.externalScore == nil, "A background session leaked scores")
+        store.foreground = true
+        try require(store.externalScore == hit.session?.audience, "Practice was not restored on return")
+        store.practiceOpen = false
+        try require(store.externalScore == nil && store.practiceSession == nil,
+            "The closed practice session remained on screen")
         let reopened = try await launchStore(in: directory, script: script, preferences: defaults)
         try require(
             reopened.lastPracticeAt == store.lastPracticeAt && (reopened.lastPracticeAt ?? .distantPast) > started,
@@ -466,5 +493,21 @@ struct EngineTests {
             _ = try sync.action(local: "before", remote: "missing")
             throw Check("A removed iCloud file was treated as a valid replacement")
         } catch CloudDrive.Failure.missing {}
+    }
+}
+
+extension EngineTests {
+    static func testProfileColors() throws {
+        try require(RGBColor(hex: "#00cFa3")?.hex == "#00cfa3", "Custom color changed")
+        for value in ["", "abc", "#abcdef00", "#12345g", "123456", "#+bcdef"] {
+            try require(RGBColor(hex: value) == nil, "Invalid accent accepted")
+        }
+        let frames = (0..<32).map { RGBColor.profile(hue: 0.23, index: $0) }
+        try require(Set(frames).count == frames.count, "Draw reused a team color")
+        for hex in frames + ["#000000", "#FFFFFF", "#ff0010", "#ffff00"] {
+            guard let color = RGBColor(hex: hex) else { throw Check("Invalid profile color") }
+            try require(color.readable(dark: false).luminance <= 0.115, "Low light mode contrast")
+            try require(color.readable(dark: true).luminance >= 0.50, "Low dark mode contrast")
+        }
     }
 }

@@ -84,6 +84,14 @@ final class ScoreStore: ObservableObject {
       if openMatch != nil { upload?.cancel() } else if oldValue != nil { publishScores() }
     }
   }
+  @Published var practiceOpen = false {
+    didSet {
+      if practiceOpen { upload?.cancel() } else { practiceSession = nil }
+    }
+  }
+  @Published var practiceSession: DartLabView.Practice? {
+    didSet { publishExternalScore() }
+  }
   @Published private(set) var cloudEnabled = false
   @Published private(set) var cloudLinked = false
   @Published private(set) var cloudBusy = false
@@ -310,6 +318,18 @@ final class ScoreStore: ObservableObject {
     }
   #endif
 
+  var externalScore: AudienceScore? {
+    guard foreground, preferences.bool(forKey: "externalScores") else { return nil }
+    return practiceOpen ? practiceSession?.audience : library.audience(for: openMatch)
+  }
+
+  func publishExternalScore() {
+    #if os(iOS)
+      let display = externalScore
+      if ExternalScore.shared.match != display { ExternalScore.shared.match = display }
+    #endif
+  }
+
   func publishScores(_ operation: String = "") {
     #if os(iOS)
       if loaded { scoreOutput.publish(store: self, operation: operation) }
@@ -320,7 +340,7 @@ final class ScoreStore: ObservableObject {
   func openLiveScore(_ url: URL) {
     guard url == ScoreActivity.resumeURL else { return }
     pendingLiveScore = !loaded
-    guard loaded, !editing, transfer == nil, let active = library.active, openMatch != active.id
+    guard loaded, !editing, !practiceOpen, transfer == nil, let active = library.active, openMatch != active.id
     else { return }
     show(active)
   }
@@ -410,6 +430,7 @@ final class ScoreStore: ObservableObject {
         "dartsLab", ["action": action, "values": values, "data": data], lang: appLanguage
       ).lab
     else { throw EngineFailure.invalid }
+    if practiceOpen, let session = result.session { practiceSession = session }
     if let updated = result.data, updated != data,
       ["start", "throw", "next", "board", "undo"].contains(action)
     {
@@ -638,7 +659,8 @@ final class ScoreStore: ObservableObject {
   }
 
   private var maySync: Bool {
-    cloudEnabled && loaded && foreground && !editing && library.active == nil && openMatch == nil
+    cloudEnabled && loaded && foreground && !editing && !practiceOpen
+      && library.active == nil && openMatch == nil
   }
 
   private func checkSession(_ session: UUID) throws {

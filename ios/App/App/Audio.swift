@@ -22,7 +22,7 @@ private func waveHeader(rate: Int, size: Int) -> Data {
 }
 
 enum SitcomCue: String, CaseIterable {
-  case single, double, triple, bull, doubleBull, high, maximum, miss, bust, legWin, win
+  case single, double, triple, bull, doubleBull, high, maximum, miss, bust, turn, legWin, win
 
   var title: String {
     switch self {
@@ -35,9 +35,31 @@ enum SitcomCue: String, CaseIterable {
     case .maximum: return L("Maximum score")
     case .miss: return L("Miss")
     case .bust: return L("Bust")
+    case .turn: return L("Turn change")
     case .legWin: return L("Leg won")
     case .win: return L("Match won")
     }
+  }
+
+  func fileName(take: Int) -> String {
+    take == 1 ? rawValue + ".wav" : "\(rawValue)-\(take).wav"
+  }
+}
+
+struct QuoteRotation {
+  private var remaining = [SitcomCue: [Int]]()
+  private var previous = [SitcomCue: Int]()
+
+  mutating func draw(_ cue: SitcomCue) -> Int {
+    var clips = remaining[cue] ?? []
+    if clips.isEmpty {
+      clips = [1, 2, 3].shuffled()
+      if clips.last == previous[cue] { clips.swapAt(0, clips.count - 1) }
+    }
+    let take = clips.removeLast()
+    remaining[cue] = clips
+    previous[cue] = take
+    return take
   }
 }
 
@@ -50,23 +72,26 @@ enum DartSoundStyle: String, CaseIterable {
     case .arcade: return L("Arcade")
     case .percussion: return L("Percussion")
     case .crystal: return L("Crystal")
-    case .sitcom: return L("Sitcom")
+    case .sitcom: return L("Crowd")
     }
   }
 
-  func cue(_ sound: String?, audienceSound: String?) -> String? {
-    if self == .sitcom, let audienceSound, SitcomCue(rawValue: audienceSound) != nil {
-      return audienceSound
-    }
-    return sound
+  func cues(_ sound: String?, audienceSound: String?, turnChanged: Bool = false)
+    -> (effect: String?, turn: Bool)
+  {
+    guard self == .sitcom else { return (sound, false) }
+    let impact = audienceSound.flatMap(SitcomCue.init(rawValue:))?.rawValue ?? sound
+    // A manual score can end the visit and trigger an impact in the same response.
+    return (turnChanged && impact == "next" ? nil : impact, turnChanged)
   }
 
   func wave(
-    for cue: String,
+    for cue: String, take: Int = 1,
     directory: URL? = Bundle.main.resourceURL?.appendingPathComponent("sitcom")
   ) -> Data {
     if self == .sitcom, let directory, let clip = SitcomCue(rawValue: cue),
-      let bytes = try? Data(contentsOf: directory.appendingPathComponent(clip.rawValue + ".wav")),
+      let bytes = try? Data(
+        contentsOf: directory.appendingPathComponent(clip.fileName(take: take))),
       !bytes.isEmpty
     {
       return bytes
@@ -101,7 +126,7 @@ enum DartSoundStyle: String, CaseIterable {
       notes = [392, 523, 659, 784, 1047]
       duration = 0.20
       brass = true
-    case "next":
+    case "next", "turn":
       notes = [610, 430]
       duration = 0.09
     case "alarm":
@@ -159,35 +184,74 @@ enum DartSoundStyle: String, CaseIterable {
 actor DartsSound {
   static let shared = DartsSound()
   private var player: AVAudioPlayer?
+  private var quotes = QuoteRotation()
+  private var pendingTurn: Task<Void, Never>?
 
-  nonisolated func play(_ sound: String?, audienceSound: String? = nil) {
-    guard sound != nil || audienceSound != nil else { return }
+  nonisolated func play(_ sound: String?, audienceSound: String? = nil, turnChanged: Bool = false) {
+    guard sound != nil || audienceSound != nil || turnChanged else { return }
     // Reading samples, synthesis and session activation must not block score entry.
-    Task { await playCue(sound, audienceSound: audienceSound) }
+    Task { await playCue(sound, audienceSound: audienceSound, turnChanged: turnChanged) }
   }
 
   func stop() {
+    pendingTurn?.cancel()
+    pendingTurn = nil
     player?.stop()
     player = nil
   }
 
-  private func playCue(_ sound: String?, audienceSound: String?) {
-    let prefs = UserDefaults.standard
-    guard prefs.object(forKey: "sounds") as? Bool != false else { return stop() }
-    let style = DartSoundStyle(rawValue: prefs.string(forKey: "dartSoundStyle") ?? "") ?? .classic
-    guard let cue = style.cue(sound, audienceSound: audienceSound) else { return }
-    stop()
+  // Both the speech synthesizer and effects follow the system's current media route.
+  func preparePlayback() -> Bool {
     #if os(iOS)
-      // Respect the Ring/Silent switch and leave an active dictation session alone.
       let session = AVAudioSession.sharedInstance()
-      guard session.category != .record else { return }
-      if session.category != .ambient { try? session.setCategory(.ambient, mode: .default) }
+      guard session.category != .record else { return false }
+      do {
+        if session.category != .ambient { try session.setCategory(.ambient, mode: .default) }
+        try session.setActive(true)
+      } catch {
+        return false
+      }
     #endif
-    player = try? AVAudioPlayer(data: style.wave(for: cue))
+    return true
+  }
+
+  private func playNow(_ cue: String, style: DartSoundStyle) {
+    player?.stop()
+    let event = style == .sitcom ? SitcomCue(rawValue: cue) : nil
+    let take = event.map { quotes.draw($0) } ?? 1
+    player = try? AVAudioPlayer(data: style.wave(for: cue, take: take))
     if player == nil && style == .sitcom {
       player = try? AVAudioPlayer(data: DartSoundStyle.classic.wave(for: cue))
     }
+    if cue == "turn" { player?.volume = 0.6 }
     player?.play()
+  }
+
+  static func turnDelay(elapsed: TimeInterval, duration: TimeInterval) -> TimeInterval {
+    max(0, duration - elapsed)
+  }
+
+  private func playCue(_ sound: String?, audienceSound: String?, turnChanged: Bool) {
+    let prefs = UserDefaults.standard
+    guard prefs.object(forKey: "sounds") as? Bool != false else { return stop() }
+    let style = DartSoundStyle(rawValue: prefs.string(forKey: "dartSoundStyle") ?? "") ?? .classic
+    let cues = style.cues(sound, audienceSound: audienceSound, turnChanged: turnChanged)
+    guard cues.effect != nil || cues.turn else { return }
+    pendingTurn?.cancel()
+    pendingTurn = nil
+    guard preparePlayback() else { return }
+    if let cue = cues.effect { playNow(cue, style: style) }
+    guard cues.turn else { return }
+    guard let player, player.isPlaying else { return playNow("turn", style: style) }
+    let delay = Self.turnDelay(elapsed: player.currentTime, duration: player.duration)
+    // Draw only when the handoff plays. A new dart can cancel it while the last quote finishes.
+    pendingTurn = Task {
+      try? await Task.sleep(for: .seconds(delay))
+      guard !Task.isCancelled, prefs.object(forKey: "sounds") as? Bool != false,
+        prefs.string(forKey: "dartSoundStyle") == style.rawValue, preparePlayback()
+      else { return }
+      playNow("turn", style: style)
+    }
   }
 }
 

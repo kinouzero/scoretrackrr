@@ -401,9 +401,11 @@ it('uses the original team order after migration when memberships were stored ou
     teams: true,
     members: teams.map((team: { id: string }) => team.id),
   });
-  expect(result.view.match.players[0].detail).toBe(
-    players.find((p: { id: string }) => p.id === blue[0]).name,
-  );
+  const nameOf = (id: string) => players.find((p: { id: string }) => p.id === id).name;
+  expect(result.view.match.players).toMatchObject([
+    { member: nameOf(blue[0]!), memberNames: blue.map(nameOf) },
+    { memberNames: red.map(nameOf) },
+  ]);
 });
 
 it('rejects legacy manual imports, corrupt cloud data and replacement during a game', () => {

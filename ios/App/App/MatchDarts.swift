@@ -247,6 +247,7 @@ struct DartsBoard: View {
         }
         Text(player.rankedName).font(.footnote.bold()).lineLimit(2).minimumScaleFactor(0.8)
       }
+      TeamLineup(names: player.memberNames).foregroundStyle(pale)
       HStack(spacing: 4) {
         DartScore(score: player.score).font(.title2.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(
           0.65)

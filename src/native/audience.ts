@@ -5,6 +5,7 @@ import { isScoreSheet, scoreSheetSpec } from '#lib/domain/games/score-sheets';
 import type { TimesUpState } from '#lib/domain/games/times-up';
 import { yamsTotals } from '#lib/domain/games/yams';
 import type { MatchRecord } from '#lib/domain/records';
+import type { PracticeSession } from './darts-lab';
 import { labels } from './fields';
 import type { MatchCard } from './matches';
 import type { Lang } from './types';
@@ -29,6 +30,121 @@ function dartStats(player: Player, t: Translator, lang: Lang) {
 
 function localNumber(value: string, lang: Lang) {
   return lang === 'fr' ? value.replace('.', ',') : value;
+}
+
+function practiceTarget(session: PracticeSession, t: Translator) {
+  if (session.checkout.length) return line(t('dartsBoard.suggested'), session.checkout.join(' → '));
+  if (session.target) return line(t('cricket.target'), session.target);
+  switch (session.table?.goal) {
+    case -2:
+      return t('darts.multipliers.1');
+    case -3:
+      return t('darts.multipliers.2');
+    case 0:
+      return t(session.mode === 'killer' ? 'practice.rivals' : 'practice.free');
+    default:
+      return '';
+  }
+}
+
+// Only names at the current table are public. Keep saved opponents, coaching
+// profiles, past visits and hit maps on the scorer's device.
+export function practiceAudience(session: PracticeSession, lang: Lang) {
+  const { table, mode, game, status, waiting, darts, hits, goal, visits, visitCount } = session;
+  const t = labels(lang);
+  const active = status === 'active';
+  const rival = game === 'x01' || game === 'cricket';
+  const opponent = t(mode === 'ghost' ? 'practice.ghost' : 'practice.computer');
+  const you = t('practice.you');
+  const playing = waiting ? 'waiting' : 'active';
+  const recent = line(session.bust ? t('dartsBoard.bust') : '', session.recent.join('   '));
+  const dartsPlayed = (count: number) => line(t('dartsBoard.darts'), String(count));
+  const accuracy = (successes: number, attempts: number) =>
+    attempts ? Math.round((100 * successes) / attempts) + '%' : '';
+
+  function side(cpu: boolean) {
+    const marks = cpu ? session.opponentMarks : session.marks;
+    const score = cpu ? session.opponent : session.score;
+    const progress = mode === 'bobs27' ? visits : hits;
+    const won = cpu ? status === 'lost' : status === 'won';
+    const closed = marks.filter((mark) => mark === 3).length;
+    return {
+      id: cpu ? 'cpu' : 'player',
+      name: cpu ? opponent : you,
+      role: won ? 'winner' : active && !cpu ? playing : 'idle',
+      score:
+        goal && mode !== 'bobs27'
+          ? hits + '/' + goal
+          : marks.length && !session.cricketPoints
+            ? closed + '/' + marks.length
+            : String(score),
+      primary: cpu
+        ? session.reply.join('   ')
+        : rival
+          ? recent
+          : goal || mode === 'lights'
+            ? accuracy(hits, darts)
+            : '',
+      secondary: '',
+      marks: marks.length ? marks : undefined,
+      progress: goal ? progress / goal : undefined,
+    };
+  }
+
+  const players = table
+    ? table.players.map((player, index) => {
+        const { name, score, attempts, winner, number, armed } = player;
+        const targets = mode === 'targets';
+        return {
+          id: String(index),
+          name: name || you,
+          role: winner ? 'winner' : active && table.index === index ? playing : 'idle',
+          score: targets ? score + '/' + attempts : String(score),
+          primary:
+            mode === 'killer'
+              ? line('D' + number, armed && score ? t('practice.armed') : '')
+              : targets
+                ? accuracy(score, attempts)
+                : dartsPlayed(attempts),
+          secondary: '',
+          progress: mode === 'clock' ? score / 21 : undefined,
+        };
+      })
+    : rival
+      ? [side(false), side(true)]
+      : [side(false)];
+
+  function headline() {
+    if (active) {
+      if (waiting) return t('audience.handoff');
+      const current = table?.players[table.index]?.name;
+      return current ? t('audience.turn', { name: current }) : t('home.eyebrow');
+    }
+    if (status === 'expired') return t('practice.expired');
+    if (status === 'limit') return t('practice.limit');
+    if (status === 'draw') return t('practice.draw');
+    if (status === 'lost' && !rival) return t('practice.belowZero');
+    if (status === 'won' && !table?.players[0]?.name) return t('practice.won');
+    const winners = players.filter((p) => p.role === 'winner');
+    return t('audience.finished', {
+      count: winners.length,
+      names: winners.map((p) => p.name).join(', '),
+    });
+  }
+
+  return {
+    title: t(`practice.${mode}`),
+    round: table?.rounds
+      ? table.round + '/' + table.rounds
+      : visitCount
+        ? line(t('dartsStats.visits'), visits + '/' + visitCount)
+        : dartsPlayed(darts),
+    headline: headline(),
+    context: active && !waiting ? practiceTarget(session, t) : '',
+    highlight: rival ? '' : recent,
+    deadline: active ? session.deadline : undefined,
+    players,
+  };
 }
 
 // Keep this an allowlist. The scorer's full card can contain a secret word, bids,
@@ -168,6 +284,7 @@ export function audienceScore(card: MatchCard, match: MatchRecord, state: Engine
     players: players.map((player) => ({
       id: player.id,
       name: player.name,
+      memberNames: player.memberNames,
       score: score(player),
       role: role(player),
       ...stats(player),

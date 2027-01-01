@@ -183,12 +183,6 @@ internal class Engine(application: Application, private val session: SavedStateH
         private set
     var soundStyle by mutableStateOf(DartSoundStyle.from(prefs.getString("soundStyle", null)))
         private set
-    var speechStyle by mutableStateOf(SpeechStyle.from(prefs.getString("speechStyle", null)))
-        private set
-    var speechReactions by mutableStateOf(prefs.getBoolean("speechReactions", true))
-        private set
-    private val speechVoices = mutableStateMapOf<String, VoiceProfile>()
-    val speechVoice get() = speechVoices[locale] ?: VoiceProfile.from(prefs.getString("speechVoice.$locale", null))
     var liveOptions by mutableStateOf(LiveOption.entries.filter { prefs.getBoolean(it.key, false) }.toSet())
         private set
     val live = LiveFeatures(this)
@@ -211,7 +205,12 @@ internal class Engine(application: Application, private val session: SavedStateH
     val board = GranBoard(application) { id, frame ->
         run("board", "id" to id, "frame" to frame)
     }
-    private val tones = DartsTones { path -> application.assets.open(path) }
+    val packs = SoundPacks(java.io.File(application.noBackupFilesDir, "sound-packs"))
+    var silent by mutableStateOf(prefs.getBoolean("silentMode", false))
+        private set
+    var volume by mutableFloatStateOf(prefs.getFloat("packVolume", 1f))
+        private set
+    private val tones = DartsTones(this) { path -> application.assets.open(path) }
     private var draft: AvatarDraft? = null
     val drive by lazy { DriveSession(application, prefs, viewModelScope, this) }
 
@@ -271,8 +270,7 @@ internal class Engine(application: Application, private val session: SavedStateH
 
     fun preference(key: String, value: String) {
         if (loading) return
-        val preference = if (key == "speechVoice") "$key.$locale" else key
-        prefs.edit { putString(preference, value) }
+        prefs.edit { putString(key, value) }
         when (key) {
             "language" -> {
                 language = value
@@ -282,18 +280,10 @@ internal class Engine(application: Application, private val session: SavedStateH
                 tones.stop()
                 soundStyle = DartSoundStyle.from(value)
             }
-            "speechStyle" -> speechStyle = SpeechStyle.from(value)
-            "speechVoice" -> speechVoices[locale] = VoiceProfile.from(value)
             "theme" -> theme = value
             "accent" -> accent = value
             "gameTheme" -> gameTheme = value
         }
-    }
-
-    fun setReactions(enabled: Boolean) {
-        if (loading) return
-        speechReactions = enabled
-        prefs.edit { putBoolean("speechReactions", enabled) }
     }
 
     fun toggleHaptics() {
@@ -354,13 +344,41 @@ internal class Engine(application: Application, private val session: SavedStateH
         }
     }
 
-    fun playDartSound(response: JSONObject) {
-        soundStyle.cues(sound, response).forEach { tones.play(soundStyle, it) }
+    fun selectPack(game: String, key: String) {
+        tones.stop()
+        prefs.edit { if (key.isEmpty()) remove("audioPack.$game") else putString("audioPack.$game", key) }
     }
 
-    fun playDartSound(cue: String) {
+    fun selectedPack(game: String) = prefs.getString("audioPack.$game", "").orEmpty()
+
+    fun forgetPack(id: String) {
+        prefs.edit {
+            for ((key, value) in prefs.all) if (key.startsWith("audioPack.") && value == id) remove(key)
+        }
+    }
+
+    fun toggleSilent() {
+        silent = !silent
+        if (silent) tones.stop()
+        prefs.edit { putBoolean("silentMode", silent) }
+    }
+
+    fun adjustVolume(level: Float) {
         tones.stop()
-        if (sound) tones.play(soundStyle, cue)
+        volume = level.coerceIn(0f, 1f)
+        prefs.edit { putFloat("packVolume", volume) }
+    }
+
+    fun playDartSound(response: JSONObject, game: String = "") {
+        if (!sound || silent || volume <= 0f) return
+        val key = selectedPack(game)
+        val routing = if (key.isEmpty()) soundStyle else DartSoundStyle.Sitcom
+        routing.cues(true, response).forEach { tones.play(soundStyle, it, key) }
+    }
+
+    fun playDartSound(cue: String, game: String = "") {
+        tones.stop()
+        if (sound && !silent && volume > 0f) tones.play(soundStyle, cue, selectedPack(game))
     }
 
     fun stopDartSound() = tones.stop()
@@ -425,11 +443,6 @@ internal class Engine(application: Application, private val session: SavedStateH
         sound = prefs.getBoolean("sound", true)
         haptics = prefs.getBoolean("haptics", true)
         soundStyle = DartSoundStyle.from(prefs.getString("soundStyle", null))
-        speechStyle = SpeechStyle.from(prefs.getString("speechStyle", null))
-        speechReactions = prefs.getBoolean("speechReactions", true)
-        for (code in listOf("en", "fr")) {
-            speechVoices[code] = VoiceProfile.from(prefs.getString("speechVoice.$code", null))
-        }
         quickDarts = prefs.getBoolean("quickDarts", false)
         leftHanded = prefs.getBoolean("leftHanded", false)
         outdoorMode = prefs.getBoolean("outdoorMode", false)
@@ -558,7 +571,6 @@ internal class Engine(application: Application, private val session: SavedStateH
         present(updated)
         if (current?.optInt("timer", -1) == 0) {
             playDartSound("alarm")
-            live.expired()
         }
     }
 
@@ -603,9 +615,19 @@ internal class Engine(application: Application, private val session: SavedStateH
                     if (op == "resume" || (op == "match" && previous?.id != current?.id))
                         recapRevision = current?.optString("draftRevision")
                     board.updateMatch(op, id, previous, current, response.optJSONArray("boardWrites"))
-                    playDartSound(response)
-                    scoreFeedback(op, previous, current)?.let { feedback.tryEmit(it) }
-                    live.announce(previous, op, request.optString("action"))
+                    val game = current?.optString("gameId").orEmpty()
+                    playDartSound(response, game)
+                    scoreFeedback(op, previous, current)?.let { event ->
+                        feedback.tryEmit(event)
+                        if (op == "score" && game !in listOf("darts", "cricket") && selectedPack(game).isNotEmpty()) {
+                            fun active(match: JSONObject?) = match?.list("players")?.firstOrNull { it.optBoolean("active") }?.id
+                            playDartSound(when {
+                                event == Feedback.Victory -> "win"
+                                active(previous) != active(current) -> "turn"
+                                else -> "single"
+                            }, game)
+                        }
+                    }
                     done(response)
                 } catch (e: CancellationException) {
                     throw e
@@ -621,7 +643,6 @@ internal class Engine(application: Application, private val session: SavedStateH
     }
 
     override fun onCleared() {
-        live.close()
         board.disconnect()
         tones.close()
         js?.close()

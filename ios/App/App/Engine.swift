@@ -559,7 +559,6 @@ struct Match: Decodable, Identifiable {
   let revision: String
   let entryRevision: String
   let draftRevision: String
-  let reaction: String?
   let celebration: String?
   let history: HistoryPage
   let bestCheckout: [String]?

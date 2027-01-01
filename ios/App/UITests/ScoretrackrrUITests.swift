@@ -266,10 +266,30 @@ final class ScoretrackrrUITests: XCTestCase {
     }
   }
 
+  func testGameAudioPack() {
+    launch()
+    tap("Settings")
+    settingsSection("Audio")
+    tap("Sound packs by game")
+    tap("Sound pack")
+    tap("Fun")
+    tap("Preview a reaction")
+    tap("Game")
+    tap("Cricket")
+    XCTAssertEqual(app.buttons["Sound pack"].firstMatch.value as? String, "Default")
+    tap("Close")
+    tap("Sound packs by game")
+    check(app.buttons["Sound pack"].firstMatch)
+    XCTAssertEqual(app.buttons["Sound pack"].firstMatch.value as? String, "Fun")
+    tap("Sound pack")
+    tap("Default")
+    tap("Close")
+  }
+
   func testSitcomSoundPreviews() throws {
     launch()
     tap("Settings")
-    settingsSection("Darts")
+    settingsSection("Audio")
     let style = try XCTUnwrap(app.buttons["Sound style"].firstMatch.value as? String)
     let row = app.switches["Sound effects"].firstMatch
     check(row)
@@ -295,7 +315,7 @@ final class ScoretrackrrUITests: XCTestCase {
     let tablet = UIDevice.current.userInterfaceIdiom == .pad
     if tablet { XCUIDevice.shared.orientation = .landscapeLeft }
     tap("Settings")
-    settingsSection("Darts")
+    settingsSection("Audio")
     tap("Sound style")
     tap("Crystal")
     settingsSection("Appearance")
@@ -304,19 +324,9 @@ final class ScoretrackrrUITests: XCTestCase {
     tap("Game theme")
     tap("Lagoon")
     settingsSection("Live scores")
-    tap("Male")
-    tap("Personality")
-    tap("Enthusiastic")
-    let spoken = app.switches["Spoken scores"].firstMatch
-    check(spoken)
-    let control = spoken.switches.firstMatch.exists ? spoken.switches.firstMatch : spoken
-    let wasEnabled = control.value as? String == "1"
-    if !wasEnabled { control.tap() }
-    check(app.buttons["Preview announcement"])
-    XCTAssertTrue(app.buttons["Preview announcement"].isEnabled)
+    check(app.switches["External display"].firstMatch)
+    XCTAssertFalse(app.switches["Spoken scores"].exists)
     if tablet { capture("Settings landscape") }
-    XCTAssertTrue(app.buttons["Male"].isSelected)
-    if !wasEnabled { control.tap() }
     app.terminate()
     XCUIDevice.shared.orientation = .portrait
     launch()
@@ -325,88 +335,43 @@ final class ScoretrackrrUITests: XCTestCase {
     check(app.buttons[color])
     XCTAssertTrue(app.buttons[color].isSelected)
     for (section, menu, value) in [
-      ("Appearance", "Game theme", "Lagoon"), ("Darts", "Sound style", "Crystal"),
-      ("Live scores", "Personality", "Enthusiastic"),
+      ("Appearance", "Game theme", "Lagoon"), ("Audio", "Sound style", "Crystal"),
     ] {
       if section != "Appearance" { settingsSection(section) }
       let choice = app.buttons[menu].firstMatch
       check(choice)
       XCTAssertEqual(choice.value as? String, value)
     }
-    check(app.buttons["Male"])
-    XCTAssertTrue(app.buttons["Male"].isSelected)
     capture("Settings portrait")
     if tablet {
       app.terminate()
       launch(language: "fr")
       XCUIDevice.shared.orientation = .landscapeLeft
       tap("Réglages")
-      check(app.buttons["Personnalité"].firstMatch)
-      XCTAssertEqual(app.buttons["Personnalité"].firstMatch.value as? String, "Enthousiaste")
+      check(app.buttons["Style sonore"].firstMatch)
+      XCTAssertEqual(app.buttons["Style sonore"].firstMatch.value as? String, "Cristal")
       XCTAssertEqual(app.buttons["Thème de jeu"].firstMatch.value as? String, "Lagon")
-      let sample = app.buttons["Écouter un exemple"].firstMatch
-      check(sample)
-      XCTAssertEqual(sample.isEnabled, wasEnabled)
-      let french = app.switches["Annonces vocales"].firstMatch
-      let toggle = french.switches.firstMatch.exists ? french.switches.firstMatch : french
-      if !wasEnabled { toggle.tap() }
-      XCTAssertTrue(sample.isEnabled)
       capture("Réglages")
-      if !wasEnabled { toggle.tap() }
     }
   }
 
-  func testAnnouncementPersonalities() {
-    launch(language: "fr")
-    let tablet = UIDevice.current.userInterfaceIdiom == .pad
-    defer { XCUIDevice.shared.orientation = .portrait }
-    if tablet { XCUIDevice.shared.orientation = .landscapeLeft }
-    tap("Réglages")
-    settingsSection("Scores en direct", french: true)
-    func toggle(_ key: String) -> XCUIElement {
-      let element = app.switches[key].firstMatch
-      check(element)
-      return element.switches.firstMatch.exists ? element.switches.firstMatch : element
-    }
-    let speech = toggle("Annonces vocales")
-    let original = speech.value as? String == "1"
-    if !original { speech.tap() }
-    tap("Masculine")
-    XCTAssertTrue(app.buttons["Masculine"].isSelected)
-    tap("Féminine")
-    XCTAssertTrue(app.buttons["Féminine"].isSelected)
-    tap("Personnalité")
-    for option in ["Naturelle", "Posée", "Enthousiaste", "Taquine"] {
-      check(app.buttons[option].firstMatch)
-    }
-    capture("Personnalités")
-    tap("Taquine")
-    let replies = toggle("Répliques")
-    if replies.value as? String != "1" { replies.tap() }
-    tap("Écouter un exemple")
-    capture("Répliques")
-    replies.tap()
-    app.terminate()
-    XCUIDevice.shared.orientation = .portrait
-    launch()
-    tap("Settings")
-    settingsSection("Live scores")
-    check(app.buttons["Personality"].firstMatch)
-    XCTAssertEqual(app.buttons["Personality"].firstMatch.value as? String, "Playful")
-    let saved = toggle("Reactions")
-    XCTAssertEqual(saved.value as? String, "0")
-    saved.tap()
-    tap("Personality")
-    tap("Natural")
-    XCTAssertFalse(app.switches["Reactions"].firstMatch.exists)
-    if !original { toggle("Spoken scores").tap() }
-    tap("Male")
-    app.terminate()
+  func testAudioSettingsAreIndependentOfDarts() {
     launch(language: "fr")
     tap("Réglages")
-    settingsSection("Scores en direct", french: true)
-    check(app.buttons["Féminine"])
-    XCTAssertTrue(app.buttons["Féminine"].isSelected)
+    settingsSection("Audio", french: true)
+    check(app.buttons["Packs audio par jeu"].firstMatch)
+    let row = app.switches["Mode silencieux"].firstMatch
+    check(row)
+    let toggle = row.switches.firstMatch.exists ? row.switches.firstMatch : row
+    let original = toggle.value as? String
+    toggle.tap()
+    XCTAssertNotEqual(toggle.value as? String, original)
+    toggle.tap()
+    settingsSection("Fléchettes", french: true)
+    check(app.buttons["Diagnostic GranBoard"].firstMatch)
+    if UIDevice.current.userInterfaceIdiom == .phone {
+      XCTAssertFalse(app.buttons["Packs audio par jeu"].exists)
+    }
   }
 
   func testNavigation() {

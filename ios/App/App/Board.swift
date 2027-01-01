@@ -336,13 +336,13 @@ final class GranBoard: NSObject, ObservableObject, CBCentralManagerDelegate, CBP
     func feedback(_ reply: EngineReply?) {
         feedback(
             lights: reply?.boardWrites, sound: reply?.sound, audienceSound: reply?.audienceSound,
-            turnChanged: reply?.turnChanged == true)
+            turnChanged: reply?.turnChanged == true, game: reply?.view?.match?.gameId ?? "")
     }
 
     func feedback(
-        lights: [[UInt8]]?, sound: String?, audienceSound: String?, turnChanged: Bool = false
+        lights: [[UInt8]]?, sound: String?, audienceSound: String?, turnChanged: Bool = false, game: String = ""
     ) {
-        DartsSound.shared.play(sound, audienceSound: audienceSound, turnChanged: turnChanged)
+        DartsSound.shared.play(sound, audienceSound: audienceSound, turnChanged: turnChanged, game: game)
         guard status == .connected, let lights, !lights.isEmpty else { return }
         animation?.cancel()
         animation = Task { @MainActor [weak self] in

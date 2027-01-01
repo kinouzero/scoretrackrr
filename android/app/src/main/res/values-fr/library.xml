@@ -77,8 +77,9 @@
     <string name="stats_short_wins">V</string>
     <string name="stats_short_losses">D</string>
     <string name="stats_short_draws">N</string>
-    <string name="settings_sound_title">Fléchettes</string>
-    <string name="settings_darts_sound">Sons des fléchettes</string>
+    <string name="settings_sound_title">Audio</string>
+    <string name="settings_darts_title">Fléchettes</string>
+    <string name="settings_darts_sound">Effets sonores</string>
     <string name="sound_style">Style sonore</string>
     <string name="sound_classic">Classique</string>
     <string name="sound_arcade">Arcade</string>

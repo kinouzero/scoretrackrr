@@ -146,11 +146,48 @@ class AppFlowTest {
         }
     }
 
-    @Test fun soundAndAnnouncementStylesAndAccentSurviveRelaunch() {
+    @Test fun importLocalPackWithDeviceDecoder() {
+        val root = java.io.File(app.noBackupFilesDir, "pack-test")
+        try {
+            val library = SoundPacks(root)
+            val bytes = app.assets.open("sitcom/triple.wav").use { it.readBytes() }
+            val pack = library.replace("triple", listOf("wav" to bytes), null, "Test")
+            assertEquals(pack, library.list().single())
+            assertTrue(runCatching {
+                library.replace("triple", listOf("wav" to bytes.copyOf(14)), pack, pack.name)
+            }.isFailure)
+            assertEquals(pack, library.list().single())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun localSoundPackSurvivesRelaunch() {
+        val pack = hasContentDescription(text(R.string.pack_label))
+        fun openPacks() {
+            navigate(R.string.settings)
+            setting(R.string.settings_sound_title)
+            pageItem(button(R.string.pack_settings)).performClick()
+            await(pack)
+        }
+        launch {
+            openPacks()
+            pageItem(pack).performClick()
+            await(button(R.string.pack_fun)).performClick()
+            pageItem(button(R.string.preview_sitcom)).performClick()
+        }
+        launch {
+            openPacks()
+            pageItem(pack).assert(hasText(text(R.string.pack_fun)))
+            pageItem(pack).performClick()
+            await(button(R.string.pack_default)).performClick()
+        }
+    }
+
+    @Test fun soundStyleAndAccentSurviveRelaunch() {
         val color = hasContentDescription(text(R.string.accent_cyan))
         val gameTheme = hasContentDescription(text(R.string.game_theme))
         val sound = hasContentDescription(text(R.string.sound_style))
-        val delivery = hasContentDescription(text(R.string.speech_style))
         launch {
             navigate(R.string.settings)
             setting(R.string.appearance)
@@ -169,12 +206,7 @@ class AppFlowTest {
             await(button(R.string.sound_crystal)).performClick()
             pageItem(button(R.string.preview_triple)).performClick()
             setting(R.string.live_title)
-            pageItem(button(R.string.live_announcements)).performClick()
-            pageItem(button(R.string.speech_female)).assertIsSelected()
-            pageItem(button(R.string.speech_male)).performClick()
-            pageItem(button(R.string.speech_male)).assertIsSelected()
-            pageItem(delivery).performClick()
-            await(button(R.string.speech_upbeat)).performClick()
+            pageItem(button(R.string.live_voice)).assertIsDisplayed()
         }
         launch {
             navigate(R.string.settings)
@@ -183,40 +215,21 @@ class AppFlowTest {
             pageItem(gameTheme).assert(hasStateDescription(text(R.string.theme_lagoon)))
             setting(R.string.settings_sound_title)
             pageItem(sound).assert(hasStateDescription(text(R.string.sound_crystal)))
-            setting(R.string.live_title)
-            pageItem(button(R.string.speech_male)).assertIsSelected()
-            pageItem(delivery).assert(hasStateDescription(text(R.string.speech_upbeat)))
-            pageItem(button(R.string.live_announcements)).performClick()
-            ui.onNode(delivery).assertDoesNotExist()
-            setting(R.string.settings_sound_title)
             pageItem(button(R.string.settings_darts_sound)).performClick()
             ui.onNode(sound).assertDoesNotExist()
         }
     }
 
-    @Test fun personalityRepliesAreOptionalAndRetainedAfterRelaunch() {
-        val style = hasContentDescription(text(R.string.speech_style))
-        val reactions = button(R.string.speech_reactions)
-        val toggle = isToggleable() and hasAnyAncestor(reactions)
+    @Test fun audioIsSeparateFromDiagnostics() {
         launch {
             navigate(R.string.settings)
-            setting(R.string.live_title)
-            pageItem(button(R.string.live_announcements)).performClick()
-            pageItem(style).performClick()
-            await(button(R.string.speech_playful)).performClick()
-            pageItem(reactions)
-            await(toggle).assertIsOn().performClick()
-            await(toggle).assertIsOff()
-        }
-        launch {
-            navigate(R.string.settings)
-            setting(R.string.live_title)
-            pageItem(style).assert(hasStateDescription(text(R.string.speech_playful)))
-            pageItem(reactions)
-            await(toggle).assertIsOff()
-            pageItem(style).performClick()
-            await(button(R.string.speech_natural)).performClick()
-            ui.onNode(reactions).assertDoesNotExist()
+            setting(R.string.settings_sound_title)
+            pageItem(button(R.string.pack_settings)).assertIsDisplayed()
+            pageItem(button(R.string.silent_mode)).performClick()
+            ui.onNode(hasContentDescription(text(R.string.sound_style))).assertDoesNotExist()
+            pageItem(button(R.string.silent_mode)).performClick()
+            setting(R.string.settings_darts_title)
+            pageItem(button(R.string.diag_title)).assertIsDisplayed()
         }
     }
 

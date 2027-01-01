@@ -1,0 +1,19 @@
+<resources>
+    <string name="silent_mode">Silent mode</string>
+    <string name="pack_volume">Effects volume</string>
+    <string name="pack_settings">Sound packs by game</string>
+    <string name="pack_game">Game</string>
+    <string name="pack_label">Sound pack</string>
+    <string name="pack_default">Default</string>
+    <string name="pack_fun">Fun</string>
+    <string name="pack_event">Sound event</string>
+    <string name="pack_create">Create with audio files</string>
+    <string name="pack_replace">Replace event sounds</string>
+    <string name="pack_limit">Select 1–3 MP3, WAV or OGG files up to 10 seconds each. Missing events use the default style.</string>
+    <string name="pack_import">Import a ZIP pack</string>
+    <string name="pack_delete">Delete pack</string>
+    <string name="pack_rights">Only import sounds you have permission to use. Packs stay on this device. Editing a pack affects every game using it.</string>
+    <string name="pack_delete_confirm">All games using this pack will return to the default style.</string>
+    <string name="pack_failed">Could not import or update this pack. Check the files, format and available space.</string>
+    <string name="pack_mine">My sounds</string>
+</resources>

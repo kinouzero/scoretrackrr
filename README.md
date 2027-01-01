@@ -18,7 +18,7 @@ Version 0.3.0 has new native screens for iOS, iPadOS and Android. All 32 games r
 
 Sync is optional. On iPhone and iPad, use iCloud Drive with the same Apple Account. On Android, sign in with the same Google Account to use Scoretrackrr’s private space in Google Drive.
 
-Both services sync your game collection, saved setups, playing order, match goals and preferences such as colors and sounds. Your primary profile and device permissions stay on each device. The two services keep separate libraries.
+Both services sync your game collection, saved setups, playing order, match goals and preferences such as colors and sounds. Your primary profile, device permissions, imported audio, pack assignments, effects volume and silent mode stay on each device. The two services keep separate libraries.
 
 In **Settings → iCloud** or **Settings → Google Drive**, [choose which library to keep](https://github.com/kinouzero/scoretrackrr/wiki/Backups#set-up-sync) and confirm the first transfer on each device. **Sending replaces the cloud copy. Retrieving replaces the local copy.** After setup, changes sync automatically while the app is open and no match is active. If both copies change, sync pauses for you to choose one. The app never merges them.
 
@@ -55,9 +55,15 @@ Open **Games → Ideas** (also called **What shall we play?**) and select the pe
 
 - Open **Games → [Darts practice](https://github.com/kinouzero/scoretrackrr/wiki/Darts)** for Around the Clock, Shanghai, Killer, Halve-It and Baseball. See your practice history, play an adaptive opponent or try a timed light challenge with a GranBoard. Open **Stats → General → Darts** for X01 and Cricket averages, finishes and hit maps.
 - [Seasons and awards](https://github.com/kinouzero/scoretrackrr/wiki/Stats#seasons-and-awards) compares results within one game and date range. Open a match to see how the lead changed.
-- [Live scores](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#live-scores) can appear on a connected display or on your lock screen. On supported iPhones, you can also follow the match in the Dynamic Island. In **Settings**, choose from ten accent colors, six game themes, five darts sound styles including **Crowd** and [a female or male announcer](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#choose-the-announcer). Choose a personality and listen to a sample before you play. Spoken scores and confirmed voice commands are optional.
+- [Live scores](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#live-scores) can appear on a connected display or on your lock screen. On supported iPhones, you can also follow the match in the Dynamic Island. You can enter scores by voice and confirm them before saving.
 
 You can check dice with the camera in 421, Yams and 5000 / 10000. Pétanque has an optional distance estimate using an A4 sheet. Time's Up! can use a deck you type on the device, with taps or tilt gestures to play.
+
+## Choose sounds for each game
+
+Open **Settings → Audio → Sound packs by game**. Select a game, then choose **Classic** for traditional sound effects, **Fun** for crowd reactions or **Arcade** for electronic effects. Preview an event before playing. Game sounds play without spoken announcements.
+
+For a personal pack, pick an event and select one to three audio files, or [import a ZIP with a manifest](AUDIO_CREDITS.md#make-a-personal-pack). Only import sounds you have permission to use. Imported files stay on this device. Use **Effects volume** to adjust playback. **Silent mode** mutes all game audio, including timer alerts.
 
 ## Show scores on a second screen
 

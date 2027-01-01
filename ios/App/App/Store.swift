@@ -224,6 +224,10 @@ final class ScoreStore: ObservableObject {
         ["score", "correct", "board", "undo", "remote"].contains(op),
         match.entryRevision != before?.entryRevision
       {
+        if !match.darts, op == "score", UserDefaults.standard.string(forKey: "audioPack." + match.gameId) != nil {
+          let changed = before?.players.first(where: { $0.active })?.id != match.players.first(where: { $0.active })?.id
+          DartsSound.shared.play(match.status == "finished" ? "win" : changed ? "turn" : "single", game: match.gameId)
+        }
         feedback(match.status == "finished" && before?.status != "finished" ? .victory : .accepted)
       }
       return reply
@@ -309,7 +313,6 @@ final class ScoreStore: ObservableObject {
 
   #if os(iOS)
     let scoreOutput = ScoreOutput()
-    var listening = false
 
     func currentMatchForDisplay() -> Match? {
       guard loaded, let active = library.active else { return nil }
@@ -330,9 +333,9 @@ final class ScoreStore: ObservableObject {
     #endif
   }
 
-  func publishScores(_ operation: String = "") {
+  func publishScores() {
     #if os(iOS)
-      if loaded { scoreOutput.publish(store: self, operation: operation) }
+      if loaded { scoreOutput.publish(store: self) }
     #endif
   }
 
@@ -495,7 +498,7 @@ final class ScoreStore: ObservableObject {
         area = .matches
       default: break
       }
-      publishScores(op == "remote" && input["action"] as? String == "undo" ? "undo" : op)
+      publishScores()
       return reply
     } catch EngineFailure.rejected(let message) {
       throw EngineFailure.rejected(message)

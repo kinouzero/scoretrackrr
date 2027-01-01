@@ -237,10 +237,10 @@ struct DartsLab: View {
         multiplier = mode == .bobs27 ? 2 : 1
       }
       if ownsBoard {
-        board.feedback(lights: result.boardWrites, sound: result.sound, audienceSound: result.audienceSound)
+        board.feedback(lights: result.boardWrites, sound: result.sound, audienceSound: result.audienceSound, game: "darts-practice")
         if session.status != "active" { board.finish() }
       } else {
-        DartsSound.shared.play(result.sound, audienceSound: result.audienceSound)
+        DartsSound.shared.play(result.sound, audienceSound: result.audienceSound, game: "darts-practice")
       }
     } catch { failed = true }
   }

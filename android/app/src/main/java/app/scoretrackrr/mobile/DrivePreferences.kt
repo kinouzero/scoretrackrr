@@ -16,16 +16,13 @@ private val choices = mapOf(
     "accent" to Accent.entries.map { it.code },
     "gameTheme" to GameTheme.entries.map { it.code },
     "soundStyle" to DartSoundStyle.entries.map { it.code },
-    "speechStyle" to SpeechStyle.entries.map { it.code },
-    "speechVoice.en" to VoiceProfile.entries.map { it.code },
-    "speechVoice.fr" to VoiceProfile.entries.map { it.code }
 )
 
 // Permission-dependent microphone and notification settings stay on this device.
 private val switches = mapOf(
-    "sound" to true, "haptics" to true, "speechReactions" to true,
+    "sound" to true, "haptics" to true,
     "leftHanded" to false, "quickDarts" to false, "partyTilt" to false, "outdoorMode" to false,
-    LiveOption.Speech.key to false, LiveOption.Screen.key to false
+    LiveOption.Screen.key to false
 )
 
 private fun invalidPreferences(): Nothing = throw DriveFailure(DriveProblem.INVALID)

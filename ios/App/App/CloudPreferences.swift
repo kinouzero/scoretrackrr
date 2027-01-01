@@ -14,10 +14,12 @@ struct CloudSnapshot: Codable, Sendable {
     // Older native and 0.2 backups go through the engine's original validation unchanged.
     let data = Data(text.utf8)
     if let snapshot = try? JSONDecoder().decode(Self.self, from: data),
-      let preferences = snapshot.iosPreferencesV1
+      var preferences = snapshot.iosPreferencesV1
     {
+      preferences.removeRetiredVoiceSettings()
       guard preferences.isValid else { throw EngineFailure.invalid }
-      self = snapshot
+      library = snapshot.library
+      iosPreferencesV1 = preferences
     } else {
       library = text
       iosPreferencesV1 = nil
@@ -85,21 +87,18 @@ struct CloudPreferences: Codable, Equatable, Sendable {
     ],
     "gameTheme": ["standard", "felt", "night", "lagoon", "ember", "graphite"],
     "dartSoundStyle": DartSoundStyle.allCases.map(\.rawValue),
-    "announcementStyle": AnnouncementStyle.allCases.map(\.rawValue),
-    Announcer.preference("fr"): AnnouncementVoice.allCases.map(\.rawValue),
-    Announcer.preference("en"): AnnouncementVoice.allCases.map(\.rawValue),
   ]
   private static func validChoice(_ key: String, _ value: String) -> Bool {
     choices[key]?.contains(value) == true || (key == "accent" && RGBColor(hex: value) != nil)
   }
 
   private static let switches = [
-    "sounds": true, "haptics": true, "announcementReplies": true,
-    "leftHanded": false, "spokenScores": false, "liveScores": false,
+    "sounds": true, "haptics": true,
+    "leftHanded": false, "liveScores": false,
     "externalScores": false, "partyTilt": false, "outdoorMode": false,
   ]
 
-  private let selections: [String: String]
+  private var selections: [String: String]
   private var flags: [String: Bool]
   private var setups: [String: Setup] = [:]
   private var goals: [String: Int] = [:]
@@ -175,6 +174,12 @@ struct CloudPreferences: Codable, Equatable, Sendable {
       let goal = defaults.integer(forKey: "matchGoal." + player.id)
       if (1...100).contains(goal) { goals[player.id] = goal }
     }
+  }
+
+  // Earlier V1 backups included speech output. Ignore those fields before strict key validation.
+  fileprivate mutating func removeRetiredVoiceSettings() {
+    for key in ["announcer.fr", "announcer.en", "announcementStyle"] { selections.removeValue(forKey: key) }
+    for key in ["spokenScores", "announcementReplies"] { flags.removeValue(forKey: key) }
   }
 
   fileprivate var isValid: Bool {

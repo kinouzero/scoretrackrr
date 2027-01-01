@@ -170,14 +170,10 @@ struct VoiceCommandSheet: View {
         ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { dismiss() } }
       }
     }
-    .onAppear {
-      store.listening = true
-      store.scoreOutput.silence()
-    }
+    .onAppear { Task { await DartsSound.shared.stop() } }
     .onChange(of: phase) { value in if value == .background { speech.stop() } }
     .onDisappear {
       speech.stop()
-      store.listening = false
     }
   }
 
@@ -190,11 +186,9 @@ struct VoiceCommandSheet: View {
       Text(name + " · " + String(command.points ?? 0)).font(.title2.bold())
     }
     Button {
-      store.listening = false
       if store.scoreOutput.apply(command) {
         dismiss()
       } else {
-        store.listening = true
         speech.problem = store.problem ?? L("Command unavailable or ambiguous. Try again.")
       }
     } label: {

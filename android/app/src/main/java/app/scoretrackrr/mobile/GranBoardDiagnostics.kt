@@ -143,8 +143,7 @@ internal fun DiagnosticScreen(store: Engine, close: () -> Unit) {
                     }
                 }
                 HorizontalDivider()
-                Toggle(tr(R.string.settings_darts_sound), store.sound) { store.toggleSound() }
-                OutlineButton(tr(R.string.preview_triple), LineIcons.Play, enabled = store.sound) { session.test("TEST") }
+                OutlineButton(tr(R.string.preview_triple), LineIcons.Play, enabled = store.sound && !store.silent && store.volume > 0) { session.test("TEST") }
             }
         }
     }

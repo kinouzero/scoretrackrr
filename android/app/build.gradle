@@ -24,9 +24,9 @@ android {
         targetCompatibility JavaVersion.VERSION_21
     }
     sourceSets {
-        main.assets.srcDirs = [file('../../dist/native'), file('../../static/licenses'), file('../../static/announcers'),
+        main.assets.srcDirs = [file('../../dist/native'), file('../../static/licenses'),
                                file('../../static/audio')]
-        test.resources.srcDirs = [rootProject.file('../tests/fixtures/mobile'), rootProject.file('../static/announcers'),
+        test.resources.srcDirs = [rootProject.file('../tests/fixtures/mobile'),
                                   rootProject.file('../static/audio')]
     }
     buildTypes {

@@ -77,8 +77,9 @@
     <string name="stats_short_wins">W</string>
     <string name="stats_short_losses">L</string>
     <string name="stats_short_draws">T</string>
-    <string name="settings_sound_title">Darts</string>
-    <string name="settings_darts_sound">Darts sound effects</string>
+    <string name="settings_sound_title">Audio</string>
+    <string name="settings_darts_title">Darts</string>
+    <string name="settings_darts_sound">Sound effects</string>
     <string name="sound_style">Sound style</string>
     <string name="sound_classic">Classic</string>
     <string name="sound_arcade">Arcade</string>

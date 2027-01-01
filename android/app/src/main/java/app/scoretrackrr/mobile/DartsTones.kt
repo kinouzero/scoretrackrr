@@ -4,6 +4,8 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.MediaPlayer
+import java.io.File
 import android.media.ToneGenerator
 import kotlinx.coroutines.*
 import org.json.JSONObject
@@ -35,6 +37,9 @@ internal enum class DartSoundStyle(val code: String, val label: Int) {
     }
 
     companion object {
+        fun forPack(key: String, fallback: DartSoundStyle) =
+            if (key == "fun") Sitcom else entries.firstOrNull { it.code == key } ?: fallback
+
         fun from(code: String?) = entries.firstOrNull { it.code == code } ?: Classic
     }
 }
@@ -62,15 +67,16 @@ internal val sitcomSounds = mapOf(
 private val quoteVariants = 1..3
 
 // Each cue has its own shuffled cycle. A new cycle must start with a different clip.
-internal class QuoteRotation(private val random: Random = Random.Default) {
-    private var order = quoteVariants.shuffled(random)
+internal class QuoteRotation(private val random: Random = Random.Default, count: Int = 3) {
+    private val variants = 1..count
+    private var order = variants.shuffled(random)
     private var index = 0
     val current get() = order[index]
 
     fun advance() {
         if (++index == order.size) {
-            val first = (quoteVariants - order.last()).random(random)
-            order = listOf(first) + (quoteVariants - first).shuffled(random)
+            val first = (variants - order.last()).randomOrNull(random) ?: 1
+            order = listOf(first) + (variants - first).shuffled(random)
             index = 0
         }
     }
@@ -107,6 +113,8 @@ private enum class Impact(val tones: IntArray, vararg val frequencies: Int) {
     Triple(IntArray(3) { ToneGenerator.TONE_PROP_BEEP }, 530, 660, 840),
     Bull(intArrayOf(ToneGenerator.TONE_PROP_ACK), 1120),
     DoubleBull(IntArray(2) { ToneGenerator.TONE_PROP_ACK }, 1120, 1490),
+    High(intArrayOf(ToneGenerator.TONE_PROP_ACK), 620, 920, 1340),
+    Maximum(intArrayOf(ToneGenerator.TONE_PROP_ACK), 700, 1050, 1400, 1750),
     Next(intArrayOf(ToneGenerator.TONE_PROP_BEEP), 780, 480),
     Miss(intArrayOf(ToneGenerator.TONE_PROP_NACK), 260),
     Bust(intArrayOf(ToneGenerator.TONE_SUP_ERROR), 190),
@@ -119,9 +127,10 @@ private enum class Impact(val tones: IntArray, vararg val frequencies: Int) {
     }
 }
 
-internal fun dartSamples(style: DartSoundStyle, cue: String): ShortArray? {
+internal fun dartSamples(style: DartSoundStyle, cue: String, variant: Int = 1, synthesizeClassic: Boolean = false): ShortArray? {
     val hit = Impact.from(cue)
-    if (style == DartSoundStyle.Classic || style == DartSoundStyle.Sitcom || hit == Impact.Alarm) return null
+    if ((!synthesizeClassic && style == DartSoundStyle.Classic) || style == DartSoundStyle.Sitcom || hit == Impact.Alarm) return null
+    val pitch = when (variant) { 2 -> 1.12; 3 -> 0.88; else -> 1.0 }
     val tail = when {
         hit == Impact.Bust -> 490
         hit == Impact.Miss -> 180
@@ -137,7 +146,7 @@ internal fun dartSamples(style: DartSoundStyle, cue: String): ShortArray? {
             val t = frame.toDouble() / rate
             val progress = frame.toDouble() / length
             val bend = if (hit == Impact.Bust || hit == Impact.Miss) 1 - 0.35 * progress else 1.0
-            val angle = 2 * PI * t * hz * bend
+            val angle = 2 * PI * t * hz * bend * pitch
             val wave = when (style) {
                 DartSoundStyle.Arcade -> {
                     val phase = angle + 0.22 * sin(2 * PI * 34 * t)
@@ -150,7 +159,8 @@ internal fun dartSamples(style: DartSoundStyle, cue: String): ShortArray? {
                     (drum + 0.55 * click) * exp(-4 * progress)
                 }
                 DartSoundStyle.Crystal -> (sin(angle) + 0.48 * sin(angle * 2.71) * exp(-24 * t)) * exp(-4 * progress)
-                DartSoundStyle.Classic, DartSoundStyle.Sitcom -> error("This style does not synthesize samples")
+                DartSoundStyle.Classic -> sin(angle) * (1 - progress)
+                DartSoundStyle.Sitcom -> error("This style does not synthesize samples")
             }
             val envelope = minOf(1.0, frame / 36.0, (length - frame - 1) / 96.0)
             pcm[start + frame] = (wave * envelope * 14_000).toInt().toShort()
@@ -159,7 +169,7 @@ internal fun dartSamples(style: DartSoundStyle, cue: String): ShortArray? {
     return pcm
 }
 
-// Let Android route the announcer and effects to the same game output.
+// Route all sound packs through the game output.
 internal fun gameAudioAttributes(contentType: Int): AudioAttributes =
     AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(contentType).build()
 
@@ -169,28 +179,28 @@ internal suspend fun awaitSitcomTurn(impact: Job?): Boolean {
     return impact?.isCancelled != true
 }
 
-internal class DartsTones(private val open: (String) -> InputStream) {
+internal class DartsTones(private val store: Engine, private val open: (String) -> InputStream) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val rotations = sitcomSounds.keys.associateWith { QuoteRotation() }
+    private val rotations = mutableMapOf<String, QuoteRotation>()
+    private var lastSelection = ""
+    private var lastEvents: Map<String, List<String>>? = null
+    private var generatorVolume = -1
     private val clips = mutableMapOf<Pair<String, Int>, ShortArray>()
     private var playback: Job? = null
     private var turnPlayback: Job? = null
     private var generator: ToneGenerator? = null
 
-    private suspend fun nextQuote(cue: String): ShortArray? {
-        val rotation = rotations[cue] ?: return null
-        val variant = rotation.current
+    private suspend fun nextQuote(cue: String, variant: Int): ShortArray? {
         val key = cue to variant
-        val samples = clips[key] ?: withContext(Dispatchers.IO) {
+        return clips[key] ?: withContext(Dispatchers.IO) {
             sitcomSamples(cue, variant, open)
         }?.also { clips[key] = it }
-        // A canceled handoff must not consume an unheard quote while loading it.
-        rotation.advance()
-        return samples
     }
 
-    fun play(selected: DartSoundStyle, sound: String) {
-        val turn = selected == DartSoundStyle.Sitcom && sound == "turn"
+    fun play(default: DartSoundStyle, sound: String, key: String) {
+        val turn = (key.isNotEmpty() || default == DartSoundStyle.Sitcom) && sound == "turn"
+        val volume = store.volume
+        val selected = DartSoundStyle.forPack(key, default)
         val impact = playback
         val previous = if (turn) turnPlayback else impact
         turnPlayback?.cancel()
@@ -201,20 +211,37 @@ internal class DartsTones(private val open: (String) -> InputStream) {
         val job = scope.launch {
             previous?.join()
             if (turn && !awaitSitcomTurn(impact)) return@launch
-            val hit = when (sound) {
-                "high", "maximum" -> Impact.Triple
-                "turn" -> Impact.Next
-                else -> Impact.from(sound)
+            val hit = Impact.from(if (sound == "turn") "next" else sound)
+            val pack = if (key.length == 36) withContext(Dispatchers.IO) { store.packs.pack(key) } else null
+            val files = pack?.events?.get(sound).orEmpty()
+            val selection = key.ifEmpty { selected.code }
+            if (lastSelection != selection || lastEvents != pack?.events) {
+                rotations.clear()
+                lastSelection = selection
+                lastEvents = pack?.events
+            }
+            val rotation = rotations.getOrPut(sound) { QuoteRotation(count = if (files.isEmpty()) 3 else files.size) }
+            val take = rotation.current
+            val level = if (turn) volume * 0.6f else volume
+            if (pack != null && files.isNotEmpty()) {
+                val file = File(store.packs.folder(pack.id), files[take - 1])
+                if (playImport(file, level) { rotation.advance() }) return@launch
             }
             val samples = when {
-                selected == DartSoundStyle.Classic || hit == Impact.Alarm -> null
-                selected == DartSoundStyle.Sitcom -> nextQuote(sound)
-                else -> withContext(Dispatchers.Default) { dartSamples(selected, sound) }
+                hit == Impact.Alarm -> null
+                selected == DartSoundStyle.Sitcom -> nextQuote(sound, take)
+                else -> withContext(Dispatchers.Default) { dartSamples(selected, hit.name, take, key.isNotEmpty()) }
             }
-            // A new dart may also arrive while the clip is loading.
             if (turn && playback !== impact) return@launch
-            if (samples != null && playSamples(samples, rate, if (turn) 0.6f else 1f)) return@launch
-            val speaker = generator ?: runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 75) }
+            rotation.advance()
+            if (samples != null && playSamples(samples, rate, level)) return@launch
+            val percent = (75 * level).toInt()
+            if (generatorVolume != percent) {
+                generator?.release()
+                generator = null
+                generatorVolume = percent
+            }
+            val speaker = generator ?: runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, percent) }
                 .getOrNull()?.also { generator = it } ?: return@launch
             val duration = if (hit == Impact.Bust) 490 else 95
             hit.tones.forEachIndexed { index, tone ->
@@ -263,5 +290,27 @@ private suspend fun playSamples(samples: ShortArray, sampleRate: Int, volume: Fl
         return false
     } finally {
         track?.release()
+    }
+}
+
+private suspend fun playImport(file: File, volume: Float, started: () -> Unit): Boolean {
+    val player = runCatching { MediaPlayer() }.getOrNull() ?: return false
+    return try {
+        withContext(Dispatchers.IO) {
+            player.setAudioAttributes(gameAudioAttributes(AudioAttributes.CONTENT_TYPE_SONIFICATION))
+            player.setDataSource(file.path)
+            player.prepare()
+        }
+        player.setVolume(volume, volume)
+        player.start()
+        started()
+        delay(player.duration.toLong().coerceIn(1, 10000) + 60)
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    } finally {
+        player.release()
     }
 }

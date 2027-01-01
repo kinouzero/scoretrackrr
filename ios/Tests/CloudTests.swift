@@ -84,12 +84,11 @@ extension EngineTests {
         phone.accent = "red"
         phone.setMatchGoal(23, for: alice)
         let choices = [
-            "gameTheme": "lagoon", "dartSoundStyle": "sitcom", "announcementStyle": "calm",
-            "announcer.fr": "male",
+            "gameTheme": "lagoon", "dartSoundStyle": "sitcom",
         ]
         let switches = [
-            "outdoorMode": true, "leftHanded": true, "haptics": false, "spokenScores": true, "partyTilt": true,
-            "liveScores": true, "externalScores": true, "sounds": false, "announcementReplies": false,
+            "outdoorMode": true, "leftHanded": true, "haptics": false, "partyTilt": true,
+            "liveScores": true, "externalScores": true, "sounds": false,
         ]
         for (key, value) in choices { phoneDefaults.set(value, forKey: key) }
         for (key, value) in switches { phoneDefaults.set(value, forKey: key) }
@@ -104,6 +103,8 @@ extension EngineTests {
             NamedSetup(name: "Park", options: ["target": "11"], order: [bob, bob, alice]),
             NamedSetup(name: "Beach", options: ["target": "13"], order: [alice, bob])
         ], for: "petanque", defaults: phoneDefaults)
+        phoneDefaults.set(true, forKey: "spokenScores")
+        phoneDefaults.set("male", forKey: "announcer.fr")
         phoneDefaults.set("phone-only", forKey: "privateSetting")
         tabletDefaults.set("tablet-only", forKey: "privateSetting")
         let away = NamedSetup(name: "Away", options: ["partyDeck": "away-deck"], order: [])
@@ -114,9 +115,11 @@ extension EngineTests {
         try await link(phone, sending: true)
         let snapshot = try LibraryFiles.read(folder.appendingPathComponent("Snapshots/NativeLibrary.json"))
         try require(
-            !snapshot.contains("primaryPlayerID") && !snapshot.contains("phone-only")
+            !snapshot.contains("spokenScores") && !snapshot.contains("announcer.fr")
+                && !snapshot.contains("primaryPlayerID") && !snapshot.contains("phone-only")
                 && !snapshot.contains("private-deck") && !snapshot.contains("travel-deck"),
             "The upload exposed device-only preferences")
+        try verifyRetiredVoiceSettings(snapshot)
         try await link(tablet, sending: false)
         try require(
             tablet.language == "fr" && tablet.theme == "dark" && tablet.accent == "red",
@@ -221,6 +224,25 @@ extension EngineTests {
             tablet.accent == "gold" && tabletDefaults.string(forKey: "dartSoundStyle") == "crystal"
                 && tablet.lastCloudTransfer == uploaded,
             "Confirmation overwrote preferences changed after preview")
+    }
+
+    private static func verifyRetiredVoiceSettings(_ saved: String) throws {
+        guard var root = try JSONSerialization.jsonObject(with: Data(saved.utf8)) as? [String: Any],
+            var settings = root["iosPreferencesV1"] as? [String: Any],
+            var flags = settings["flags"] as? [String: Bool],
+            var selections = settings["selections"] as? [String: String]
+        else { throw Check("Missing preferences in the voice settings fixture") }
+        flags["spokenScores"] = true
+        flags["announcementReplies"] = true
+        selections["announcer.fr"] = "male"
+        selections["announcer.en"] = "female"
+        selections["announcementStyle"] = "natural"
+        settings["flags"] = flags
+        settings["selections"] = selections
+        root["iosPreferencesV1"] = settings
+        let data = try JSONSerialization.data(withJSONObject: root)
+        let restored = try CloudSnapshot(reading: String(decoding: data, as: UTF8.self))
+        try require(try restored.encoded() == saved, "Old voice preferences changed the restored snapshot")
     }
 
     private static func earlierPreferencesHash(_ saved: String) throws -> String {

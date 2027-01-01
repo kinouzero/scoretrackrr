@@ -152,7 +152,7 @@ private class Practice(context: Context, private val store: Engine, private val 
                 }
                 session = state
                 mode = state.getString("mode")
-                store.playDartSound(result)
+                store.playDartSound(result, "darts-practice")
                 if (source === board.session && board.accepting) {
                     val frames = result.optJSONArray("boardWrites")
                     if (state.optString("status") != "active") board.finish(frames)

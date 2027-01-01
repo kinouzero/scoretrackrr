@@ -6,6 +6,9 @@ struct BoardDiagnostics: View {
   @EnvironmentObject private var board: GranBoard
   @Environment(\.dismiss) private var dismiss
   @AppStorage("sounds") private var sounds = true
+  @AppStorage("silentMode") private var silent = false
+  @AppStorage("packVolume") private var volume = 1.0
+  private var canPreview: Bool { (sounds && !silent && volume > 0) || (connected && board.supportsLights) }
   @State private var tested = Set<Int>()
   @State private var hits = 0
   @State private var presses = 0
@@ -126,19 +129,16 @@ struct BoardDiagnostics: View {
       if connected && !board.supportsLights {
         Text(L("The board does not report LED controls.")).helpText()
       }
-      Toggle(L("Sound effects"), isOn: $sounds)
       Button {
         run("TEST")
       } label: {
         Label(L("Preview a triple"), systemImage: "play")
-      }.buttonStyle(ActionStyle(outline: true)).disabled(
-        !sounds && (!connected || !board.supportsLights))
+      }.buttonStyle(ActionStyle(outline: true)).disabled(!canPreview)
       Button {
         run("WIN")
       } label: {
         Label(L("Preview a win"), systemImage: "trophy")
-      }.buttonStyle(ActionStyle(outline: true)).disabled(
-        !sounds && (!connected || !board.supportsLights))
+      }.buttonStyle(ActionStyle(outline: true)).disabled(!canPreview)
     }.card()
   }
 

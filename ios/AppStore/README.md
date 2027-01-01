@@ -23,7 +23,7 @@ Associate the iCloud Documents container `iCloud.xyz.scoretrackrr.kinou` with th
 
 1. On a supported iPhone, enable **Live Activities**. Start a game and check the anonymous scores on the Lock Screen and in the Dynamic Island. Tap the activity to return to the game. Check the countdown in Time’s Up! and verify that pausing the match ends the activity.
 2. Connect an external display and enable it in Settings. Verify that only the game and scores appear and that backgrounding the app hides them.
-3. Test spoken scores and on-device voice commands in both languages. Deny microphone access and verify that manual scoring still works. Review microphone purpose strings before submission.
+3. Test on-device voice commands in both languages. Confirm a score and check that only the selected sound effect plays. Deny microphone access and verify that manual scoring still works. Review microphone purpose strings before submission.
 
 ## Configure GitHub Actions
 

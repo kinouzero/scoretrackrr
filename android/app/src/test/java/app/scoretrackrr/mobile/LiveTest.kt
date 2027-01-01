@@ -87,37 +87,6 @@ class LiveTest {
         assertNotEquals(remote, match().put("revision", "r2").remoteMatch(false))
     }
 
-    @Test fun announcementsReadTheNewScoreThenTheTurnAndOnlyOneCheckout() {
-        val first = match()
-        val after = match().put("revision", "r2").put("checkouts", JSONArray("""[["T17","D18"],["DB","9"]]"""))
-        after.list("players")[0].put("active", false).put("score", "27")
-        after.list("players")[1].put("active", true).put("member", "Charlie")
-        fun lines(before: JSONObject?, after: JSONObject) = announcedLines(before, after, false) { key, args ->
-            when (key) {
-                R.string.live_remaining -> args.joinToString(" ")
-                R.string.live_remaining_one -> args[0] + " one"
-                R.string.live_turn -> "turn " + args[0]
-                R.string.live_checkout -> "finish " + args[0]
-                R.string.live_double -> "double " + args[0]
-                R.string.live_triple -> "triple " + args[0]
-                R.string.live_winner -> "winner " + args[0]
-                R.string.live_winners -> "winners " + args[0]
-                else -> error("Unexpected announcement")
-            }
-        }
-        assertEquals(listOf("Inès 27", "turn Charlie", "finish triple 17, double 18"), lines(first, after))
-        assertTrue(lines(after, after).isEmpty())
-        assertEquals(listOf("Inès 27"), lines(first, after.put("pendingOwner", "first-id")))
-        after.put("status", "finished")
-        after.list("players")[1].put("winner", true)
-        assertEquals(listOf("Inès 27", "winner Jean-Luc"), lines(first, after))
-        after.list("players")[1].put("score", "0")
-        after.list("players")[0].put("score", "1")
-        assertEquals(listOf("Inès one", "winner Jean-Luc"), lines(first, after))
-        after.list("players")[0].put("winner", true).put("score", "0")
-        assertEquals(listOf("winners Inès, Jean-Luc"), lines(first, after))
-    }
-
     @Test fun lockScreenUsesOnlyTheActiveSummaryAndStopsWhenPaused() {
         val active = match().put("liveScores", JSONArray(listOf(87, 137))).put("liveDeadline", 9876543210L)
             .put("participants", "Inès · Jean-Luc")

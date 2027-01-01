@@ -20,6 +20,9 @@
 		B7A1E001B7A1E001B7A1CC01 /* CloudPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1CC01 /* CloudPreferences.swift */; };
 		B7A1E001B7A1E001B7A10003 /* Board.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10003 /* Board.swift */; };
 		B7A1E001B7A1E001B7A10397 /* Audio.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10397 /* Audio.swift */; };
+		B7A1E001B7A1E001B7A10500 /* PackArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10500 /* PackArchive.swift */; };
+		B7A1E001B7A1E001B7A10501 /* SoundPacks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10501 /* SoundPacks.swift */; };
+		B7A1E001B7A1E001B7A10502 /* PackSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10502 /* PackSettings.swift */; };
 		B7A1E001B7A1E001B7A10004 /* Style.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10004 /* Style.swift */; };
 		B7A1E001B7A1E001B7A10005 /* PlayerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10005 /* PlayerViews.swift */; };
 		B7A1E001B7A1E001B7A10011 /* ProfilePhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10011 /* ProfilePhoto.swift */; };
@@ -33,7 +36,6 @@
 		B7A1E001B7A1E001B7A1000D /* GameSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1000D /* GameSetup.swift */; };
 		B7A1E001B7A1E001B7A10007 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10007 /* Settings.swift */; };
 		B7A1E001B7A1E001B7A10008 /* scoretrackrr.js in Resources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10008 /* scoretrackrr.js */; };
-		B7A1E001B7A1E001B7A10399 /* replies.json in Resources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10399 /* replies.json */; };
 		B7A1E001B7A1E001B7A10412 /* sitcom in Resources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A10412 /* sitcom */; };
 		930F201BC30B4A87939486D0 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 930F201BC30B4A87939486D1 /* Localizable.strings */; };
 		B7A1E001B7A1E001B7A1000A /* game-pieces-3x3.webp in Resources */ = {isa = PBXBuildFile; fileRef = A7A1E001A7A1E001A7A1000A /* game-pieces-3x3.webp */; };
@@ -110,6 +112,9 @@
 		A7A1E001A7A1E001A7A1CC01 /* CloudPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudPreferences.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10003 /* Board.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Board.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10397 /* Audio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Audio.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10500 /* PackArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackArchive.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10501 /* SoundPacks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundPacks.swift; sourceTree = "<group>"; };
+		A7A1E001A7A1E001A7A10502 /* PackSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackSettings.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10004 /* Style.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Style.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10005 /* PlayerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerViews.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10011 /* ProfilePhoto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePhoto.swift; sourceTree = "<group>"; };
@@ -123,7 +128,6 @@
 		A7A1E001A7A1E001A7A1000D /* GameSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSetup.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10007 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		A7A1E001A7A1E001A7A10008 /* scoretrackrr.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "../../dist/native/scoretrackrr.js"; sourceTree = SOURCE_ROOT; };
-		A7A1E001A7A1E001A7A10399 /* replies.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "../../static/announcers/replies.json"; sourceTree = SOURCE_ROOT; };
 		A7A1E001A7A1E001A7A10412 /* sitcom */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "../../static/audio/sitcom"; sourceTree = SOURCE_ROOT; };
 		930F201BC30B4A87939486D2 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		930F201BC30B4A87939486D3 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -192,6 +196,9 @@
 				A7A1E001A7A1E001A7A1CC01 /* CloudPreferences.swift */,
 				A7A1E001A7A1E001A7A10003 /* Board.swift */,
 				A7A1E001A7A1E001A7A10397 /* Audio.swift */,
+				A7A1E001A7A1E001A7A10500 /* PackArchive.swift */,
+				A7A1E001A7A1E001A7A10501 /* SoundPacks.swift */,
+				A7A1E001A7A1E001A7A10502 /* PackSettings.swift */,
 				A7A1E001A7A1E001A7A10004 /* Style.swift */,
 				A7A1E001A7A1E001A7A10005 /* PlayerViews.swift */,
 				A7A1E001A7A1E001A7A10011 /* ProfilePhoto.swift */,
@@ -221,7 +228,6 @@
 				A670A0010000000000000000 /* PlayTools.swift */,
 				A7A1E001A7A1E001A7A10007 /* Settings.swift */,
 				A7A1E001A7A1E001A7A10008 /* scoretrackrr.js */,
-				A7A1E001A7A1E001A7A10399 /* replies.json */,
 				A7A1E001A7A1E001A7A10412 /* sitcom */,
 				A7A1E001A7A1E001A7A1000A /* game-pieces-3x3.webp */,
 				A7A1E001A7A1E001A7A1000B /* game-pieces-4x3.webp */,
@@ -350,7 +356,6 @@
 				930F201BC30B4A87939486D0 /* Localizable.strings in Resources */,
 				930F201BC30B4A87939486C0 /* InfoPlist.strings in Resources */,
 				B7A1E001B7A1E001B7A10008 /* scoretrackrr.js in Resources */,
-				B7A1E001B7A1E001B7A10399 /* replies.json in Resources */,
 				B7A1E001B7A1E001B7A10412 /* sitcom in Resources */,
 				B7A1E001B7A1E001B7A1000A /* game-pieces-3x3.webp in Resources */,
 				B7A1E001B7A1E001B7A1000B /* game-pieces-4x3.webp in Resources */,
@@ -388,6 +393,9 @@
 				B7A1E001B7A1E001B7A1CC01 /* CloudPreferences.swift in Sources */,
 				B7A1E001B7A1E001B7A10003 /* Board.swift in Sources */,
 				B7A1E001B7A1E001B7A10397 /* Audio.swift in Sources */,
+				B7A1E001B7A1E001B7A10500 /* PackArchive.swift in Sources */,
+				B7A1E001B7A1E001B7A10501 /* SoundPacks.swift in Sources */,
+				B7A1E001B7A1E001B7A10502 /* PackSettings.swift in Sources */,
 				B7A1E001B7A1E001B7A10004 /* Style.swift in Sources */,
 				B7A1E001B7A1E001B7A10005 /* PlayerViews.swift in Sources */,
 				B7A1E001B7A1E001B7A10011 /* ProfilePhoto.swift in Sources */,

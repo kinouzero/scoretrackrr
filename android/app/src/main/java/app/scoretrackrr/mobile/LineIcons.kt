@@ -33,6 +33,7 @@ internal object LineIcons {
     val Matches by lazy { icon("Matches", "M7 3h10v6a5 5 0 0 1-10 0V3ZM7 5H3v2a5 5 0 0 0 5 5m9-7h4v2a5 5 0 0 1-5 5M12 14v4m-4 3h8m-7 0 1-3h4l1 3") }
     val Stats by lazy { icon("Stats", "M3 20v-6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v6ZM10 20V9a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v11ZM17 20V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v16Z") }
     val Settings by lazy { icon("Settings", "M3 5h3m4 0h11M3 12h11m4 0h3M3 19h3m4 0h11M10 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM18 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM10 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z") }
+    val Audio by lazy { icon("Audio", "M3 9h4l5-4v14l-5-4H3ZM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12") }
     val Bluetooth by lazy { icon("Bluetooth", "M6 7l12 10-6 5V2l6 5L6 17") }
     val Info by lazy { icon("Info", "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 8h.01M11 12h1v5h1") }
     val Book by lazy { icon("Book", "M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15") }

@@ -24,7 +24,7 @@ import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 
-private enum class SettingsCategory { General, Appearance, Darts, Live, Sync, About }
+private enum class SettingsCategory { General, Appearance, Audio, Darts, Live, Sync, About }
 
 @Composable
 private fun CategoryRow(
@@ -64,10 +64,13 @@ private fun SettingsIndex(drive: DriveSession, open: (SettingsCategory) -> Unit)
         item {
             CardFrame {
                 Column {
-                    CategoryRow(tr(R.string.settings_sound_title), tr(R.string.sound_style) + " · GranBoard",
+                    CategoryRow(tr(R.string.settings_sound_title), tr(R.string.pack_settings),
+                        LineIcons.Audio) { open(SettingsCategory.Audio) }
+                    HorizontalDivider()
+                    CategoryRow(tr(R.string.settings_darts_title), tr(R.string.diag_title),
                         LineIcons.Darts) { open(SettingsCategory.Darts) }
                     HorizontalDivider()
-                    CategoryRow(tr(R.string.live_title), tr(R.string.live_announcements) + " · " +
+                    CategoryRow(tr(R.string.live_title), tr(R.string.live_voice) + " · " +
                         tr(R.string.live_external), LineIcons.Screen) { open(SettingsCategory.Live) }
                 }
             }
@@ -97,6 +100,7 @@ internal fun SettingsScreen(store: Engine) {
     val context = LocalContext.current
     var license by rememberSaveable { mutableStateOf(false) }
     var diagnostic by rememberSaveable { mutableStateOf(false) }
+    var packs by rememberSaveable { mutableStateOf(false) }
     val available = store.canDiagnose
     if (diagnostic && available) {
         BackHandler { diagnostic = false }
@@ -108,6 +112,10 @@ internal fun SettingsScreen(store: Engine) {
     val wide = wideScreen()
     var selected by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     BackHandler(enabled = !wide && selected != null) { selected = null }
+    if (packs) {
+        PackSettings(store) { packs = false }
+        return
+    }
     val language = @Composable {
         Panel {
             Section(LineIcons.Globe, tr(R.string.language))
@@ -140,9 +148,15 @@ internal fun SettingsScreen(store: Engine) {
     }
     val sound = @Composable {
         Panel {
-            Section(LineIcons.Darts, tr(R.string.settings_sound_title))
+            Section(LineIcons.Audio, tr(R.string.settings_sound_title))
+            Toggle(tr(R.string.silent_mode), store.silent) { store.toggleSilent() }
+            OutlineButton(tr(R.string.pack_settings), LineIcons.Audio) { packs = true }
             Toggle(tr(R.string.settings_darts_sound), store.sound) { store.toggleSound() }
-            if (store.sound) {
+            if (store.sound && !store.silent) {
+                val volumeLabel = tr(R.string.pack_volume)
+                FieldLabel("$volumeLabel · ${(store.volume * 100).toInt()}%")
+                Slider(store.volume, store::adjustVolume,
+                    modifier = Modifier.semantics { contentDescription = volumeLabel }, steps = 19)
                 Choice(tr(R.string.sound_style), store.soundStyle.code,
                     DartSoundStyle.entries.map { it.code to tr(it.label) }) { store.preference("soundStyle", it) }
                 if (store.soundStyle == DartSoundStyle.Sitcom) {
@@ -163,7 +177,11 @@ internal fun SettingsScreen(store: Engine) {
                     OutlineButton(tr(R.string.preview_triple), LineIcons.Play) { store.playDartSound("triple") }
                 }
             }
-            HorizontalDivider()
+        }
+    }
+    val darts = @Composable {
+        Panel {
+            Section(LineIcons.Darts, tr(R.string.settings_darts_title))
             OutlineButton(tr(R.string.diag_title), LineIcons.Bluetooth, enabled = available && !store.busy) {
                 diagnostic = true
             }
@@ -204,6 +222,7 @@ internal fun SettingsScreen(store: Engine) {
                     }
                     Column(Modifier.weight(1f), verticalArrangement = spacing) {
                         sound()
+                        darts()
                         LiveSettings(store)
                         DriveSettings(store)
                     }
@@ -219,7 +238,8 @@ internal fun SettingsScreen(store: Engine) {
                 when (selected) {
                     SettingsCategory.General -> language()
                     SettingsCategory.Appearance -> theme()
-                    SettingsCategory.Darts -> sound()
+                    SettingsCategory.Audio -> sound()
+                    SettingsCategory.Darts -> darts()
                     SettingsCategory.Live -> LiveSettings(store)
                     SettingsCategory.Sync -> DriveSettings(store)
                     SettingsCategory.About -> about()

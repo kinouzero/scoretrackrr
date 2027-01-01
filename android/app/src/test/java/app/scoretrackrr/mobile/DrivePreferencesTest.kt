@@ -42,9 +42,12 @@ class DrivePreferencesTest {
         assertEquals(library, copy.library)
         assertFalse(data.contains("source-deck"))
         val values = requireNotNull(copy.preferences)
-        assertTrue(listOf("matchGoal.gone", "primaryPlayerId", "drive.checkpoint", "voiceInput").none(values::containsKey))
+        assertTrue(listOf("matchGoal.gone", "primaryPlayerId", "drive.checkpoint", "voiceInput", "speechVoice.fr", "spokenScores").none(values::containsKey))
+        val legacy = JSONObject(data)
+        legacy.getJSONObject("androidPreferencesV1").put("spokenScores", true).put("speechVoice.fr", "male")
+        assertEquals(values, DriveSnapshot.read(legacy.toString()).preferences)
         val restored = driveSettings(view, values, preferences("destination-deck"))
-        for (key in listOf("language", "accent", "sound", "speechVoice.fr", "matchGoal.p", "outdoorMode")) {
+        for (key in listOf("language", "accent", "sound", "matchGoal.p", "outdoorMode")) {
             assertEquals(key, settings[key], restored[key])
         }
         assertEquals(setOf("times-up"), restored["ownedGames"])

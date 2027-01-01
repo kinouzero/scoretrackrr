@@ -1,24 +1,5 @@
 <resources>
     <string name="live_title">Partie en direct</string>
-    <string name="live_announcements">Annonces vocales</string>
-    <string name="speech_style">Personnalité</string>
-    <string name="speech_natural">Naturelle</string>
-    <string name="speech_calm">Posée</string>
-    <string name="speech_upbeat">Enthousiaste</string>
-    <string name="speech_playful">Taquine</string>
-    <string name="speech_reactions">Répliques</string>
-    <string name="speech_bust">Bust !</string>
-    <string name="speech_maximum">180 points !</string>
-    <string name="speech_victory">Camille remporte la partie !</string>
-    <string name="speech_voice">Voix</string>
-    <string name="speech_female">Féminine</string>
-    <string name="speech_male">Masculine</string>
-    <string name="speech_only_voice">Une seule voix hors ligne est disponible dans cette langue. Les deux profils utilisent cette voix.</string>
-    <string name="speech_unknown_profile">L’appareil ne précise pas le genre de cette voix. Écoutez un extrait pour la vérifier.</string>
-    <string name="speech_other_profile">Ce profil est indisponible. Une autre voix hors ligne sera utilisée.</string>
-    <string name="speech_preview">Écouter une annonce</string>
-    <string name="speech_sample">180 points. Au tour de Camille.</string>
-    <string name="live_local_tts">Installez une voix hors ligne pour cette langue dans les réglages de synthèse vocale de l’appareil.</string>
     <string name="live_voice">Commandes vocales</string>
     <string name="live_voice_description">Touchez le micro pendant une partie. Vérifiez chaque commande avant de valider. La reconnaissance hors ligne nécessite Android 12 ou une version ultérieure.</string>
     <string name="live_notice">Score sur l’écran verrouillé</string>
@@ -39,17 +20,5 @@
     <string name="live_next">Joueur suivant. Les fléchettes restantes compteront comme ratées.</string>
     <string name="live_undo">Annuler le dernier score</string>
     <string name="live_stale">La partie a changé. Réessayez.</string>
-    <string name="live_winner">%1$s remporte la partie</string>
-    <string name="live_winners">Victoire de %1$s</string>
-    <string name="live_remaining">%1$s, il reste %2$s points</string>
-    <string name="live_remaining_one">%1$s, il reste un point</string>
-    <string name="live_turn">Au tour de %1$s</string>
-    <string name="live_checkout">Pour finir, %1$s</string>
-    <string name="live_double">Double %1$s</string>
-    <string name="live_triple">Triple %1$s</string>
-    <string name="live_bull">Bull</string>
-    <string name="live_dbl_bull">Double bull</string>
-    <string name="live_finished">Partie terminée</string>
     <string name="live_timer">Temps écoulé</string>
-    <string name="live_undo_done">Dernier score annulé</string>
 </resources>

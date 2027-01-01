@@ -1,4 +1,3 @@
-import AVFoundation
 import SwiftUI
 
 struct SettingsScreen: View {
@@ -10,10 +9,12 @@ struct SettingsScreen: View {
   @AppStorage("sounds") private var sounds = true
   @AppStorage("leftHanded") private var leftHanded = false
   @AppStorage("haptics") private var haptics = true
-  @AppStorage("spokenScores") private var spokenScores = false
   @AppStorage("liveScores") private var liveScores = false
   @AppStorage("externalScores") private var externalScores = false
   @AppStorage("gameTheme") private var gameTheme = GameTheme.standard
+  @State private var packSettings = false
+  @AppStorage("silentMode") private var silent = false
+  @AppStorage("packVolume") private var volume = 1.0
   @State private var diagnostic = false
 
   var body: some View {
@@ -29,8 +30,8 @@ struct SettingsScreen: View {
                 if area.size.width < 900 { cloud }
               }
               VStack(spacing: 16) {
+                audio
                 darts
-                announcements
                 if area.size.width < 900 { live }
               }
               if area.size.width >= 900 {
@@ -60,11 +61,14 @@ struct SettingsScreen: View {
       TransferSheet(plan: plan)
     }
     .onDisappear {
-      store.scoreOutput.silence()
       if let plan = store.transfer { store.cancelTransfer(plan) }
     }
+    .sheet(isPresented: $packSettings) { PackSettings() }
+    .onChange(of: silent) { muted in
+      if muted { Task { await DartsSound.shared.stop() } }
+    }
     .sheet(isPresented: $diagnostic) { BoardDiagnostics() }
-    .onChange(of: [spokenScores, liveScores, externalScores]) { _ in
+    .onChange(of: [liveScores, externalScores]) { _ in
       store.publishScores()
     }
   }
@@ -83,10 +87,11 @@ struct SettingsScreen: View {
           category(L("Appearance"), "circle.lefthalf.filled", L("Accent color")) { appearance }
         }.card(12)
         VStack(spacing: 0) {
-          category(L("Darts"), "target", L("Sound effects") + " · GranBoard") { darts }
+          category(L("Audio"), "speaker.wave.2", L("Sound packs by game")) { audio }
           Divider()
-          category(L("Live scores"), "waveform", L("Announcements") + " · " + L("External display")) {
-            announcements
+          category(L("Darts"), "target", L("GranBoard diagnostics")) { darts }
+          Divider()
+          category(L("Live scores"), "waveform", L("Live Activities") + " · " + L("External display")) {
             live
           }
         }.card(12)
@@ -110,7 +115,6 @@ struct SettingsScreen: View {
       .background(Color.canvas)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar(.visible, for: .navigationBar)
-      .onDisappear { store.scoreOutput.silence() }
     } label: {
       HStack(spacing: 12) {
         SectionSymbol(icon: symbol)
@@ -211,9 +215,22 @@ struct SettingsScreen: View {
     }
   }
 
-  private var darts: some View {
-    panel(L("Darts"), "target") {
-      Toggle(L("Sound effects"), isOn: $sounds)
+  private var audio: some View {
+    panel(L("Audio"), "speaker.wave.2") {
+      Toggle(L("Silent mode"), isOn: $silent)
+      Toggle(L("Sound effects"), isOn: $sounds).disabled(silent)
+      HStack {
+        Text(L("Effects volume"))
+        Spacer()
+        Text(volume, format: .percent).monospacedDigit()
+      }
+      Slider(value: $volume, in: 0...1, step: 0.05)
+        .accessibilityLabel(L("Effects volume")).disabled(!sounds || silent)
+        .onChange(of: volume) { _ in Task { await DartsSound.shared.stop() } }
+      Button { packSettings = true } label: {
+        Label(L("Sound packs by game"), systemImage: "shippingbox")
+      }.buttonStyle(ActionStyle())
+      Divider()
       ChoiceMenu(
         title: L("Sound style"),
         choices: DartSoundStyle.allCases.map { Choice(id: $0.rawValue, name: $0.title) },
@@ -251,11 +268,16 @@ struct SettingsScreen: View {
           }.buttonStyle(ActionStyle())
         }
       }
-      .disabled(!sounds)
+      .disabled(!sounds || silent || volume == 0)
       .onChange(of: sounds) { enabled in
         if !enabled { Task { await DartsSound.shared.stop() } }
       }
       .onChange(of: soundStyle) { _ in Task { await DartsSound.shared.stop() } }
+    }
+  }
+
+  private var darts: some View {
+    panel(L("Darts"), "target") {
       Button {
         diagnostic = true
       } label: {
@@ -268,13 +290,6 @@ struct SettingsScreen: View {
     }
   }
 
-  private var announcements: some View {
-    panel(L("Announcements"), "speaker.wave.2") {
-      Toggle(L("Spoken scores"), isOn: $spokenScores)
-      AnnouncementControls(language: appLanguage, enabled: spokenScores).id(appLanguage)
-    }
-  }
-
   private var live: some View {
     panel(L("Live scores"), "waveform") {
       if #available(iOS 16.2, *) {
@@ -284,7 +299,7 @@ struct SettingsScreen: View {
         }
       }
       Toggle(L("External display"), isOn: $externalScores)
-      if externalScores || spokenScores {
+      if externalScores {
         Text(L("Player names and scores are shared with the selected outputs.")).helpText()
       }
     }
@@ -395,83 +410,6 @@ struct SettingsScreen: View {
   }
 }
 
-private struct AnnouncementControls: View {
-  @EnvironmentObject private var store: ScoreStore
-  let language: String
-  let enabled: Bool
-  @Environment(\.scenePhase) private var phase
-  @AppStorage("announcementStyle") private var announcementStyle = AnnouncementStyle.natural
-  @AppStorage("announcementReplies") private var announcementReplies = true
-  @AppStorage private var preferred: AnnouncementVoice
-  @State private var voices: AnnouncementVoices?
-
-  init(language: String, enabled: Bool) {
-    self.language = language
-    self.enabled = enabled
-    _preferred = AppStorage(wrappedValue: .female, Announcer.preference(language))
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      VStack(alignment: .leading, spacing: 7) {
-        Text(L("Voice")).font(.footnote.bold())
-        Picker(L("Voice"), selection: $preferred) {
-          ForEach(AnnouncementVoice.allCases, id: \.self) { voice in
-            Text(voice.title).tag(voice)
-          }
-        }
-        .pickerStyle(.segmented).controlSize(.large)
-        .onChange(of: preferred) { _ in store.scoreOutput.silence() }
-        if enabled, let voices, voices.preferred(preferred) == nil {
-          if voices.isEmpty {
-            Text(L("Install a voice for this language in your device’s speech settings."))
-              .helpText()
-          } else {
-            Text(L("This voice is unavailable. Another voice on this device will be used."))
-              .helpText()
-          }
-        }
-      }
-      ChoiceMenu(
-        title: L("Personality"),
-        choices: AnnouncementStyle.allCases.map { Choice(id: $0.rawValue, name: $0.title) },
-        selected: Binding(
-          get: { announcementStyle.rawValue },
-          set: { announcementStyle = AnnouncementStyle(rawValue: $0) ?? .natural }))
-      if announcementStyle.hasReactions {
-        Toggle(L("Reactions"), isOn: $announcementReplies)
-          .onChange(of: announcementReplies) { _ in store.scoreOutput.silence() }
-      }
-      Button {
-        store.scoreOutput.previewAnnouncement()
-      } label: {
-        Label(L("Preview announcement"), systemImage: "play.fill")
-      }.buttonStyle(ActionStyle()).disabled(!enabled || voices?.isEmpty == true)
-    }
-    .onChange(of: announcementStyle) { _ in store.scoreOutput.silence() }
-    .task(id: phase) {
-      guard phase == .active else { return }
-      if #available(iOS 17, *) {
-        // The device can finish loading voices after Settings has already opened.
-        let changes = NotificationCenter.default.notifications(
-          named: AVSpeechSynthesizer.availableVoicesDidChangeNotification)
-        await refresh()
-        for await _ in changes {
-          guard !Task.isCancelled else { break }
-          await refresh()
-        }
-      } else {
-        await refresh()
-      }
-    }
-  }
-
-  private func refresh() async {
-    let available = await store.scoreOutput.loadVoices(for: language, refresh: true).value
-    if !Task.isCancelled { voices = available }
-  }
-}
-
 extension Text {
   func helpText() -> some View {
     font(.footnote).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
@@ -522,7 +460,7 @@ private struct TransferSheet: View {
             Text(L("This copy includes your preferences, saved game setups and player goals.")).helpText()
           } else if plan.includesPreferences {
             Text(
-              L("Your preferences will also be replaced, including announcements, Live Activities and external display settings.")
+              L("Your preferences will also be replaced, including Live Activities and external display settings.")
             ).helpText()
           } else {
             Text(L("This copy has no preferences. Your current settings will be kept.")).helpText()

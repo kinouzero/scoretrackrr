@@ -207,6 +207,10 @@
 "Save team" = "Enregistrer l’équipe";
 "Save this device’s library to iCloud?" = "Enregistrer les données de cet appareil sur iCloud ?";
 "Saved" = "Enregistré";
+"No results" = "Aucun résultat";
+"Back to top" = "Haut de page";
+"Selection · %d" = "Sélection · %d";
+"Group or player name" = "Nom du groupe ou du joueur";
 "Search" = "Rechercher";
 "Search matches" = "Rechercher une partie";
 "Search players" = "Rechercher des joueurs";
@@ -512,7 +516,15 @@
 "Lead changes" = "Changements de tête";
 "Estimated time left" = "Temps restant estimé";
 "Action" = "Action";
-"Elo starts at 1,500 for each game and period." = "L’Elo démarre à 1 500 pour chaque jeu et chaque période.";
+"Elo standings" = "Classement Elo";
+"How does Elo work?" = "Comment fonctionne l’Elo ?";
+"Elo estimates your level relative to your opponents. Players and teams have separate standings. Everyone starts at 1,500 for the selected game and period." = "L’Elo estime votre niveau par rapport à vos adversaires. Joueurs et équipes ont chacun leur classement. Tout le monde part de 1 500 points pour le jeu et la période choisis.";
+"If both sides start at 1,500, the winner moves to 1,516 (+16) and the loser to 1,484 (−16). Beating a stronger opponent earns more. Losing to a weaker one costs more." = "À 1 500 points chacun, le vainqueur passe à 1 516 (+16) et le perdant à 1 484 (−16). Battre un adversaire mieux classé rapporte plus. Perdre face à un adversaire moins bien classé coûte plus.";
+"Only the final places count, regardless of the score margin. A tie counts as half a win. With more than two sides, changes are averaged across opponents." = "Seule la place finale compte, quel que soit l’écart de score. Une égalité vaut une demi-victoire. À plusieurs, on fait la moyenne des variations face à chaque adversaire.";
+"Finished matches are counted in order of start date. Equal displayed ratings share a rank." = "Les parties terminées sont prises en compte par date de début. À Elo affiché égal, le rang est partagé.";
+"Elo change in the last match" = "Variation d’Elo à la dernière partie";
+"Recent changes · newest on the right" = "Variations récentes · dernière à droite";
+"Rank" = "Rang";
 "Select participants to start." = "Sélectionnez les participants pour commencer.";
 "Share recap" = "Partager le bilan";
 "Number of teams" = "Nombre d’équipes";
@@ -697,6 +709,7 @@
 "Individual" = "Individuel";
 "Quick entry" = "Saisie rapide";
 "Tap a sector to record the dart." = "Touchez un secteur pour valider la fléchette.";
+"Previous field" = "Champ précédent";
 "Next field" = "Suivant";
 "Show navigation" = "Afficher le menu";
 "Hide navigation" = "Masquer le menu";

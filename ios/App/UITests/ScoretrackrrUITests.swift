@@ -275,6 +275,7 @@ final class ScoretrackrrUITests: XCTestCase {
     tap("Fun")
     tap("Preview a reaction")
     tap("Game")
+    enter("crick\n", in: "Search")
     tap("Cricket")
     XCTAssertEqual(app.buttons["Sound pack"].firstMatch.value as? String, "Default")
     tap("Close")
@@ -416,7 +417,7 @@ final class ScoretrackrrUITests: XCTestCase {
     launch(language: "fr")
     capture("Jeux")
     enter("Zzzzzz\n", in: "Jeux, joueurs, parties")
-    check(app.staticTexts["Aucun jeu trouvé"])
+    check(app.staticTexts["Aucun résultat"])
     tap("Réinitialiser les filtres")
     enter("Yams\n", in: "Jeux, joueurs, parties")
     let star = app.buttons["Favori · Yams"]
@@ -449,7 +450,7 @@ final class ScoretrackrrUITests: XCTestCase {
     XCTAssertFalse(app.buttons["Créer la partie"].exists)
     tap("Terminer")
     star.tap()
-    check(app.staticTexts["Aucun jeu trouvé"])
+    check(app.staticTexts["Aucun résultat"])
   }
 
   private let players = ["Ada", "Ben"]
@@ -796,31 +797,8 @@ final class ScoretrackrrUITests: XCTestCase {
     tap("Championnat")
     XCTAssertFalse(app.staticTexts["Première journée"].exists)
     tap("Jeu")
-    // On iPad the menu's collection frame extends outside its popover.
-    // Start the gesture on a visible row so it cannot dismiss the menu.
-    let x01 = app.buttons["X01"].firstMatch
-    if !x01.exists || !x01.isHittable {
-      let row = app.buttons["CABO"].firstMatch
-      check(row)
-      XCTAssertTrue(row.isHittable)
-      // XCTest can report a partially clipped row as hittable. Scroll from a fixed
-      // point inside the menu until X01 stops moving at the end of the list.
-      let point = row.frame
-      let start = app.coordinate(withNormalizedOffset: .zero)
-        .withOffset(CGVector(dx: point.midX, dy: point.midY))
-      var lastY: CGFloat?
-      for _ in 0..<6 {
-        start.press(
-          forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -210)),
-          withVelocity: .fast, thenHoldForDuration: 0.2)
-        guard x01.exists && x01.isHittable else { continue }
-        let currentY = x01.frame.midY
-        if let lastY, abs(currentY - lastY) < 1 { break }
-        lastY = currentY
-      }
-    }
-    XCTAssertTrue(x01.isHittable)
-    x01.tap()
+    enter("x01\n", in: "Rechercher")
+    tap("X01")
     XCTAssertEqual(app.buttons["Jeu"].value as? String, "X01")
     capture("Tournament setup")
     saveEvent("Samedi")
@@ -1094,6 +1072,9 @@ final class ScoretrackrrUITests: XCTestCase {
     fields.element(boundBy: 0).typeText("3")
     tap("score.nextField")
     XCTAssertFalse(app.buttons["score.nextField"].exists)
+    tap("score.previousField")
+    XCTAssertFalse(app.buttons["score.previousField"].exists)
+    tap("score.nextField")
     app.typeText("7")
     capture("Round entry")
     tap("score.finishFields")

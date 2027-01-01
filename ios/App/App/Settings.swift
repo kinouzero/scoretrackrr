@@ -77,35 +77,54 @@ struct SettingsScreen: View {
     PageHeading(icon: Area.settings.symbol, title: L("Settings"))
   }
 
+  private var languageSummary: String {
+    switch store.language {
+    case "fr": "Français"
+    case "en": "English"
+    default: L("System")
+    }
+  }
+
+  private var appearanceSummary: String {
+    let theme = store.theme == "dark" ? "Dark" : store.theme == "light" ? "Light" : "System"
+    return L(theme) + " · " + L(palette.name)
+  }
+
+  private var audioSummary: String {
+    if silent { return L("Silent mode") }
+    if !sounds { return L("Sound effects") + " · " + L("Off") }
+    return soundStyle.title + " · " + volume.formatted(.percent.precision(.fractionLength(0)))
+  }
+
   private var categories: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
         heading
         VStack(spacing: 0) {
-          category(L("General"), "gearshape", L("App language")) { general }
+          category(L("General"), "gearshape", L("App language") + " · " + languageSummary, color: .muted) { general }
           Divider()
-          category(L("Appearance"), "circle.lefthalf.filled", L("Accent color")) { appearance }
+          category(L("Appearance"), "circle.lefthalf.filled", appearanceSummary) { appearance }
         }.card(12)
         VStack(spacing: 0) {
-          category(L("Audio"), "speaker.wave.2", L("Sound packs by game")) { audio }
+          category(L("Audio"), "speaker.wave.2", audioSummary, color: .violetInk) { audio }
           Divider()
-          category(L("Darts"), "target", L("GranBoard diagnostics")) { darts }
+          category(L("Darts"), "target", L("GranBoard diagnostics"), color: .negative) { darts }
           Divider()
-          category(L("Live scores"), "waveform", L("Live Activities") + " · " + L("External display")) {
+          category(L("Live scores"), "waveform", L("Live Activities") + " · " + L("External display"), color: .positive) {
             live
           }
         }.card(12)
         VStack(spacing: 0) {
           category("iCloud", "icloud", cloudSummary, warning: store.cloudNeedsAttention) { cloud }
           Divider()
-          category(L("About"), "info.circle", L("User guide") + " · " + L("Privacy")) { about }
+          category(L("About"), "info.circle", L("User guide") + " · " + L("Privacy"), color: .muted) { about }
         }.card(12)
       }.page()
-    }.background(Color.canvas)
+    }.background(PageBackground())
   }
 
   private func category<Content: View>(
-    _ title: String, _ symbol: String, _ detail: String, warning: Bool = false,
+    _ title: String, _ symbol: String, _ detail: String, color: Color? = nil, warning: Bool = false,
     @ViewBuilder destination: @escaping () -> Content
   ) -> some View {
     NavigationLink {
@@ -117,7 +136,7 @@ struct SettingsScreen: View {
       .toolbar(.visible, for: .navigationBar)
     } label: {
       HStack(spacing: 12) {
-        SectionSymbol(icon: symbol)
+        SectionSymbol(icon: symbol, size: 38, color: color)
         VStack(alignment: .leading, spacing: 3) {
           Text(title).font(.headline)
           Text(detail).font(.footnote).foregroundStyle(warning ? Color.negative : Color.muted)

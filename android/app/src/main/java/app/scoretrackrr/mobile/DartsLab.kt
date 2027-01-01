@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -203,7 +204,8 @@ internal fun DartsLab(store: Engine, close: () -> Unit) {
     if (confirmExit) Confirm(tr(R.string.lab_leave), { confirmExit = false }, close)
     if (confirm) Confirm(tr(R.string.lab_confirm), { confirm = false }) { lab.send("reset") }
     val listState = rememberLazyListState()
-    LaunchedEffect(session?.optString("mode")) { listState.scrollToItem(0) }
+    val split = wideScreen() && LocalDensity.current.fontScale <= 1.3f
+    LaunchedEffect(session?.optString("mode"), active) { listState.scrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = bottomGap) {
         item {
             Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
@@ -217,16 +219,26 @@ internal fun DartsLab(store: Engine, close: () -> Unit) {
             lab.loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             session == null -> item { Setup(lab, store, toggle) }
             else -> {
-                item { ScorePanel(session, left) }
-                if (active) {
-                    item { BoardControls(lab.board, store.canDiagnose, toggle) }
-                    val linked = lab.board.connecting || lab.board.connected
-                    if (session.optBoolean("waiting")) {
-                        item {
-                            if (linked) Title(tr(R.string.lab_button))
-                            else Primary(tr(R.string.lab_next), LineIcons.ArrowRight) { lab.send("next") }
-                        }
-                    } else if (!linked) item { Pad(lab) }
+                val board = @Composable {
+                    ScorePanel(session, left)
+                    if (active) BoardControls(lab.board, store.canDiagnose, toggle)
+                }
+                val linked = lab.board.connecting || lab.board.connected
+                val waiting = session.optBoolean("waiting")
+                val controls = @Composable {
+                    if (waiting) {
+                        if (linked) Title(tr(R.string.lab_button))
+                        else Primary(tr(R.string.lab_next), LineIcons.ArrowRight) { lab.send("next") }
+                    } else if (!linked) Pad(lab)
+                }
+                if (split && active && (!linked || waiting)) item {
+                    Row(horizontalArrangement = spacing) {
+                        Column(Modifier.weight(1f), verticalArrangement = spacing) { board() }
+                        Column(Modifier.weight(1f), verticalArrangement = spacing) { controls() }
+                    }
+                } else {
+                    item { Column(verticalArrangement = spacing) { board() } }
+                    if (active) item { controls() }
                 }
                 item {
                     Row(horizontalArrangement = spacing) {

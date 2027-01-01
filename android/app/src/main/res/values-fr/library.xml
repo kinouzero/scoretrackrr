@@ -134,4 +134,6 @@
     <string name="color_saturation">Saturation</string>
     <string name="color_brightness">Luminosité</string>
     <string name="color_hex">Code hexadécimal</string>
+    <string name="back_top">Haut de page</string>
+    <string name="group_query">Nom du groupe ou du joueur</string>
 </resources>

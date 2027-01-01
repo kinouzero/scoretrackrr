@@ -2,7 +2,7 @@
 
 Keep score for **32 games** and practice darts on an iPhone, iPad, Android phone or tablet. Save players and teams, play offline and pick up a match where you left off. You can play without a Scoretrackrr account.
 
-- **iPhone and iPad** · [Install the beta with TestFlight](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#try-the-beta-on-iphone-or-ipad) when enrollment is open.
+- **iPhone and iPad** · [Download on the App Store in France](https://apps.apple.com/fr/app/scoretrackrr/id6853679433) or [try the beta with TestFlight](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#try-the-beta-on-iphone-or-ipad) when enrollment is open.
 - **Android** · [Join a Google Play test by invitation or install the signed APK from GitHub](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#android-phones-and-tablets) when a build is available. You can also [build a test APK](CONTRIBUTING.md#mobile-builds).
 - **Getting started** · [Keep score for your first match](https://github.com/kinouzero/scoretrackrr/wiki/First-Match).
 
@@ -39,7 +39,7 @@ Use your own cards, dice, darts or board. Scoretrackrr keeps track of the result
 
 In **Players**, edit your profile and turn on **Primary profile**. The app selects you for new individual games on this device. Open **Stats → General** for your results, daily challenge, 30-day goal and [year in review](https://github.com/kinouzero/scoretrackrr/wiki/Stats#my-progress-and-daily-challenges). Use **Head-to-head** to compare opponents. In **Progress**, choose 3, 6 or 12 months and tap a bar for that month’s results.
 
-Use the search field in **Games** to find a player, game or match. For left-handed score controls, open **Settings → General** on iOS or **Settings → Language** on Android.
+Use the search field in **Games** to find a player, game or match. Clear the search to bring back the shortcuts. In **Players → Groups**, search by group or member name. Long lists of games or players include a search field. In **Matches**, use **Reset filters** to clear both the search and the match status. For left-handed score controls, open **Settings → General** on iOS or **Settings → Language** on Android.
 
 ## Play more than one game
 
@@ -54,7 +54,7 @@ Check the lineup and settings beside the lightning bolt, then tap it to play aga
 Open **Games → Ideas** (also called **What shall we play?**) and select the people at the table and your available time. Start a suggested game with that lineup, or build balanced teams from four or more players. People can join or leave a game night between matches. Share the podium when you finish.
 
 - Open **Games → [Darts practice](https://github.com/kinouzero/scoretrackrr/wiki/Darts)** for Around the Clock, Shanghai, Killer, Halve-It and Baseball. See your practice history, play an adaptive opponent or try a timed light challenge with a GranBoard. Open **Stats → General → Darts** for X01 and Cricket averages, finishes and hit maps.
-- [Seasons and awards](https://github.com/kinouzero/scoretrackrr/wiki/Stats#seasons-and-awards) compares results within one game and date range. Open a match to see how the lead changed.
+- [Seasons and awards](https://github.com/kinouzero/scoretrackrr/wiki/Stats#seasons-and-awards) shows separate Elo standings for players and teams. Pick a game and date range to see ranks and points gained or lost in the last match. Expand a row to see up to five recent changes, oldest first. Open a match to see how the lead changed.
 - [Live scores](https://github.com/kinouzero/scoretrackrr/wiki/User-Guide#live-scores) can appear on a connected display or on your lock screen. On supported iPhones, you can also follow the match in the Dynamic Island. You can enter scores by voice and confirm them before saving.
 
 You can check dice with the camera in 421, Yams and 5000 / 10000. Pétanque has an optional distance estimate using an A4 sheet. Time's Up! can use a deck you type on the device, with taps or tilt gestures to play.

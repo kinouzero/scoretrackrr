@@ -15,11 +15,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -28,12 +31,13 @@ private enum class SettingsCategory { General, Appearance, Audio, Darts, Live, S
 
 @Composable
 private fun CategoryRow(
-    title: String, detail: String, icon: ImageVector, warning: Boolean = false, open: () -> Unit
+    title: String, detail: String, icon: ImageVector, warning: Boolean = false,
+    color: Color? = null, open: () -> Unit
 ) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
         .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
-        Symbol(icon)
+        Symbol(icon, 38, color)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Title(title)
             Text(detail, style = MaterialTheme.typography.bodySmall,
@@ -45,17 +49,36 @@ private fun CategoryRow(
 }
 
 @Composable
-private fun SettingsIndex(drive: DriveSession, open: (SettingsCategory) -> Unit) {
+private fun SettingsIndex(store: Engine, open: (SettingsCategory) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val drive = store.drive
+    val language = tr(when (store.language) {
+        "fr" -> R.string.french
+        "en" -> R.string.english
+        else -> R.string.system
+    })
+    val theme = tr(when (store.theme) {
+        "dark" -> R.string.dark
+        "light" -> R.string.light
+        else -> R.string.system
+    })
+    val accent = Accent.entries.firstOrNull { it.code == store.accent }?.let { tr(it.label) } ?: store.accent
+    val sound = when {
+        store.silent -> tr(R.string.silent_mode)
+        !store.sound -> tr(R.string.settings_darts_sound) + " · " + tr(R.string.diag_off)
+        else -> tr(store.soundStyle.label) + " · " + (store.volume * 100).roundToInt() + "%"
+    }
     Page {
         item { PageHeader(LineIcons.Settings, tr(R.string.settings)) }
         item {
             CardFrame {
                 Column {
-                    CategoryRow(tr(R.string.language), tr(R.string.haptic_title), LineIcons.Globe) {
+                    CategoryRow(tr(R.string.language), language + " · " + tr(R.string.haptic_title), LineIcons.Globe,
+                        color = colors.onSurfaceVariant) {
                         open(SettingsCategory.General)
                     }
                     HorizontalDivider()
-                    CategoryRow(tr(R.string.appearance), tr(R.string.accent_color), LineIcons.Sun) {
+                    CategoryRow(tr(R.string.appearance), "$theme · $accent", LineIcons.Sun) {
                         open(SettingsCategory.Appearance)
                     }
                 }
@@ -64,14 +87,16 @@ private fun SettingsIndex(drive: DriveSession, open: (SettingsCategory) -> Unit)
         item {
             CardFrame {
                 Column {
-                    CategoryRow(tr(R.string.settings_sound_title), tr(R.string.pack_settings),
-                        LineIcons.Audio) { open(SettingsCategory.Audio) }
+                    CategoryRow(tr(R.string.settings_sound_title), sound,
+                        LineIcons.Audio, color = if (colors.night) Accent.Purple.dark else Accent.Purple.light) {
+                        open(SettingsCategory.Audio)
+                    }
                     HorizontalDivider()
                     CategoryRow(tr(R.string.settings_darts_title), tr(R.string.diag_title),
-                        LineIcons.Darts) { open(SettingsCategory.Darts) }
+                        LineIcons.Darts, color = colors.error) { open(SettingsCategory.Darts) }
                     HorizontalDivider()
                     CategoryRow(tr(R.string.live_title), tr(R.string.live_voice) + " · " +
-                        tr(R.string.live_external), LineIcons.Screen) { open(SettingsCategory.Live) }
+                        tr(R.string.live_external), LineIcons.Screen, color = colors.tertiary) { open(SettingsCategory.Live) }
                 }
             }
         }
@@ -88,7 +113,7 @@ private fun SettingsIndex(drive: DriveSession, open: (SettingsCategory) -> Unit)
                     CategoryRow(tr(R.string.drive), sync, LineIcons.Transfer, warning) { open(SettingsCategory.Sync) }
                     HorizontalDivider()
                     CategoryRow(tr(R.string.about), tr(R.string.about_guide) + " · " + tr(R.string.privacy),
-                        LineIcons.Info) { open(SettingsCategory.About) }
+                        LineIcons.Info, color = colors.onSurfaceVariant) { open(SettingsCategory.About) }
                 }
             }
         }
@@ -109,7 +134,7 @@ internal fun SettingsScreen(store: Engine) {
     }
     LaunchedEffect(available) { if (!available) diagnostic = false }
     val versionName = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
-    val wide = wideScreen()
+    val wide = screenWidth() >= 680.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
     var selected by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     BackHandler(enabled = !wide && selected != null) { selected = null }
     if (packs) {
@@ -151,10 +176,10 @@ internal fun SettingsScreen(store: Engine) {
             Section(LineIcons.Audio, tr(R.string.settings_sound_title))
             Toggle(tr(R.string.silent_mode), store.silent) { store.toggleSilent() }
             OutlineButton(tr(R.string.pack_settings), LineIcons.Audio) { packs = true }
-            Toggle(tr(R.string.settings_darts_sound), store.sound) { store.toggleSound() }
+            Toggle(tr(R.string.settings_darts_sound), store.sound, enabled = !store.silent) { store.toggleSound() }
             if (store.sound && !store.silent) {
                 val volumeLabel = tr(R.string.pack_volume)
-                FieldLabel("$volumeLabel · ${(store.volume * 100).toInt()}%")
+                FieldLabel("$volumeLabel · ${(store.volume * 100).roundToInt()}%")
                 Slider(store.volume, store::adjustVolume,
                     modifier = Modifier.semantics { contentDescription = volumeLabel }, steps = 19)
                 Choice(tr(R.string.sound_style), store.soundStyle.code,
@@ -230,7 +255,7 @@ internal fun SettingsScreen(store: Engine) {
             }
         }
     } else if (selected == null) {
-        SettingsIndex(store.drive) { selected = it }
+        SettingsIndex(store) { selected = it }
     } else {
         Page {
             item { OutlineButton(tr(R.string.back), LineIcons.ArrowLeft) { selected = null } }

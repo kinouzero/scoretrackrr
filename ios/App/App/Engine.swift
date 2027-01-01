@@ -692,7 +692,8 @@ struct SuggestedGame: Decodable, Identifiable {
 struct SeasonReport: Decodable {
   struct Row: Decodable, Identifiable {
     let id, name: String
-    let rating, played, wins, seconds, run: Int
+    let rank, rating, played, wins, seconds, run: Int
+    let recentChanges: [Int]
     let badges: [String]
   }
   let rows: [Row]

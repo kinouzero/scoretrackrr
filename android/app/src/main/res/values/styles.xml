@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="launch_background">#0C1424</color>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0C1424</item>
+        <item name="android:windowBackground">@color/launch_background</item>
         <item name="android:colorAccent">#9DBBFF</item>
+    </style>
+    <style name="AppTheme.Launch">
+        <item name="android:windowBackground">@drawable/launch_screen</item>
     </style>
 </resources>

@@ -34,25 +34,41 @@ extension Color {
     switch game {
     case "yams", "clever", "belote", "molkky": return .positive
     case "421", "flip-7", "rummy", "scrabble": return .amber
-    case "times-up", "skull-king", "seven-wonders", "tarot": return pair("7442ba", "ccaaff")
+    case "times-up", "skull-king", "seven-wonders", "tarot": return .violetInk
     case "darts", "cricket", "6-qui-prend", "uno": return .negative
     default: return .ocean
     }
   }
 
-  static let canvas = pair("f6f7fb", "0d1019")
-  static let paper = pair("ffffff", "171c29")
+  static let canvas = pair("f3f5fa", "0b1220")
+  static let paper = pair("ffffff", "151f31")
   static let ink = pair("151e37", "f1f4ff")
   static let muted = pair("58637c", "aab4ca")
   static var ocean: Color { AccentPalette.current.tint }
   static let onOcean = pair("ffffff", "101c43")
   static var selected: Color { AccentPalette.current.selected }
-  static let mist = pair("eff2f8", "222b3e")
-  static let edge = pair("e0e5ef", "2c3548")
+  static let mist = pair("edf1f8", "202d43")
+  static let edge = pair("dce3f0", "304057")
   static let inputEdge = pair("828ea8", "72809c")
   static let negative = pair("b32940", "ffacb7")
   static let positive = pair("097054", "6ee2b7")
+  static let violetInk = pair("7442ba", "ccaaff")
   static let amber = pair("995000", "ffca7b")
+}
+
+struct PageBackground: View {
+  @Environment(\.accentPalette) private var palette
+
+  var body: some View {
+    Color.canvas.overlay(alignment: .top) {
+      LinearGradient(
+        colors: [palette.tint.opacity(0.10), palette.tint.opacity(0)],
+        startPoint: .topLeading, endPoint: .bottomTrailing
+      )
+      .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
+      .frame(height: 340)
+    }.ignoresSafeArea()
+  }
 }
 
 struct AccentPalette: Identifiable {
@@ -203,12 +219,12 @@ extension View {
   }
 
   func card(_ inset: CGFloat = 16) -> some View {
-    let box = RoundedRectangle(cornerRadius: 21, style: .continuous)
+    let box = RoundedRectangle(cornerRadius: 19, style: .continuous)
     return padding(inset).frame(maxWidth: .infinity, alignment: .leading)
       .background(Color.paper, in: box).overlay(
-        box.stroke(Color.edge.opacity(0.65), lineWidth: 0.75)
+        box.stroke(Color.edge.opacity(0.75), lineWidth: 0.7)
       )
-      .shadow(color: Color.black.opacity(0.035), radius: 5, y: 3)
+      .shadow(color: Color.ink.opacity(0.025), radius: 3, y: 2)
   }
 
   func page() -> some View {
@@ -217,9 +233,9 @@ extension View {
   }
 
   func fieldBox(inset: CGFloat = 14) -> some View {
-    let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
     return padding(.horizontal, inset).frame(minHeight: 46).background(Color.paper, in: shape)
-      .overlay(shape.stroke(Color.inputEdge.opacity(0.75), lineWidth: 0.8))
+      .overlay(shape.stroke(Color.inputEdge.opacity(0.58), lineWidth: 0.85))
   }
 
   func editor(_ store: ScoreStore) -> some View {
@@ -304,10 +320,10 @@ struct EmptyCard: View {
   let icon: String
   let title: String
   var body: some View {
-    HStack(spacing: 12) {
-      SectionSymbol(icon: icon)
-      Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
-    }.card()
+    VStack(spacing: 12) {
+      SectionSymbol(icon: icon, size: 46)
+      Text(title).font(.headline).multilineTextAlignment(.center)
+    }.frame(maxWidth: .infinity).padding(.vertical, 16).card()
   }
 }
 
@@ -398,12 +414,14 @@ struct SectionSymbol: View {
   @Environment(\.accentPalette) private var palette
   let icon: String
   var size: CGFloat = 34
+  var color: Color?
 
   var body: some View {
     Image(systemName: icon).resizable().scaledToFit()
       .fontWeight(.semibold).frame(width: size * 0.6, height: size * 0.53)
-      .foregroundStyle(palette.tint).frame(width: size, height: size)
-      .background(palette.selected, in: RoundedRectangle(cornerRadius: size * 0.32))
+      .foregroundStyle(color ?? palette.tint).frame(width: size, height: size)
+      .background(color?.opacity(0.12) ?? palette.selected,
+        in: RoundedRectangle(cornerRadius: size * 0.34, style: .continuous))
       .accessibilityHidden(true)
   }
 }
@@ -428,13 +446,27 @@ struct PageActionHeading: View {
   var enabled = true
   let action: () -> Void
 
+  private func addButton(expand: Bool) -> some View {
+    Button(action: action) {
+      HStack(spacing: 7) {
+        Image(systemName: "plus").accessibilityHidden(true)
+        Text(actionTitle)
+      }
+      .fixedSize(horizontal: !expand, vertical: true)
+    }.buttonStyle(ActionStyle(primary: true, expand: expand)).disabled(!enabled)
+  }
+
   var body: some View {
-    let layout = wide ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 12))
-    layout {
-      PageHeading(icon: icon, title: title)
-      Button(action: action) {
-        Label(actionTitle, systemImage: "plus")
-      }.buttonStyle(ActionStyle(primary: true, expand: !wide)).disabled(!enabled)
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 10) {
+        PageHeading(icon: icon, title: title, showIcon: wide).fixedSize()
+        Spacer(minLength: 0)
+        addButton(expand: false)
+      }
+      VStack(spacing: 12) {
+        PageHeading(icon: icon, title: title)
+        addButton(expand: true)
+      }
     }
   }
 }
@@ -442,33 +474,40 @@ struct PageActionHeading: View {
 struct PageHeading: View {
   let icon: String
   let title: String
+  var showIcon = true
+
   var body: some View {
-    HStack(spacing: 11) {
-      SectionSymbol(icon: icon, size: 40)
-      Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-    }.frame(maxWidth: .infinity, alignment: .leading)
+    HStack(spacing: 12) {
+      if showIcon { SectionSymbol(icon: icon, size: 42) }
+      Text(title).font(.system(.title, design: .rounded, weight: .bold))
+        .tracking(-0.65).accessibilityAddTraits(.isHeader)
+    }.frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
   }
 }
 
 struct Shortcut: View {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.accentPalette) private var palette
   let title: String
   let icon: String
   var caption: String?
   let action: () -> Void
 
   var body: some View {
+    let dark = scheme == .dark
+    let iconColor = dark ? palette.tint : Color.white
     Button(action: action) {
       Group {
         if let caption {
           VStack(spacing: 5) {
-            Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(Color.ocean)
+            Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(iconColor)
             Text(caption).font(.caption.weight(.semibold))
               .lineLimit(1).minimumScaleFactor(0.82)
           }
           .padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 54, maxHeight: .infinity)
         } else {
           HStack(spacing: 9) {
-            SectionSymbol(icon: icon, size: 32)
+            Image(systemName: icon).font(.title3.weight(.semibold)).foregroundStyle(iconColor)
             Text(title).font(.subheadline.weight(.semibold))
               .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
           }
@@ -476,9 +515,9 @@ struct Shortcut: View {
         }
       }
       .accessibilityElement(children: .ignore).accessibilityLabel(title)
-      .foregroundStyle(Color.ink)
-      .background(Color.paper, in: RoundedRectangle(cornerRadius: 16))
-      .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.edge))
+      .foregroundStyle(dark ? Color.ink : Color.white)
+      .background(dark ? palette.selected : palette.tint,
+        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
       .contentShape(Rectangle())
     }.buttonStyle(.plain)
   }
@@ -548,7 +587,8 @@ struct SearchBox: View {
         Button {
           text = ""
         } label: {
-          Image(systemName: "xmark.circle.fill").frame(width: 30, height: 44)
+          Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(Rectangle())
+            .padding(.trailing, -10)
         }
         .buttonStyle(.plain).accessibilityLabel(L("Clear search"))
       }
@@ -562,6 +602,7 @@ struct ChoiceMenu: View {
   @Binding var selected: String
   var showsTitle = true
   var fallback: String?
+  @State private var choosing = false
 
   private var current: String {
     choices.first { $0.id == selected }?.name ?? fallback ?? title
@@ -570,20 +611,75 @@ struct ChoiceMenu: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 7) {
       if showsTitle { Text(title).font(.footnote.bold()) }
-      Menu {
-        Picker(title, selection: $selected) {
-          ForEach(choices) { choice in Text(choice.name).tag(choice.id) }
+      Group {
+        if choices.count > 12 && choices.contains(where: { Int($0.name) == nil }) {
+          Button { choosing = true } label: { field }
+            .sheet(isPresented: $choosing) {
+              SearchableChoices(title: title, choices: choices, selected: $selected)
+            }
+        } else {
+          Menu {
+            Picker(title, selection: $selected) {
+              ForEach(choices) { choice in Text(choice.name).tag(choice.id) }
+            }
+          } label: { field }
         }
-      } label: {
-        HStack {
-          Text(current).multilineTextAlignment(.leading).fixedSize(
-            horizontal: false, vertical: true)
-          Spacer(minLength: 0)
-          Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(Color.muted)
-        }.font(.subheadline.weight(.medium)).frame(maxWidth: .infinity).fieldBox()
-      }.buttonStyle(.plain).accessibilityLabel(title)
-        .accessibilityValue(current)
+      }.buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(current)
     }
+  }
+
+  private var field: some View {
+    HStack {
+      Text(current).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 0)
+      Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(Color.muted)
+    }.font(.subheadline.weight(.medium)).frame(maxWidth: .infinity).fieldBox()
+  }
+}
+
+private struct SearchableChoices: View {
+  let title: String
+  let choices: [Choice]
+  @Binding var selected: String
+  @Environment(\.dismiss) private var dismiss
+  @State private var search = ""
+
+  var body: some View {
+    let query = search.libraryQuery
+    let matches = choices.filter { $0.name.matchesLibraryQuery(query) }
+    VStack(spacing: 12) {
+      HStack {
+        Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+        Spacer()
+        Button { dismiss() } label: {
+          Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+        }.accessibilityLabel(L("Close"))
+      }
+      SearchBox(text: $search, hint: L("Search"))
+      ScrollView {
+        LazyVStack(spacing: 0) {
+          if matches.isEmpty { EmptyCard(icon: "magnifyingglass", title: L("No results")) }
+          ForEach(matches) { choice in
+            Button {
+              selected = choice.id
+              dismiss()
+            } label: {
+              HStack {
+                Text(choice.name).multilineTextAlignment(.leading)
+                Spacer()
+                if selected == choice.id {
+                  Image(systemName: "checkmark").bold().foregroundStyle(Color.ocean)
+                }
+              }.padding(.horizontal, 12).padding(.vertical, 8).frame(minHeight: 48)
+                .background(selected == choice.id ? Color.ocean.opacity(0.1) : .clear,
+                  in: RoundedRectangle(cornerRadius: 12)).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityAddTraits(selected == choice.id ? .isSelected : [])
+            Divider()
+          }
+        }
+      }.id(query).scrollDismissesKeyboard(.interactively)
+    }.padding(.horizontal, 16).padding(.top, 12)
+      .background(Color.canvas).presentationDragIndicator(.visible)
   }
 }
 

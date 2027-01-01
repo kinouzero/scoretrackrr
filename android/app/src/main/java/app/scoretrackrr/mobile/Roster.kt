@@ -35,7 +35,11 @@ import android.provider.MediaStore
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -261,12 +265,17 @@ internal fun RosterScreen(store: Engine) {
         store.view.list(if (teams) "teamStats" else "stats").associateBy { it.id }
     }
     Page {
-        item { PageHeader(LineIcons.Teams, tr(if (teams) R.string.teams else R.string.players)) {
-            Primary(tr(if (teams) R.string.teams_add else R.string.add_player), LineIcons.Plus,
-                !multi && (!teams || people.isNotEmpty())) { edit = "" }
-        } }
-        item { DirectoryTabs(section, ::switch) }
         item {
+            val title = tr(if (teams) R.string.teams else R.string.players)
+            val icon = if (teams) LineIcons.Teams else LineIcons.Player
+            if (multi) PageHeader(icon, title)
+            else PageHeader(icon, title) {
+                Primary(tr(if (teams) R.string.teams_add else R.string.add_player), LineIcons.Plus,
+                    !teams || people.isNotEmpty()) { edit = "" }
+            }
+        }
+        item { DirectoryTabs(section, ::switch) }
+        if (all.isNotEmpty() || (teams && people.size >= 2)) item {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 FieldLabel(tr(if (teams) R.string.teams_search else R.string.players_search))
                 val stacked = readableWidth < if (teams) 560.dp else 360.dp
@@ -400,20 +409,32 @@ internal fun EditorDialog(title: String, saveLabel: String, enabled: Boolean, di
                 Title(title)
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = spacing, content = content)
-                Primary(saveLabel, LineIcons.Save, enabled, submit)
-                OutlineButton(tr(R.string.cancel), LineIcons.Close, Modifier.fillMaxWidth(), onClick = dismiss)
+                val size = LocalWindowInfo.current.containerSize
+                if (size.width > size.height && LocalDensity.current.fontScale <= 1.3f) {
+                    Row(horizontalArrangement = spacing) {
+                        Box(Modifier.weight(1f)) { Primary(saveLabel, LineIcons.Save, enabled, submit) }
+                        OutlineButton(tr(R.string.cancel), LineIcons.Close, Modifier.weight(1f), onClick = dismiss)
+                    }
+                } else {
+                    Primary(saveLabel, LineIcons.Save, enabled, submit)
+                    OutlineButton(tr(R.string.cancel), LineIcons.Close, Modifier.fillMaxWidth(), onClick = dismiss)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun EditField(label: String, value: String, email: Boolean = false, change: (String) -> Unit) {
+private fun EditField(label: String, value: String, email: Boolean = false, next: Boolean = false,
+                      change: (String) -> Unit) {
+    val focus = LocalFocusManager.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FieldLabel(label)
         OutlinedTextField(value, change, singleLine = true, shape = controlShape,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-            keyboardOptions = KeyboardOptions(keyboardType = if (email) KeyboardType.Email else KeyboardType.Text))
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            keyboardOptions = KeyboardOptions(imeAction = if (next) ImeAction.Next else ImeAction.Done,
+                keyboardType = if (email) KeyboardType.Email else KeyboardType.Text))
     }
 }
 
@@ -528,7 +549,7 @@ internal fun Editor(store: Engine, row: JSONObject, team: Boolean, initial: List
             "photo" to draft.photo, done = ::done)
     }) {
         FieldLabel(tr(R.string.players_identity_title).uppercase())
-        EditField(tr(if (team) R.string.teams_name else R.string.players_name), name) { name = it.take(120) }
+        EditField(tr(if (team) R.string.teams_name else R.string.players_name), name, next = !team) { name = it.take(120) }
         if (team) {
             MemberPicker(players, members, 32) { members = toggleMember(members, it, 32) }
             Muted(tr(R.string.selection_count, members.size))

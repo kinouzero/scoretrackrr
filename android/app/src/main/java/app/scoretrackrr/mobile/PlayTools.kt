@@ -3,6 +3,7 @@ package app.scoretrackrr.mobile
 import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -14,7 +15,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource as tr
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -312,29 +317,104 @@ internal fun Seasons(store: Engine, gameId: String, grouped: Boolean, close: () 
             }
         }
         val value = report ?: return@Page
-        if (value.getInt("count") == 0) item { Muted(tr(R.string.play_empty)) }
+        val hasResults = value.getInt("count") > 0
+        item { EloHeader(hasResults) }
+        if (!hasResults) item { Muted(tr(R.string.play_empty)) }
         else {
+            items(value.list("rows"), key = { it.id }) { row -> EloRow(row) }
             item {
                 Panel {
-                    Text(tr(R.string.play_match_count) + " · " + value.getInt("count") +
-                        "    " + tr(R.string.play_total) + " · " + playingTime(value.getInt("seconds")))
-                    Text(tr(R.string.play_average) + " · " + playingTime(value.getInt("average")))
-                    Muted(tr(R.string.play_elo))
+                    SeasonMetric(R.string.play_match_count, value.getInt("count").toString())
+                    SeasonMetric(R.string.play_total, playingTime(value.getInt("seconds")))
+                    SeasonMetric(R.string.play_average, playingTime(value.getInt("average")))
                 }
             }
-            items(value.list("rows"), key = { it.id }) { row ->
-                Panel {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
-                        Title(row.name, Modifier.weight(1f))
-                        Text(row.getInt("rating").toString() + " Elo", color = MaterialTheme.colorScheme.primary)
-                    }
-                    Text(tr(R.string.play_wins) + " · " + row.getInt("wins") + "/" + row.getInt("played") +
-                        "    " + tr(R.string.play_run) + " · " + row.getInt("run"))
-                    Muted(tr(R.string.play_total) + " · " + playingTime(row.getInt("seconds")))
-                    val badges = row.strings("badges").mapNotNull { awards[it] }.map { tr(it) }
-                    if (badges.isNotEmpty()) Section(LineIcons.Star, badges.joinToString(" · "))
-                }
+        }
+    }
+}
+
+@Composable
+private fun SeasonMetric(label: Int, value: String) {
+    Row(horizontalArrangement = spacing) {
+        Muted(tr(label), Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun EloHeader(hasResults: Boolean) {
+    var showHelp by rememberSaveable { mutableStateOf(false) }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Title(tr(R.string.play_elo), Modifier.weight(1f))
+            IconToggleButton(checked = showHelp, onCheckedChange = { showHelp = it }) {
+                Icon(LineIcons.Info, tr(R.string.play_elo_help), tint = MaterialTheme.colorScheme.primary)
             }
+        }
+        if (showHelp) {
+            Panel {
+                Title(tr(R.string.play_elo_help))
+                Text(tr(R.string.play_elo_start))
+                Text(tr(R.string.play_elo_example))
+                Text(tr(R.string.play_elo_result))
+                Text(tr(R.string.play_elo_order))
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        if (hasResults) Muted(tr(R.string.play_elo_last))
+    }
+}
+
+@Composable
+private fun EloChange(points: Int) {
+    val c = MaterialTheme.colorScheme
+    when {
+        points > 0 -> Tag("+$points", c.tertiary)
+        points < 0 -> Tag("−${-points}", c.error)
+        else -> Tag("0")
+    }
+}
+
+@Composable
+private fun EloScore(row: JSONObject, last: Int, stacked: Boolean) {
+    Column(horizontalAlignment = if (stacked) Alignment.Start else Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Title(row.getInt("rating").toString() + " Elo")
+        EloChange(last)
+    }
+}
+
+@Composable
+private fun EloRow(row: JSONObject) {
+    var expanded by rememberSaveable(row.id) { mutableStateOf(false) }
+    val c = MaterialTheme.colorScheme
+    val rank = row.getInt("rank")
+    val rankLabel = tr(R.string.play_elo_rank) + " " + rank
+    val changes = row.getJSONArray("recentChanges")
+    val last = changes.getInt(changes.length() - 1)
+    val stacked = screenWidth() < 340.dp * LocalDensity.current.fontScale
+    Panel {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = spacing) {
+            Box(Modifier.semantics { contentDescription = rankLabel }) { Tag("#$rank", c.primary) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Title(row.name)
+                Muted(tr(R.string.play_wins) + " · " + row.getInt("wins") + "/" + row.getInt("played"))
+                if (stacked) EloScore(row, last, true)
+            }
+            if (!stacked) EloScore(row, last, false)
+            Icon(if (expanded) LineIcons.ChevronUp else LineIcons.ChevronDown, null, tint = c.primary)
+        }
+        if (expanded) {
+            HorizontalDivider()
+            Muted(tr(R.string.play_elo_recent))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(changes.length()) { EloChange(changes.getInt(it)) }
+            }
+            SeasonMetric(R.string.play_run, row.getInt("run").toString())
+            SeasonMetric(R.string.play_total, playingTime(row.getInt("seconds")))
+            val badges = row.strings("badges").mapNotNull { awards[it] }.map { tr(it) }
+            if (badges.isNotEmpty()) Section(LineIcons.Star, badges.joinToString(" · "))
         }
     }
 }

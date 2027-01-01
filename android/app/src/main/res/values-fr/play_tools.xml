@@ -42,7 +42,15 @@
     <string name="play_remaining">Temps restant estimé</string>
     <string name="play_action">Action</string>
     <string name="play_score">Score</string>
-    <string name="play_elo">L’Elo démarre à 1 500 pour chaque jeu et chaque période.</string>
+    <string name="play_elo">Classement Elo</string>
+    <string name="play_elo_help">Comment fonctionne l’Elo ?</string>
+    <string name="play_elo_start">L’Elo estime votre niveau par rapport à vos adversaires. Joueurs et équipes ont chacun leur classement. Tout le monde part de 1 500 points pour le jeu et la période choisis.</string>
+    <string name="play_elo_example">À 1 500 points chacun, le vainqueur passe à 1 516 (+16) et le perdant à 1 484 (−16). Battre un adversaire mieux classé rapporte plus. Perdre face à un adversaire moins bien classé coûte plus.</string>
+    <string name="play_elo_result">Seule la place finale compte, quel que soit l’écart de score. Une égalité vaut une demi-victoire. À plusieurs, on fait la moyenne des variations face à chaque adversaire.</string>
+    <string name="play_elo_order">Les parties terminées sont prises en compte par date de début. À Elo affiché égal, le rang est partagé.</string>
+    <string name="play_elo_last">Variation d’Elo à la dernière partie</string>
+    <string name="play_elo_recent">Variations récentes · dernière à droite</string>
+    <string name="play_elo_rank">Rang</string>
     <string name="play_share">Partager le bilan</string>
     <string name="play_match_count">Parties</string>
     <string name="play_team_count">Nombre d’équipes</string>

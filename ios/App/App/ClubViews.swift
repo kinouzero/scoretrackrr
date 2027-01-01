@@ -38,6 +38,7 @@ private struct SelectionList: View {
   let choices: [Choice]
   let maximum: Int
   @State var selected: Set<String>
+  @State private var search = ""
   var collection = false
   let apply: ([String]) -> Void
 
@@ -48,8 +49,12 @@ private struct SelectionList: View {
           Text(L("Leave this list empty to suggest and vote on all games."))
             .font(.subheadline).foregroundStyle(.secondary)
         }
-        SelectionRows(choices: choices, maximum: maximum, selected: $selected)
-      }
+        let query = search.libraryQuery
+        let matches = choices.filter { $0.name.matchesLibraryQuery(query) }
+        if choices.count > 8 { SearchBox(text: $search, hint: L("Search")) }
+        if matches.isEmpty { Text(L("No results")).foregroundStyle(.secondary) }
+        SelectionRows(choices: matches, maximum: maximum, selected: $selected)
+      }.scrollDismissesKeyboard(.interactively)
       .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -143,6 +148,7 @@ struct GroupsPage: View {
   @State private var editing: String?
   @State private var name = ""
   @State private var members = [String]()
+  @State private var search = ""
   @State private var deleting: FriendGroup?
   @State private var deletionRevision: UUID?
 
@@ -165,6 +171,11 @@ struct GroupsPage: View {
 
   private var list: some View {
     let names = Dictionary(uniqueKeysWithValues: store.library.players.map { ($0.id, $0.name) })
+    let term = search.libraryQuery
+    let visible = groups.filter { group in
+      group.name.matchesLibraryQuery(term)
+        || group.members.contains { names[$0]?.matchesLibraryQuery(term) == true }
+    }
     return List {
       VStack(alignment: .leading, spacing: 16) {
         PageActionHeading(
@@ -172,12 +183,15 @@ struct GroupsPage: View {
           enabled: groups.count < 128
         ) { edit(nil) }
         DirectoryTabs(section: $section)
-        Text(
-          L("Save a playing order to pick everyone at once. Deleting a group keeps its players.")
-        )
-        .font(.subheadline).foregroundStyle(.secondary)
+        if groups.isEmpty {
+          Text(L("Save a playing order to pick everyone at once. Deleting a group keeps its players."))
+            .font(.subheadline).foregroundStyle(.secondary)
+        } else {
+          SearchBox(text: $search, hint: L("Group or player name"))
+          if visible.isEmpty { Text(L("No results")).foregroundStyle(.secondary) }
+        }
       }.directoryRow()
-      ForEach(groups) { group in
+      ForEach(visible) { group in
         HStack {
           Button {
             edit(group)
@@ -301,6 +315,7 @@ private struct TablesDashboard: View {
   @State private var name = ""
   @State private var creating = false
   @State private var game: Game?
+  @State private var gameSearch = ""
   @State private var closing: PlayTable?
   private var tables: [PlayTable] { store.library.playTables ?? [] }
   private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -394,11 +409,13 @@ private struct TablesDashboard: View {
               TextField(L("Table name"), text: $name).fieldBox()
               if duplicate { Text(L("This name is taken.")).foregroundStyle(Color.negative) }
               Section(L("Choose a game")) {
-                ForEach(
-                  store.library.games.sorted {
-                    $0.name.localizedStandardCompare($1.name) == .orderedAscending
-                  }
-                ) { item in
+                SearchBox(text: $gameSearch, hint: L("Search"))
+                let term = gameSearch.libraryQuery
+                let games = store.library.games.filter { $0.name.matchesLibraryQuery(term) }.sorted {
+                  $0.name.localizedStandardCompare($1.name) == .orderedAscending
+                }
+                if games.isEmpty { Text(L("No games found")).foregroundStyle(.secondary) }
+                ForEach(games) { item in
                   Button {
                     game = item
                   } label: {

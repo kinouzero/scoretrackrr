@@ -42,7 +42,15 @@
     <string name="play_remaining">Estimated time left</string>
     <string name="play_action">Action</string>
     <string name="play_score">Score</string>
-    <string name="play_elo">Elo starts at 1,500 for each game and period.</string>
+    <string name="play_elo">Elo standings</string>
+    <string name="play_elo_help">How does Elo work?</string>
+    <string name="play_elo_start">Elo estimates your level relative to your opponents. Players and teams have separate standings. Everyone starts at 1,500 for the selected game and period.</string>
+    <string name="play_elo_example">If both sides start at 1,500, the winner moves to 1,516 (+16) and the loser to 1,484 (−16). Beating a stronger opponent earns more. Losing to a weaker one costs more.</string>
+    <string name="play_elo_result">Only the final places count, regardless of the score margin. A tie counts as half a win. With more than two sides, changes are averaged across opponents.</string>
+    <string name="play_elo_order">Finished matches are counted in order of start date. Equal displayed ratings share a rank.</string>
+    <string name="play_elo_last">Elo change in the last match</string>
+    <string name="play_elo_recent">Recent changes · newest on the right</string>
+    <string name="play_elo_rank">Rank</string>
     <string name="play_share">Share recap</string>
     <string name="play_match_count">Matches</string>
     <string name="play_team_count">Number of teams</string>

@@ -4,7 +4,7 @@
     <dependencies>
         <deployment identifier="iOS"/>
         <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="17105"/>
-        <capability name="System colors in document resources" minToolsVersion="11.0"/>
+        <capability name="Named colors" minToolsVersion="11.0"/>
         <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
     </dependencies>
     <scenes>
@@ -12,11 +12,28 @@
         <scene sceneID="EHf-IW-A2E">
             <objects>
                 <viewController id="01J-lp-oVM" sceneMemberID="viewController">
-                    <imageView key="view" userInteractionEnabled="NO" contentMode="center" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="Splash" id="snD-IY-ifK">
+                    <view key="view" contentMode="scaleToFill" id="snD-IY-ifK">
                         <rect key="frame" x="0.0" y="0.0" width="375" height="667"/>
-                        <autoresizingMask key="autoresizingMask"/>
-                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
-                    </imageView>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <imageView userInteractionEnabled="NO" contentMode="center" image="Splash" translatesAutoresizingMaskIntoConstraints="NO" id="BWu-WG-uq5">
+                                <rect key="frame" x="127.5" y="273.5" width="120" height="120"/>
+                            </imageView>
+                            <label opaque="NO" userInteractionEnabled="NO" text="Scoretrackrr" textAlignment="center" minimumScaleFactor="0.65" translatesAutoresizingMaskIntoConstraints="NO" id="Gfe-kn-oHz">
+                                <rect key="frame" x="16" y="411" width="343" height="41"/>
+                                <fontDescription key="fontDescription" type="system" weight="heavy" pointSize="34"/>
+                                <color key="textColor" white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+                            </label>
+                        </subviews>
+                        <color key="backgroundColor" name="LaunchBackground"/>
+                        <constraints>
+                            <constraint firstItem="BWu-WG-uq5" firstAttribute="centerX" secondItem="snD-IY-ifK" secondAttribute="centerX" id="Fxe-dO-9Up"/>
+                            <constraint firstItem="BWu-WG-uq5" firstAttribute="centerY" secondItem="snD-IY-ifK" secondAttribute="centerY" id="TmD-75-CVl"/>
+                            <constraint firstItem="Gfe-kn-oHz" firstAttribute="centerY" secondItem="snD-IY-ifK" secondAttribute="centerY" constant="98" id="Mmu-3a-sPC"/>
+                            <constraint firstItem="Gfe-kn-oHz" firstAttribute="leading" secondItem="snD-IY-ifK" secondAttribute="leading" constant="16" id="ZVk-8Y-yol"/>
+                            <constraint firstAttribute="trailing" secondItem="Gfe-kn-oHz" secondAttribute="trailing" constant="16" id="bLg-nr-LC4"/>
+                        </constraints>
+                    </view>
                 </viewController>
                 <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
             </objects>
@@ -25,8 +42,8 @@
     </scenes>
     <resources>
         <image name="Splash" width="120" height="120"/>
-        <systemColor name="systemBackgroundColor">
-            <color white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
-        </systemColor>
+        <namedColor name="LaunchBackground">
+            <color red="0.047059" green="0.078431" blue="0.141176" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </namedColor>
     </resources>
 </document>

@@ -269,6 +269,13 @@ struct ScoreEntry<Content: View>: View {
         HStack(spacing: 8) {
           Text("\(index + 1) / \(order.count)").font(.subheadline.bold()).monospacedDigit()
           Spacer(minLength: 0)
+          if index > 0 {
+            Button {
+              self.focusedScore = order[index - 1]
+            } label: {
+              Label(L("Previous field"), systemImage: "chevron.up").labelStyle(.iconOnly)
+            }.frame(width: 44).accessibilityIdentifier("score.previousField")
+          }
           if order.indices.contains(index + 1) {
             Button {
               self.focusedScore = order[index + 1]

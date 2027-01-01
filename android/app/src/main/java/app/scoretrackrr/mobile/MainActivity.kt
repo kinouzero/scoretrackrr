@@ -6,6 +6,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -13,8 +14,12 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +54,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.AppTheme)
         super.onCreate(savedInstanceState)
         pendingAction = if (savedInstanceState == null) intent.action else savedInstanceState.getString("pendingAction")
         enableEdgeToEdge()
@@ -62,10 +68,11 @@ class MainActivity : ComponentActivity() {
             }
             val gameTheme = if (engine.current != null || engine.practiceSession != null) engine.gameTheme else "standard"
             val colors = remember(dark, engine.accent, gameTheme) { scoreColors(dark, engine.accent, gameTheme) }
+            val opening = !engine.failed && !engine.view.has("games")
             SideEffect {
                 val bars = WindowCompat.getInsetsController(window, window.decorView)
-                bars.isAppearanceLightStatusBars = !colors.night
-                bars.isAppearanceLightNavigationBars = !colors.night
+                bars.isAppearanceLightStatusBars = !opening && !colors.night
+                bars.isAppearanceLightNavigationBars = !opening && !colors.night
             }
             CompositionLocalProvider(
                 LocalConfiguration provides configuration,
@@ -73,8 +80,10 @@ class MainActivity : ComponentActivity() {
                 LocalResources provides local.resources,
             ) {
                 MaterialTheme(colorScheme = colors) {
-                    if (engine.failed || !engine.view.has("games")) {
-                        Startup(engine)
+                    if (opening) {
+                        LaunchSplash()
+                    } else if (engine.failed) {
+                        StartupFailure(engine)
                     } else {
                         DisposableEffect(engine) {
                             val drive = engine.drive
@@ -107,20 +116,46 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Startup(store: Engine) {
+private fun LaunchSplash() {
+    var showProgress by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(600)
+        showProgress = true
+    }
+    val radius = with(LocalDensity.current) { 290.dp.toPx() }
+    BoxWithConstraints(Modifier.fillMaxSize().background(colorResource(R.color.launch_background))
+        .background(Brush.radialGradient(listOf(Color(0xFF1F458F), Color.Transparent), radius = radius)),
+        contentAlignment = Alignment.Center) {
+        val compact = maxHeight < 360.dp
+        Image(painterResource(R.drawable.scoretrackrr), null, Modifier.size(120.dp))
+        Column(Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp)
+            .padding(top = maxHeight / 2 + if (compact) 66.dp else 76.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(tr(R.string.app_name), Modifier.height(if (compact) 32.dp else 44.dp),
+                color = Color.White, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp,
+                maxLines = 1, autoSize = TextAutoSize.StepBased(14.sp, 34.sp))
+            if (showProgress) {
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                    Text(tr(R.string.loading_library), color = Color(0xFFCDDCFF),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartupFailure(store: Engine) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Brand()
-                if (store.failed) {
-                    Text(tr(R.string.load_failed))
-                    Primary(tr(R.string.retry), LineIcons.Replay, !store.busy) { store.start() }
-                } else {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(tr(R.string.loading_library))
-                }
+                Text(tr(R.string.load_failed))
+                Primary(tr(R.string.retry), LineIcons.Replay, !store.busy) { store.start() }
             }
         }
     }
@@ -240,10 +275,17 @@ private fun App(store: Engine, pendingAction: String?, handled: () -> Unit) {
             else -> navigate(Tab.Games)
         }
     }
+    val colors = MaterialTheme.colorScheme
+    val wash = if (match == null && setup == null) colors.primary.copy(alpha = .08f) else Color.Transparent
+    val fade = with(LocalDensity.current) { 340.dp.toPx() }
     Scaffold(
+        modifier = Modifier.background(colors.background)
+            .background(Brush.verticalGradient(listOf(wash, Color.Transparent), endY = fade)),
+        containerColor = Color.Transparent,
+        contentColor = colors.onBackground,
         snackbarHost = { SnackbarHost(host) },
         topBar = {
-            if (showNavigation && layout == NavigationLayout.Top) Surface {
+            if (showNavigation && layout == NavigationLayout.Top) Surface(color = Color.Transparent) {
                 Box(Modifier.fillMaxWidth().statusBarsPadding(), contentAlignment = Alignment.Center) {
                     Row(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = 24.dp)
                         .heightIn(min = 76.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -262,8 +304,9 @@ private fun App(store: Engine, pendingAction: String?, handled: () -> Unit) {
             }
         },
         bottomBar = {
-            if (showNavigation && layout == NavigationLayout.Bottom) Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 5.dp) {
-                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 6.dp),
+            if (showNavigation && layout == NavigationLayout.Bottom) Surface(modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(32.dp), color = colors.surface, shadowElevation = 3.dp) {
+                Box(Modifier.fillMaxWidth().padding(5.dp),
                     contentAlignment = Alignment.Center) {
                     Row(Modifier.widthIn(max = 780.dp).fillMaxWidth()) {
                         for (item in Tab.entries) NavigationItem(item, item == tab,
@@ -341,17 +384,12 @@ private fun NavigationItem(tab: Tab, selected: Boolean, active: Boolean, layout:
     val bottom = layout == NavigationLayout.Bottom
     val top = layout == NavigationLayout.Top
     val icons = layout == NavigationLayout.Icons
-    val color = when {
-        !selected -> c.onSurfaceVariant
-        bottom -> c.primary
-        else -> c.onPrimary
-    }
-    val item = modifier.clip(controlShape).then(if (!bottom && selected)
-        Modifier.background(c.primary) else Modifier)
+    val color = if (selected) c.primary else c.onSurfaceVariant
+    val item = modifier.clip(if (bottom || top) CircleShape else controlShape)
+        .background(if (selected) c.primaryContainer else Color.Transparent)
         .selectable(selected, onClick = onClick, role = Role.Tab)
     val symbol = @Composable {
-        Box(Modifier.width(if (bottom) 52.dp else 36.dp).height(32.dp)
-            .background(if (bottom && selected) c.primaryContainer else Color.Transparent, CircleShape),
+        Box(Modifier.width(if (bottom) 52.dp else 36.dp).height(30.dp),
             contentAlignment = Alignment.Center) {
             Icon(tab.icon, if (icons) tr(tab.title) else null, Modifier.size(23.dp), tint = color)
             if (active) Box(Modifier.align(Alignment.TopEnd).padding(end = if (bottom) 4.dp else 0.dp)
@@ -373,7 +411,7 @@ private fun NavigationItem(tab: Tab, selected: Boolean, active: Boolean, layout:
             label()
         }
     } else {
-        Column(item.padding(vertical = if (bottom) 0.dp else if (icons) 8.dp else 5.dp),
+        Column(item.padding(vertical = if (bottom) 3.dp else if (icons) 8.dp else 5.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             symbol()
             if (!icons) label()

@@ -52,6 +52,8 @@ private fun formatHint(format: String) = when (format) {
 internal fun CompetitionScreen(store: Engine, initial: String, close: () -> Unit, open: (JSONObject) -> Unit, started: () -> Unit) {
     val events = remember(store.view) { store.view.list("competitions") }
     var selected by rememberSaveable { mutableStateOf(initial) }
+    var search by rememberSaveable { mutableStateOf("") }
+    val resources = androidx.compose.ui.platform.LocalResources.current
     var creating by rememberSaveable { mutableStateOf(events.isEmpty()) }
     var setup by rememberSaveable { mutableStateOf("") }
     val event = events.find { it.id == selected }
@@ -81,7 +83,15 @@ internal fun CompetitionScreen(store: Engine, initial: String, close: () -> Unit
                 EventHeader(tr(R.string.event_all), ::back)
                 Primary(tr(R.string.event_new), LineIcons.Plus, !store.busy) { creating = true }
             }
-            items(events, key = { it.id }) { row ->
+            if (events.size > 5 || search.isNotEmpty()) item {
+                Search(search, Modifier.fillMaxWidth()) { search = it }
+            }
+            val term = search.searchKey()
+            val visible = events.filter {
+                term in it.name.searchKey() || term in resources.getString(stageTitle(it.optString("format"))).searchKey()
+            }
+            if (visible.isEmpty()) item { Muted(tr(R.string.none_found)) }
+            items(visible, key = { it.id }) { row ->
                 Panel(Modifier.fillMaxWidth().clickable { selected = row.id }) {
                     Title(row.name)
                     val state = if (row.optBoolean("finished")) tr(R.string.state_finished)

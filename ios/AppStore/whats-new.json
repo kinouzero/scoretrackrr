@@ -1,5 +1,5 @@
 {
-  "version": "0.3.0",
-  "fr-FR": "Retrouvez un jeu, un joueur ou une configuration depuis la recherche. Enregistrez plusieurs configurations par jeu et rejouez une soirée avec les participants de votre choix. Le mode suspense masque les totaux jusqu’au classement final. Aux fléchettes, corrigez un lancer en touchant sa case et entraînez-vous sur une cible précise, avec ou sans GranBoard 3s. Vos réglages et configurations suivent vos parties avec iCloud. Mettez à jour vos deux appareils avant la synchronisation.",
-  "en-US": "Find a game, player, or saved setup in one search. Save multiple setups per game and replay a game night with a different lineup. Suspense mode hides totals until you reveal the final standings. In darts, tap a throw to correct it or practice hitting a specific target with or without a GranBoard 3s. Your settings and saved setups sync with your scores through iCloud. Update both devices before syncing."
+  "version": "0.3.1",
+  "fr-FR": "Retrouvez plus vite vos jeux, joueurs et groupes grâce à une recherche améliorée. Le catalogue indique le type de chaque jeu et les raccourcis sont plus lisibles en mode clair. Dans les statistiques, consultez votre classement Elo et les points gagnés ou perdus après chaque partie. Personnalisez les sons de chaque jeu dans Réglages → Audio.",
+  "en-US": "Find games, players, and groups faster with improved search. The catalog now shows each game’s category, and shortcuts stand out more in light mode. Check your Elo rank and recent point changes in Stats. Choose a sound pack for each game in Settings → Audio."
 }

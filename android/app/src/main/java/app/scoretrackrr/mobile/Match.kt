@@ -297,6 +297,11 @@ internal fun MatchScreen(store: Engine, match: JSONObject, navigationVisible: Bo
                         }
                     }
                     if (game != null) item { Rules(game.optString("rules")) }
+                    item("match-top-action") {
+                        TextButton({ list.requestScrollToItem(0) }, Modifier.fillMaxWidth()) {
+                            ButtonLabel(tr(R.string.back_top), LineIcons.ChevronUp)
+                        }
+                    }
                 }
                 if (recent != null && !compact && !countdown) UndoPrompt(!store.busy) { undo(recent) }
                 entry?.footer?.invoke(!compact)
@@ -530,7 +535,8 @@ private fun ScoreCard(row: JSONObject, active: Boolean, grid: Boolean) {
     val accent = if (winner) colors.tertiary else colors.primary
     val fill by animateColorAsState(if (active) colors.primaryContainer else colors.surface, label = "active")
     Surface(Modifier.fillMaxWidth(), shape = cardShape,
-        border = BorderStroke(1.dp, if (active || winner) accent else colors.outlineVariant), color = fill) {
+        border = BorderStroke(if (active) 2.dp else 1.dp, if (active || winner) accent else colors.outlineVariant),
+        color = fill) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MatchAvatar(row, 26)
@@ -582,8 +588,12 @@ internal fun MatchPager(page: Int, pages: Int, enabled: Boolean, change: (Int) -
 internal fun Rules(text: String) {
     if (text.isBlank()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Panel(Modifier.clickable { expanded = !expanded }) {
-        Row { Title(tr(R.string.rules), Modifier.weight(1f)); Icon(if (expanded) LineIcons.ChevronUp else LineIcons.ChevronDown, null) }
-        if (expanded) Text(text)
+    Panel {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically) {
+            Title(tr(R.string.rules), Modifier.weight(1f))
+            Icon(if (expanded) LineIcons.ChevronUp else LineIcons.ChevronDown, null)
+        }
+        if (expanded) androidx.compose.foundation.text.selection.SelectionContainer { Text(text) }
     }
 }

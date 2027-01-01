@@ -340,7 +340,7 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
     val enabled = !store.busy
     val catalog: LazyListScope.() -> Unit = {
         if (compact) item("brand") { Brand(compact = true) }
-        history.active?.let { active ->
+        if (term.isEmpty()) history.active?.let { active ->
             item("resume") { CardFrame(Modifier.fillMaxWidth()) { MatchShortcut(active, enabled, open, store.gameTheme) } }
         }
         item("search") {
@@ -349,12 +349,12 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
                     showIcon = width >= (if (history.hasMatches) 352.dp else 304.dp) * scale) { search = it }
                 Spacer(Modifier.width(4.dp))
                 FavoriteIcon(favorites, tr(R.string.favorites)) { favorites = it }
-                if (history.recent.isNotEmpty()) {
+                if (term.isEmpty() && history.recent.isNotEmpty()) {
                     IconToggleButton(expanded, { expanded = it }) {
                         Icon(LineIcons.Clock, tr(R.string.games_recent_matches), Modifier.size(23.dp),
                             tint = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                } else if (history.hasMatches) {
+                } else if (term.isEmpty() && history.hasMatches) {
                     IconButton(allMatches, enabled = enabled) {
                         Icon(LineIcons.Clock, tr(R.string.games_all_matches), Modifier.size(23.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -362,14 +362,23 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
                 }
             }
         }
-        if (expanded && history.recent.isNotEmpty()) item("recent") {
+        if (term.isEmpty() && expanded && history.recent.isNotEmpty()) item("recent") {
             RecentMatches(history.recent, enabled, open, allMatches)
         }
-        item("shortcuts") { ActivityShortcuts(store, { events("") }, tables) { tool = "suggest" } }
-        if (games.isNotEmpty() && (matches.isNotEmpty() || people.isNotEmpty())) item { Title(tr(R.string.me_games)) }
+        if (term.isEmpty()) item("shortcuts") { ActivityShortcuts(store, { events("") }, tables) { tool = "suggest" } }
+        if (games.isNotEmpty()) item("catalog-heading") {
+            val colors = MaterialTheme.colorScheme
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr(if (favorites) R.string.favorites else R.string.games),
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(games.size.toString(), Modifier.background(colors.primaryContainer, CircleShape)
+                    .padding(horizontal = 9.dp, vertical = 3.dp), color = colors.primary,
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            }
+        }
         if (games.isEmpty() && matches.isEmpty() && people.isEmpty() && groups.isEmpty()
             && tournaments.isEmpty() && presets.isEmpty()) item {
-            NoResults(tr(R.string.games_empty)) { search = ""; favorites = false }
+            NoResults(tr(if (term.isEmpty()) R.string.games_empty else R.string.none_found)) { search = ""; favorites = false }
         }
         rows(games, columns) { game, modifier ->
             val practice = game.id == DARTS_PRACTICE
@@ -385,8 +394,12 @@ internal fun GamesScreen(store: Engine, history: GameHistory, tables: () -> Unit
                         }
                             .padding(start = 10.dp, top = 7.dp, bottom = 7.dp),
                             horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
-                            Piece(game.id, 44)
-                            Title(game.name, Modifier.weight(1f))
+                            Piece(game.id, 52)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Title(game.name)
+                                Text(game.getString("kind"), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                         FavoriteIcon(game.optBoolean("favorite"), tr(R.string.favorite) + " · " + game.name, enabled) {
                             store.run("favorite", "id" to game.id)
@@ -523,10 +536,18 @@ internal fun MatchesScreen(store: Engine, tables: () -> Unit, start: () -> Unit,
             item { searchBox() }
             item { filters() }
         }
+        if (matches.isNotEmpty() && (search.isNotBlank() || status.isNotEmpty())) item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Muted(tr(R.string.matches) + " · " + matches.size, Modifier.weight(1f))
+                TextButton({ search = ""; status = "" }) {
+                    ButtonLabel(tr(R.string.reset_filters), LineIcons.Replay)
+                }
+            }
+        }
         if (matches.isEmpty()) item {
             if (search.isNotBlank() || status.isNotEmpty()) {
                 NoResults(tr(R.string.none_found)) { search = ""; status = "" }
-            } else Panel { Section(LineIcons.Matches, tr(R.string.no_matches)) }
+            } else EmptyState(LineIcons.Matches, tr(R.string.no_matches))
         }
         days.forEach { (day, groups) ->
             if (day != null) item("day-$day") { Section(LineIcons.Clock, dayFormat.format(day)) }

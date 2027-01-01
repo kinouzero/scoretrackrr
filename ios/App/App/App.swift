@@ -61,6 +61,46 @@ private final class HomeShortcuts: NSObject, UIApplicationDelegate {
   }
 }
 
+private struct LaunchSplash: View {
+  let recovering: Bool
+  @State private var showProgress = false
+
+  var body: some View {
+    let status = recovering ? L("Restoring your previous save…") : L("Opening your library…")
+    ZStack {
+      Color("LaunchBackground")
+      RadialGradient(
+        colors: [Color(red: 0.12, green: 0.27, blue: 0.56), .clear],
+        center: .center, startRadius: 0, endRadius: 290)
+      // Keep the logo and wordmark aligned with LaunchScreen.storyboard.
+      Image("Splash").accessibilityHidden(true)
+      Text("Scoretrackrr")
+        .font(.system(size: 34, weight: .heavy)).foregroundStyle(.white)
+        .lineLimit(1).minimumScaleFactor(0.65).padding(.horizontal, 16)
+        .offset(y: 98)
+      if recovering || showProgress {
+        HStack(spacing: 8) {
+          ProgressView().tint(.white).controlSize(.small)
+          Text(status).font(.subheadline).foregroundStyle(.white.opacity(0.85))
+            .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 16)
+        .offset(y: 145)
+      }
+    }
+    .ignoresSafeArea()
+    .preferredColorScheme(.dark)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Scoretrackrr")
+    .accessibilityValue(status)
+    .task {
+      // Only delay the indicator. Loading runs independently of this task.
+      do { try await Task.sleep(nanoseconds: 600_000_000) } catch { return }
+      showProgress = true
+    }
+  }
+}
+
 @main
 struct ScoretrackrrApp: App {
   @UIApplicationDelegateAdaptor(HomeShortcuts.self) private var shortcuts
@@ -75,13 +115,8 @@ struct ScoretrackrrApp: App {
         if store.loaded {
           MainScreen()
         } else if store.opening != nil || store.problem == nil {
-          VStack(spacing: 20) {
-            Image("BrandIcon").resizable().frame(width: 64, height: 64).accessibilityHidden(true)
-            ProgressView(
-              store.opening == .recovery
-                ? L("Restoring your previous save…") : L("Opening your library…")
-            )
-          }.padding().onAppear { store.launch() }
+          LaunchSplash(recovering: store.opening == .recovery)
+            .onAppear { store.launch() }
         } else {
           GeometryReader { frame in
             ScrollView {
@@ -282,10 +317,10 @@ private struct MainScreen: View {
           }.padding(.horizontal, 13).frame(minHeight: 44)
         }
       }
-      .foregroundStyle(active ? palette.tint : Color.ink)
+      .foregroundStyle(active ? palette.tint : Color.muted)
       .background {
         if active {
-          Capsule().fill(palette.tint.opacity(0.14))
+          Capsule().fill(palette.tint.opacity(0.16))
             .matchedGeometryEffect(id: "selection", in: navigation)
         }
       }
@@ -312,8 +347,9 @@ private struct MainScreen: View {
 
   private func header(_ wide: Bool) -> some View {
     HStack(spacing: 8) {
-      Image("BrandIcon").resizable().frame(width: 32, height: 32).accessibilityHidden(true)
-      Text("Scoretrackrr").font(.headline.bold()).tracking(-0.65)
+      Image("BrandIcon").resizable().frame(width: 38, height: 38).accessibilityHidden(true)
+      Text("Scoretrackrr").font(.system(.title2, design: .rounded, weight: .heavy))
+        .tracking(-0.8).lineLimit(1).minimumScaleFactor(0.75)
       Spacer()
       if wide { tabs(compact: false) }
     }.frame(maxWidth: 1120).padding(.horizontal, 16).padding(.vertical, wide ? 8 : 6)
@@ -361,7 +397,7 @@ private struct MainScreen: View {
             .padding(.horizontal, 10).padding(.vertical, 6)
         }
       }
-      .foregroundStyle(Color.ink).background(Color.canvas.ignoresSafeArea())
+      .foregroundStyle(Color.ink).background(PageBackground())
       .onChange(of: liveID) { _ in menuVisible = false }
       .task(id: shortcuts.pending) {
         if let action = shortcuts.pending { openShortcut(action) }
@@ -406,25 +442,33 @@ private struct GameBrowser: View {
       lastPracticeAt: store.lastPracticeAt)
     ScrollView {
       VStack(alignment: .leading, spacing: 12) {
-        if let active = catalog.active { resume(active) }
+        if term.isEmpty, let active = catalog.active { resume(active) }
         HStack(spacing: 8) {
           SearchBox(text: $filters.game, hint: L("Games, players, matches"))
             .focused($searching).onSubmit { searching = false }
           star(filters.favorites, label: L("Favorites")) { filters.favorites.toggle() }
             .fieldBox(inset: 0)
-          if !store.library.matches.isEmpty {
+          if term.isEmpty && !store.library.matches.isEmpty {
             historyButton(hasRecent: !catalog.recent.isEmpty)
           }
         }
-        if showRecent && !catalog.recent.isEmpty {
-          latest(catalog.recent)
+        if term.isEmpty {
+          if showRecent && !catalog.recent.isEmpty { latest(catalog.recent) }
+          PlayTools()
         }
-        PlayTools()
-        if !catalog.games.isEmpty && resultCount > 0 {
-          Text(L("Games")).font(.headline)
+        if !catalog.games.isEmpty {
+          HStack(spacing: 8) {
+            Text(filters.favorites ? L("Favorites") : L("Games"))
+              .font(.system(.title3, design: .rounded, weight: .bold))
+            Text(String(catalog.games.count)).font(.caption.bold().monospacedDigit())
+              .foregroundStyle(Color.ocean).padding(.horizontal, 9).padding(.vertical, 3)
+              .background(Color.selected, in: Capsule())
+          }
+          .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+          .padding(.top, 4)
         }
         if catalog.games.isEmpty && resultCount == 0 {
-          EmptyCard(icon: Area.games.symbol, title: L("No games found"))
+          EmptyCard(icon: Area.games.symbol, title: term.isEmpty ? L("No games found") : L("No results"))
           resetFiltersButton {
             filters.game = ""
             filters.favorites = false
@@ -434,7 +478,7 @@ private struct GameBrowser: View {
           columns: [
             GridItem(.adaptive(minimum: type.isAccessibilitySize ? 360 : 272), spacing: 12)
           ],
-          spacing: 10
+          spacing: 8
         ) {
           ForEach(catalog.games) { game in
             VStack(spacing: 5) {
@@ -445,13 +489,19 @@ private struct GameBrowser: View {
                 } label: {
                   HStack(spacing: 12) {
                     GameIcon(id: game.id, size: 44)
-                    Text(game.name).font(.headline).fixedSize(horizontal: false, vertical: true)
-                      .multilineTextAlignment(.leading)
-                  }.padding(.leading, 5).frame(
+                      .frame(width: 52, height: 52)
+                      .background(Color.gameTint(game.id).opacity(0.09),
+                        in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                      Text(game.name).font(.headline)
+                      Text(game.kind).font(.footnote).foregroundStyle(Color.muted)
+                    }.fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+                  }.padding(.leading, 1).frame(
                     maxWidth: .infinity, minHeight: 50, alignment: .leading
                   )
                   .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(String(format: L("Play %@"), game.name))
+                  .accessibilityHint(game.kind)
                 star(game.favorite, label: L("Favorite") + " · " + game.name) {
                   store.run("favorite", ["id": game.id])
                 }
@@ -459,7 +509,7 @@ private struct GameBrowser: View {
               if let match = game.matchGame, let request = match.quickStart(in: store.library) {
                 quickStart(match, request: request)
               }
-            }.card(9)
+            }.card(10)
           }
         }
         searchResults(presets, groups, events)
@@ -759,6 +809,17 @@ private struct MatchList: View {
                 }, selected: $filters.status
             )
             .frame(maxWidth: paired ? geo.size.width * 0.39 : .infinity)
+          }
+          if !filtered.isEmpty && (!filters.status.isEmpty || !filters.match.isEmpty) {
+            HStack {
+              Text(L("Matches") + " · " + String(filtered.count))
+                .font(.footnote).foregroundStyle(Color.muted)
+              Spacer()
+              Button { filters.clearHistoryFilters() } label: {
+                Label(L("Reset filters"), systemImage: "arrow.counterclockwise")
+                  .frame(minHeight: 44)
+              }.font(.subheadline.bold())
+            }
           }
           if filtered.isEmpty {
             EmptyCard(icon: Area.matches.symbol, title: L("No matches found"))

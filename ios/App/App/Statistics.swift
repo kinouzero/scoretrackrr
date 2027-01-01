@@ -163,29 +163,38 @@ struct Statistics: View {
     let inputs =
       type > .xLarge
       ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-    return group {
-      PeopleTabs(
-        teams: Binding(
-          get: { filters.teams },
-          set: { teams in
-            guard teams != filters.teams else { return }
-            filters = StatsFilters(
-              teams: teams, game: data.filters.game,
-              person: teams ? "" : store.primaryPlayerID ?? "")
-          }))
-      if !data.people.isEmpty {
-        inputs {
-          if !data.games.isEmpty {
+    return VStack(alignment: .leading, spacing: 6) {
+      group {
+        PeopleTabs(
+          teams: Binding(
+            get: { filters.teams },
+            set: { teams in
+              guard teams != filters.teams else { return }
+              filters = StatsFilters(
+                teams: teams, game: data.filters.game,
+                person: teams ? "" : store.primaryPlayerID ?? "")
+            }))
+        if !data.people.isEmpty {
+          inputs {
+            if !data.games.isEmpty {
+              ChoiceMenu(
+                title: L("Game"), choices: [Choice(id: "", name: L("All games"))] + data.games,
+                selected: Binding(get: { data.filters.game }, set: { filters.game = $0 }))
+            }
             ChoiceMenu(
-              title: L("Game"), choices: [Choice(id: "", name: L("All games"))] + data.games,
-              selected: Binding(get: { data.filters.game }, set: { filters.game = $0 }))
+              title: filters.teams ? L("Team") : L("Player"),
+              choices: [Choice(id: "", name: filters.teams ? L("All teams") : L("All players"))]
+                + data.people,
+              selected: Binding(get: { data.filters.person }, set: { filters.person = $0 }))
           }
-          ChoiceMenu(
-            title: filters.teams ? L("Team") : L("Player"),
-            choices: [Choice(id: "", name: filters.teams ? L("All teams") : L("All players"))]
-              + data.people,
-            selected: Binding(get: { data.filters.person }, set: { filters.person = $0 }))
         }
+      }
+      if !data.filters.game.isEmpty {
+        Button {
+          filters.game = ""
+        } label: {
+          Label(L("All games"), systemImage: "xmark.circle").frame(minHeight: 44)
+        }.font(.subheadline.bold())
       }
     }
   }
@@ -195,7 +204,7 @@ struct Statistics: View {
       type.isAccessibilitySize ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout(spacing: 4))
     return layout {
       Image(systemName: symbol).foregroundStyle(Color.ocean)
-      Text(String(count)).font(.title3.bold())
+      Text(String(count)).font(.system(.title, design: .rounded, weight: .bold).monospacedDigit())
       Text(text).font(.caption.bold()).foregroundStyle(Color.muted).multilineTextAlignment(.center)
     }.frame(maxWidth: .infinity, alignment: type.isAccessibilitySize ? .leading : .center)
       .accessibilityElement(children: .combine)

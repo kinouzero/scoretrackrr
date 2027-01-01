@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -529,6 +530,7 @@ internal fun SetupScreen(store: Engine, game: JSONObject, cancel: () -> Unit, cr
 internal fun SetupLineup(rows: List<JSONObject>, players: List<JSONObject>, teams: Boolean,
                         ordered: List<JSONObject>, min: Int, max: Int, update: (List<String>) -> Unit,
                         select: (String) -> Unit, groups: List<JSONObject> = emptyList(), add: (Boolean) -> Unit) {
+    val focus = LocalFocusManager.current
     var search by rememberSaveable(teams) { mutableStateOf("") }
     var limit by rememberSaveable(teams, search) { mutableIntStateOf(8) }
     val names = remember(players) { players.associate { it.id to it.name } }
@@ -559,7 +561,7 @@ internal fun SetupLineup(rows: List<JSONObject>, players: List<JSONObject>, team
             MatchGrid(options.take(limit), if (teams || compact) 1 else 2, sameHeight = true) { item ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                    .clickable { select(item.id); search = "" }.heightIn(min = 48.dp).padding(9.dp),
+                    .clickable { focus.clearFocus(); select(item.id); search = "" }.heightIn(min = 48.dp).padding(9.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(false, null, modifier = Modifier.size(18.dp))
                     RosterIdentity(item, names, 26)

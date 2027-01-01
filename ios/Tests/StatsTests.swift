@@ -20,6 +20,10 @@ extension EngineTests {
         guard store.run("score", finish)?.view?.match?.status == "finished",
             let before = store.run("export")?.export
         else { throw Check("Could not complete the primary profile fixture") }
+        let standings = try store.insights(["action": "season", "gameId": "darts"]).season?.rows
+        try require(
+            standings?.map(\.rank) == [1, 2] && standings?.map(\.recentChanges) == [[16], [-16]],
+            "Missing Elo standings or recent changes")
         let report = try store.insights(["action": "personal", "id": alice]).personal?.dashboard
         let result = try store.insights(["action": "personal", "id": alice, "matchId": match.id]).personal?.debrief
         try require(

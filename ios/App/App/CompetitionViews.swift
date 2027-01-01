@@ -69,6 +69,7 @@ struct CompetitionBrowser: View {
   @State var selected = ""
   @State private var creating = false
   @State private var setup: Game?
+  @State private var search = ""
   private var events: [Competition] { store.library.competitions ?? [] }
   private var event: Competition? { events.first { $0.id == selected } }
   private var showsForm: Bool { creating || events.isEmpty }
@@ -103,7 +104,15 @@ struct CompetitionBrowser: View {
               } label: {
                 Label(L("New event"), systemImage: "plus")
               }.buttonStyle(ActionStyle(primary: true)).listRowSeparator(.hidden)
-              ForEach(events) { entry in
+              if events.count > 5 || !search.isEmpty {
+                SearchBox(text: $search, hint: L("Search"))
+              }
+              let term = search.libraryQuery
+              let visible = events.filter {
+                $0.name.matchesLibraryQuery(term) || stageTitle($0.format).matchesLibraryQuery(term)
+              }
+              if visible.isEmpty { Text(L("No results")).foregroundStyle(.secondary) }
+              ForEach(visible) { entry in
                 Button {
                   selected = entry.id
                 } label: {
@@ -124,7 +133,7 @@ struct CompetitionBrowser: View {
                   }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain)
               }
-            }.listStyle(.plain)
+            }.listStyle(.plain).scrollDismissesKeyboard(.interactively)
           }
         }
         .navigationBarTitleDisplayMode(.inline)

@@ -157,11 +157,11 @@ struct PeopleScreen: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
       : AnyLayout(HStackLayout(spacing: 8))
     return VStack(alignment: .leading, spacing: 16) {
-      if wide || !searching {
+      if !selecting && (wide || !searching) {
         PageActionHeading(
           icon: teams ? "person.3" : Area.players.symbol, title: teams ? L("Teams") : L("Players"),
           actionTitle: teams ? L("Create team") : L("Add player"), wide: wide,
-          enabled: !selecting && (!teams || !store.library.players.isEmpty)
+          enabled: !teams || !store.library.players.isEmpty
         ) {
           editing = teams ? .team(nil, []) : .person(nil)
         }
@@ -195,11 +195,20 @@ struct PeopleScreen: View {
         }
       }
       if let selectionRevision {
+        HStack {
+          Text(String(format: L("Selection · %d"), selection.count)).font(.subheadline.bold())
+          Spacer()
+          if !selection.isEmpty {
+            Button { selection.removeAll() } label: {
+              Label(L("Clear selection"), systemImage: "xmark.circle").frame(minHeight: 44)
+            }.font(.subheadline.bold()).buttonStyle(.borderless)
+          }
+        }
         TagFlow {
           Button {
             editing = .team(nil, selection)
           } label: {
-            Label(L("Create team") + " (\(selection.count))", systemImage: "person.2.badge.plus")
+            Label(L("Create team"), systemImage: "person.2.badge.plus")
           }.disabled(!(1...32).contains(selection.count))
           if selection.count == 2 {
             Button {
@@ -658,6 +667,8 @@ struct PlayerEditor: View {
   let player: Player?
   @State private var name: String
   @State private var email: String
+  @FocusState private var emailFocused: Bool
+  @Environment(\.verticalSizeClass) private var verticalSize
   @State private var primaryChoice: Bool?
   @StateObject private var picture: ProfilePicture
   @State private var color: String
@@ -730,6 +741,7 @@ struct PlayerEditor: View {
           Color.muted)
         Text(L("Name")).font(.footnote.bold())
         TextField(L("Name"), text: $name).textContentType(.name).fieldBox()
+          .submitLabel(.next).onSubmit { emailFocused = true }
         Toggle(
           L("Primary profile"),
           isOn: Binding(
@@ -738,7 +750,7 @@ struct PlayerEditor: View {
         Text(L("Email (optional)")).font(.footnote.bold())
         TextField(L("Email (optional)"), text: emailBinding).textContentType(.emailAddress)
           .keyboardType(.emailAddress).textInputAutocapitalization(.never)
-          .autocorrectionDisabled().fieldBox()
+          .autocorrectionDisabled().fieldBox().focused($emailFocused).submitLabel(.done)
         if invalidEmail {
           Label(L("Enter a valid email address."), systemImage: "exclamationmark.circle")
             .font(.footnote).foregroundStyle(.red)
@@ -811,11 +823,13 @@ struct PlayerEditor: View {
         }
         Palette(selected: $color)
       }.card().page()
-    }.background(Color.canvas)
+    }.scrollDismissesKeyboard(.interactively).background(Color.canvas)
   }
 
   private var actions: some View {
-    VStack(spacing: 8) {
+    let layout = verticalSize == .compact
+      ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 8))
+    return layout {
       Button {
         guard !busy, !invalidEmail else { return }
         var params: [String: Any] = [

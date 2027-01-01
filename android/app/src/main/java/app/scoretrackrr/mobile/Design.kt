@@ -7,6 +7,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -21,6 +24,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource as tr
@@ -99,21 +105,21 @@ internal fun scoreColors(dark: Boolean, accent: String, gameTheme: String = "sta
 }
 
 private fun baseColors(dark: Boolean) = if (dark) darkColorScheme(
-    background = Color(0xFF0D1019), surface = Color(0xFF171C29), surfaceContainer = Color(0xFF222B3E),
+    background = Color(0xFF0B1220), surface = Color(0xFF151F31), surfaceContainer = Color(0xFF202D43),
     onSurface = Color(0xFFF1F4FF), onBackground = Color(0xFFF1F4FF), onSurfaceVariant = Color(0xFFAAB4CA),
-    outlineVariant = Color(0xFF2C3548), outline = Color(0xFF72809C),
+    outlineVariant = Color(0xFF304057), outline = Color(0xFF72809C),
     error = Color(0xFFFFACB7), tertiary = Color(0xFF6EE2B7)
 ) else lightColorScheme(
-    background = Color(0xFFF6F7FB), surface = Color.White, surfaceContainer = Color(0xFFEFF2F8),
+    background = Color(0xFFF3F5FA), surface = Color.White, surfaceContainer = Color(0xFFEDF1F8),
     onSurface = Color(0xFF151E37), onBackground = Color(0xFF151E37), onSurfaceVariant = Color(0xFF58637C),
-    outlineVariant = Color(0xFFE0E5EF), outline = Color(0xFF828EA8),
+    outlineVariant = Color(0xFFDCE3F0), outline = Color(0xFF828EA8),
     error = Color(0xFFB32940), tertiary = Color(0xFF097054)
 )
 
 internal val ColorScheme.night get() = background.luminance() < 0.5f
 internal val ColorScheme.warning get() = if (night) Color(0xFFFFCB82) else Color(0xFF915409)
-internal val cardShape = RoundedCornerShape(16.dp)
-internal val controlShape = RoundedCornerShape(11.dp)
+internal val cardShape = RoundedCornerShape(19.dp)
+internal val controlShape = RoundedCornerShape(15.dp)
 internal val spacing = Arrangement.spacedBy(12.dp)
 internal val bottomGap = PaddingValues(bottom = 24.dp)
 
@@ -147,8 +153,8 @@ internal fun wideScreen() = screenWidth() >= 720.dp
 @Composable
 internal fun Brand(compact: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Image(painterResource(R.drawable.scoretrackrr), null, Modifier.size(if (compact) 34.dp else 38.dp))
-        Text(tr(R.string.app_name), fontSize = if (compact) 19.sp else 21.sp, letterSpacing = (-0.6).sp,
+        Image(painterResource(R.drawable.scoretrackrr), null, Modifier.size(if (compact) 36.dp else 40.dp))
+        Text(tr(R.string.app_name), fontSize = if (compact) 22.sp else 24.sp, letterSpacing = (-0.6).sp,
             fontWeight = FontWeight.ExtraBold)
     }
 }
@@ -162,24 +168,42 @@ internal fun Page(content: LazyListScope.() -> Unit) {
 
 @Composable
 internal fun PageHeader(icon: ImageVector, title: String, action: (@Composable () -> Unit)? = null) {
-    val wide = screenWidth() >= 680.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val width = screenWidth()
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val wide = width >= 680.dp * scale
+    val inline = action != null && width >= 360.dp * scale
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
-            Symbol(icon, if (wide) 48 else 42)
-            Text(title, Modifier.weight(1f).semantics { heading() }, fontSize = if (wide) 31.sp else 24.sp,
-                lineHeight = if (wide) 36.sp else 28.sp, fontWeight = FontWeight.ExtraBold,
+        Row(Modifier.heightIn(min = 48.dp), horizontalArrangement = spacing,
+            verticalAlignment = Alignment.CenterVertically) {
+            if (wide || !inline) Symbol(icon, if (wide) 48 else 42)
+            Text(title, Modifier.weight(1f).semantics { heading() }, fontSize = if (wide) 31.sp else 27.sp,
+                lineHeight = if (wide) 36.sp else 32.sp, fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.7).sp)
-            if (wide && action != null) Box(Modifier.widthIn(max = 230.dp)) { action() }
+            if (inline) {
+                Box(Modifier.widthIn(max = if (wide) 230.dp else width * .47f)) { action() }
+            }
         }
-        if (!wide) action?.invoke()
+        if (!inline) action?.invoke()
     }
 }
 
 @Composable
-internal fun Symbol(icon: ImageVector, size: Int = 32) {
+internal fun Symbol(icon: ImageVector, size: Int = 32, color: Color? = null) {
+    val colors = MaterialTheme.colorScheme
     Box(Modifier.size(size.dp).clip(RoundedCornerShape((size / 3).dp))
-        .background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size((size * .55f).dp), tint = MaterialTheme.colorScheme.primary)
+        .background(color?.copy(alpha = .12f) ?: colors.primaryContainer), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size((size * .55f).dp), tint = color ?: colors.primary)
+    }
+}
+
+@Composable
+internal fun EmptyState(icon: ImageVector, message: String) {
+    Panel {
+        Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = spacing) {
+            Symbol(icon, 46)
+            Text(message, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -206,6 +230,8 @@ internal fun shortcutColumns(width: Dp, fontScale: Float): Int {
 @Composable
 internal fun Shortcuts(actions: List<Shortcut>, captions: List<String> = emptyList()) {
     val colors = MaterialTheme.colorScheme
+    val background = if (colors.night) colors.primaryContainer else colors.primary
+    val foreground = if (colors.night) colors.onPrimaryContainer else colors.onPrimary
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val scale = LocalDensity.current.fontScale
         val columns = shortcutColumns(maxWidth, scale)
@@ -213,12 +239,11 @@ internal fun Shortcuts(actions: List<Shortcut>, captions: List<String> = emptyLi
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 actions.forEachIndexed { index, action ->
                     Surface(onClick = action.open, modifier = Modifier.weight(1f).fillMaxHeight()
-                        .semantics { role = Role.Button }, shape = controlShape, color = colors.surface,
-                        border = BorderStroke(1.dp, colors.outlineVariant)) {
+                        .semantics { role = Role.Button }, shape = controlShape, color = background, contentColor = foreground) {
                         Column(Modifier.padding(vertical = 8.dp).heightIn(min = 40.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
-                            Icon(action.icon, null, Modifier.size(20.dp), tint = colors.primary)
+                            Icon(action.icon, null, Modifier.size(20.dp))
                             Text(captions[index], Modifier.clearAndSetSemantics {
                                 text = androidx.compose.ui.text.AnnotatedString(action.label)
                             }, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
@@ -233,10 +258,10 @@ internal fun Shortcuts(actions: List<Shortcut>, captions: List<String> = emptyLi
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (action in group) Surface(onClick = action.open,
                         modifier = Modifier.weight(1f).fillMaxHeight().semantics { role = Role.Button },
-                        shape = cardShape, color = colors.surface, border = BorderStroke(1.dp, colors.outlineVariant)) {
+                        shape = controlShape, color = background, contentColor = foreground) {
                         Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 10.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Symbol(action.icon)
+                            Icon(action.icon, null, Modifier.size(22.dp))
                             Text(action.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp)
                         }
                     }
@@ -260,7 +285,7 @@ internal fun LazyListScope.rows(data: List<JSONObject>, columns: Int, equalHeigh
 
 @Composable
 internal fun CardFrame(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(modifier, shape = cardShape, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Surface(modifier, shape = cardShape, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f)),
         color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp, content = content)
 }
 
@@ -338,6 +363,7 @@ internal fun Choice(label: String, selected: String, choices: List<Pair<String, 
 internal fun ChoiceButton(label: String, selected: String, choices: List<Pair<String, String>>,
                           onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    val searchable = choices.size > 12 && choices.any { it.second.toIntOrNull() == null }
     val value = choices.find { it.first == selected }?.second.orEmpty()
     Box {
         OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -354,9 +380,56 @@ internal fun ChoiceButton(label: String, selected: String, choices: List<Pair<St
                 fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Icon(LineIcons.ChevronDown, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            for ((key, name) in choices) DropdownMenuItem(text = { Text(name) },
-                onClick = { expanded = false; onSelect(key) })
+        val choose = { key: String ->
+            expanded = false
+            onSelect(key)
+        }
+        if (searchable) {
+            if (expanded) SearchableChoices(label, selected, choices, { expanded = false }, choose)
+        } else {
+            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                for ((key, name) in choices) DropdownMenuItem(text = { Text(name) },
+                    trailingIcon = if (key == selected) { { Icon(LineIcons.Check, null) } } else null,
+                    onClick = { choose(key) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchableChoices(label: String, selected: String, choices: List<Pair<String, String>>,
+                              close: () -> Unit, choose: (String) -> Unit) {
+    var search by remember { mutableStateOf("") }
+    val term = search.searchKey()
+    val matches = choices.filter { term in it.second.searchKey() }
+    val colors = MaterialTheme.colorScheme
+    Dialog(onDismissRequest = close) {
+        Surface(shape = MaterialTheme.shapes.extraLarge) {
+            Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Title(label, Modifier.weight(1f))
+                    IconButton(close) { Icon(LineIcons.Close, tr(R.string.close)) }
+                }
+                Search(search, Modifier.fillMaxWidth()) { search = it }
+                if (matches.isEmpty()) Muted(tr(R.string.none_found))
+                key(term) {
+                    LazyColumn(Modifier.selectableGroup()) {
+                        items(matches) { (id, name) ->
+                            val active = id == selected
+                            Row(Modifier.fillMaxWidth().clip(controlShape)
+                                .background(if (active) colors.primaryContainer else Color.Transparent)
+                                .selectable(active, role = Role.RadioButton) { choose(id) }
+                                .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(name, Modifier.weight(1f))
+                                if (active) Icon(LineIcons.Check, null, tint = colors.primary)
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -366,7 +439,10 @@ internal fun Search(value: String, modifier: Modifier = Modifier, label: Int = R
                     showIcon: Boolean = true, onChange: (String) -> Unit) {
     val c = MaterialTheme.colorScheme
     val hint = tr(label)
+    val focus = LocalFocusManager.current
     OutlinedTextField(value, onChange, modifier.semantics { contentDescription = hint },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = if (!showIcon) null else { { Icon(LineIcons.Search, null, Modifier.size(20.dp)) } },
         trailingIcon = if (value.isEmpty()) null else {
@@ -375,15 +451,17 @@ internal fun Search(value: String, modifier: Modifier = Modifier, label: Int = R
             } }
         },
         singleLine = true, shape = controlShape,
-        colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = c.surface, focusedContainerColor = c.surface))
+        colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = c.surface, focusedContainerColor = c.surface,
+            unfocusedBorderColor = c.outline.copy(alpha = .58f)))
 }
 
 @Composable
 internal fun Toggle(text: String, value: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { change(!value) },
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(value, enabled, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Switch(value, change, enabled = enabled)
+        Switch(value, null, enabled = enabled)
     }
 }
 

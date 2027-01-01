@@ -162,6 +162,25 @@ class AppFlowTest {
         }
     }
 
+    @Test fun searchLongChoicesWithoutLosingThePreviousSelection() {
+        launch {
+            navigate(R.string.settings)
+            setting(R.string.settings_sound_title)
+            pageItem(button(R.string.pack_settings)).performClick()
+            val games = hasContentDescription(text(R.string.pack_game))
+            val search = hasContentDescription(text(R.string.search)) and hasSetTextAction()
+            pageItem(games).performClick()
+            await(search).performTextReplacement("no match")
+            await(hasText(text(R.string.none_found))).assertIsDisplayed()
+            await(search).performTextReplacement("molkky")
+            await(hasText("Mölkky") and hasClickAction()).performClick()
+            await(games and hasStateDescription("Mölkky")).performClick()
+            await(search).assert(hasText(""))
+            await(hasContentDescription(text(R.string.close)) and hasAnyAncestor(isDialog())).performClick()
+            await(games and hasStateDescription("Mölkky")).assertIsDisplayed()
+        }
+    }
+
     @Test fun localSoundPackSurvivesRelaunch() {
         val pack = hasContentDescription(text(R.string.pack_label))
         fun openPacks() {

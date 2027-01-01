@@ -133,4 +133,6 @@
     <string name="color_saturation">Saturation</string>
     <string name="color_brightness">Brightness</string>
     <string name="color_hex">Hex color</string>
+    <string name="back_top">Back to top</string>
+    <string name="group_query">Group or player name</string>
 </resources>

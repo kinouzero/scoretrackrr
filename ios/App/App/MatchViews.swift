@@ -6,7 +6,7 @@ extension View {
   func matchBox(_ fill: Color = .paper, edge: Color = .clear, padding: CGFloat = 12)
     -> some View
   {
-    let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
     return self.padding(padding).frame(maxWidth: .infinity, alignment: .leading)
       .background(fill, in: shape).overlay(shape.strokeBorder(edge))
   }
@@ -186,6 +186,11 @@ struct MatchScreen: View {
               Label(L("Rules"), systemImage: "book").font(.subheadline.bold())
             }.matchBox()
           }
+          Button {
+            reader.scrollTo("match-top", anchor: .top)
+          } label: {
+            Label(L("Back to top"), systemImage: "chevron.up").frame(minHeight: 44)
+          }.font(.subheadline.bold()).frame(maxWidth: .infinity)
         }
       }.page().id("match-top")
     }
@@ -503,7 +508,9 @@ struct MatchScreen: View {
         Text(player.rankedName).font(.footnote.bold()).lineLimit(textSize.isAccessibilitySize ? nil : 2)
         Spacer(minLength: 0)
         if player.winner { Image(systemName: "trophy.fill").foregroundStyle(.orange) }
-        Text(player.score).font(.title3.bold().monospacedDigit()).lineLimit(1)
+        Text(player.score)
+          .font(.system(.title2, design: .rounded, weight: .heavy).monospacedDigit())
+          .foregroundStyle(player.active ? Color.ocean : Color.ink).lineLimit(1)
           .minimumScaleFactor(0.65).layoutPriority(1)
           .contentTransition(.numericText())
           .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: player.score)

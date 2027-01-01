@@ -207,6 +207,10 @@
 "Save team" = "Save team";
 "Save this device’s library to iCloud?" = "Save this device’s library to iCloud?";
 "Saved" = "Saved";
+"No results" = "No results";
+"Back to top" = "Back to top";
+"Selection · %d" = "Selection · %d";
+"Group or player name" = "Group or player name";
 "Search" = "Search";
 "Search matches" = "Search matches";
 "Search players" = "Search players";
@@ -512,7 +516,15 @@
 "Lead changes" = "Lead changes";
 "Estimated time left" = "Estimated time left";
 "Action" = "Action";
-"Elo starts at 1,500 for each game and period." = "Elo starts at 1,500 for each game and period.";
+"Elo standings" = "Elo standings";
+"How does Elo work?" = "How does Elo work?";
+"Elo estimates your level relative to your opponents. Players and teams have separate standings. Everyone starts at 1,500 for the selected game and period." = "Elo estimates your level relative to your opponents. Players and teams have separate standings. Everyone starts at 1,500 for the selected game and period.";
+"If both sides start at 1,500, the winner moves to 1,516 (+16) and the loser to 1,484 (−16). Beating a stronger opponent earns more. Losing to a weaker one costs more." = "If both sides start at 1,500, the winner moves to 1,516 (+16) and the loser to 1,484 (−16). Beating a stronger opponent earns more. Losing to a weaker one costs more.";
+"Only the final places count, regardless of the score margin. A tie counts as half a win. With more than two sides, changes are averaged across opponents." = "Only the final places count, regardless of the score margin. A tie counts as half a win. With more than two sides, changes are averaged across opponents.";
+"Finished matches are counted in order of start date. Equal displayed ratings share a rank." = "Finished matches are counted in order of start date. Equal displayed ratings share a rank.";
+"Elo change in the last match" = "Elo change in the last match";
+"Recent changes · newest on the right" = "Recent changes · newest on the right";
+"Rank" = "Rank";
 "Select participants to start." = "Select participants to start.";
 "Share recap" = "Share recap";
 "Number of teams" = "Number of teams";
@@ -697,6 +709,7 @@
 "Individual" = "Individual";
 "Quick entry" = "Quick entry";
 "Tap a sector to record the dart." = "Tap a sector to record the dart.";
+"Previous field" = "Previous field";
 "Next field" = "Next";
 "Show navigation" = "Show navigation";
 "Hide navigation" = "Hide navigation";

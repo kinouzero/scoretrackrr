@@ -28,7 +28,9 @@ it('picks playable titles and forms balanced, disjoint reusable teams', () => {
     call('score', { id: match.id, action: 'points', values: { side: former, points: String(n) } });
   expect(insight('season', { gameId: 'petanque', teams: true }).season.rows[0]).toMatchObject({
     name: 'Former',
+    rank: 1,
     rating: 1516,
+    recentChanges: [16],
   });
   expect(insight('season', { gameId: 'petanque' }).season.count).toBe(0);
   const before = call('snapshot').export;
@@ -157,8 +159,8 @@ it('uses local calendar boundaries, actual play time and Elo, ignoring pauses an
     count: 1,
     average: 180,
     rows: [
-      { rating: 1516, name: 'P1', wins: 1, run: 1, badges: ['first'] },
-      { rating: 1484, name: 'P0', wins: 0 },
+      { rating: 1516, recentChanges: [16], name: 'P1', wins: 1, run: 1, badges: ['first'] },
+      { rating: 1484, recentChanges: [-16], name: 'P0', wins: 0 },
     ],
   });
   expect(season({ to: epoch }).count).toBe(0);
@@ -178,10 +180,22 @@ it('uses local calendar boundaries, actual play time and Elo, ignoring pauses an
   expect(season()).toMatchObject({
     count: 11,
     rows: [
-      { run: 0, wins: 10 },
-      { run: 0, wins: 0 },
+      { run: 0, wins: 10, rating: 1601, recentChanges: [9, 9, 8, 7, -9] },
+      { run: 0, wins: 0, rating: 1399, recentChanges: [-9, -9, -8, -7, 9] },
     ],
   });
+});
+
+it('shares Elo places on a tie and averages results against both opponents', () => {
+  const { call, game, insight } = roster(3);
+  const { id } = game('qwixx');
+  const standings = () => insight('season', { gameId: 'qwixx' }).season.rows;
+  call('score', { id, action: 'score', values: { p0_blue: '3', p1_blue: '3', p2_blue: '1' } });
+  expect(standings()).toMatchObject([
+    { name: 'P0', rank: 1, rating: 1508, recentChanges: [8] },
+    { name: 'P1', rank: 1, rating: 1508, recentChanges: [8] },
+    { name: 'P2', rank: 3, rating: 1484, recentChanges: [-16] },
+  ]);
 });
 
 it('counts draws for experience but keeps ratings level and sorts tied players by name', () => {
@@ -198,6 +212,8 @@ it('counts draws for experience but keeps ratings level and sorts tied players b
     ['P0', 'P1'].map((name) => ({
       name,
       played: 25,
+      rank: 1,
+      recentChanges: [0, 0, 0, 0, 0],
       wins: 0,
       badges: ['veteran'],
       rating: 1500,
@@ -430,7 +446,13 @@ it('excludes time between a victory and a later correction that reopened the mat
   vi.advanceTimersByTime(180000);
   const win = call('score', { id, action: 'visit', values: { total: '101' } }).view.match;
   vi.advanceTimersByTime(86400000);
+  expect(insight('season', { gameId: 'darts' }).season.rows[0]).toMatchObject({
+    name: 'P0',
+    rank: 1,
+    recentChanges: [16],
+  });
   call('correct', { id, revision: win.revision, sequence: 2, values: { total: '50' } });
+  expect(insight('season', { gameId: 'darts' }).season.rows).toEqual([]);
   vi.advanceTimersByTime(60000);
   expect(insight('chart', { id }).chart.seconds).toEqual(240);
   call('score', { id, action: 'visit', values: { total: '101' } });
@@ -439,6 +461,10 @@ it('excludes time between a victory and a later correction that reopened the mat
   expect(restored('insights', { action: 'season', gameId: 'darts' }).season).toMatchObject({
     seconds: 240,
     average: 240,
+    rows: [
+      { name: 'P1', rank: 1, recentChanges: [16] },
+      { name: 'P0', rank: 2, recentChanges: [-16] },
+    ],
   });
 });
 

@@ -160,7 +160,7 @@ struct DartsLab: View {
             }
           }
           .frame(maxWidth: wide ? .infinity : 650).frame(maxWidth: .infinity).page()
-        }.id(session?.mode ?? "setup")
+        }.id(session?.mode ?? "setup").scrollDismissesKeyboard(.interactively)
       }
     }
     .background {

@@ -22,6 +22,9 @@ import org.json.JSONObject
 private fun SelectionList(title: String, choices: List<JSONObject>, maximum: Int, initial: List<String>,
                           collection: Boolean, close: () -> Unit, apply: (List<String>) -> Unit) {
     var selected by rememberSaveable { mutableStateOf(initial) }
+    var search by rememberSaveable { mutableStateOf("") }
+    val term = search.searchKey()
+    val matches = choices.filter { term in it.name.searchKey() }
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
         Column {
             if (collection) Muted(tr(R.string.collection_hint))
@@ -31,8 +34,10 @@ private fun SelectionList(title: String, choices: List<JSONObject>, maximum: Int
                     Text(tr(R.string.selection_clear))
                 }
             }
+            if (choices.size > 8) Search(search, Modifier.fillMaxWidth()) { search = it }
+            if (matches.isEmpty()) Muted(tr(R.string.none_found))
             LazyColumn {
-                items(choices, key = { it.id }) { row ->
+                items(matches, key = { it.id }) { row ->
                     val picked = row.id in selected
                     val enabled = picked || selected.size < maximum
                     Row(Modifier.fillMaxWidth().toggleable(picked, enabled, Role.Checkbox) {
@@ -104,6 +109,7 @@ internal fun FriendsScreen(store: Engine, changeTab: (Int) -> Unit) {
     var members by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var deleting by rememberSaveable { mutableStateOf("") }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
     val groups = store.view.list("friendGroups")
     val players = store.view.list("players")
     val profiles = players.associateBy { it.id }
@@ -154,8 +160,11 @@ internal fun FriendsScreen(store: Engine, changeTab: (Int) -> Unit) {
             }
         }
         item { DirectoryTabs(2, changeTab) }
-        item { Muted(tr(R.string.club_group_help)) }
-        items(groups, key = { it.id }) { row ->
+        if (groups.isEmpty()) item { Muted(tr(R.string.club_group_help)) }
+        else item { Search(search, Modifier.fillMaxWidth(), R.string.group_query) { search = it } }
+        val visible = matchingProfiles(groups, search, profiles.mapValues { it.value.name })
+        if (groups.isNotEmpty() && visible.isEmpty()) item { Muted(tr(R.string.none_found)) }
+        items(visible, key = { it.id }) { row ->
             SwipeProfile(Modifier.fillMaxWidth(), true, { deleting = row.id }) {
                 Panel(Modifier.clickable(onClickLabel = tr(R.string.club_edit)) { edit(row) }) {
                     Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
@@ -216,6 +225,7 @@ private fun TableCard(row: JSONObject, record: JSONObject, open: () -> Unit, rel
 
 @Composable
 internal fun TablesScreen(store: Engine, close: () -> Unit, open: (JSONObject) -> Unit, started: () -> Unit) {
+    var gameSearch by rememberSaveable { mutableStateOf("") }
     val tables = store.view.list("playTables")
     val matches = store.view.list("matches").associateBy { it.id }
     val seated = tables.flatMap { it.strings("members") }.toSet()
@@ -249,7 +259,11 @@ internal fun TablesScreen(store: Engine, close: () -> Unit, open: (JSONObject) -
                 if (duplicate) Text(tr(R.string.club_duplicate), color = MaterialTheme.colorScheme.error)
             }
             item { Title(tr(R.string.club_pick)) }
-            items(games, key = { it.id }) { row ->
+            item { Search(gameSearch, Modifier.fillMaxWidth()) { gameSearch = it } }
+            val term = gameSearch.searchKey()
+            val visible = games.filter { term in it.name.searchKey() }
+            if (visible.isEmpty()) item { Muted(tr(R.string.games_empty)) }
+            items(visible, key = { it.id }) { row ->
                 OutlinedButton(onClick = { selected = row.id }, enabled = name.isNotBlank() && !duplicate,
                     modifier = Modifier.fillMaxWidth()) {
                     GameArt(row.id, 32)

@@ -434,16 +434,16 @@ private struct Seasons: View {
             }
           }.card()
           if let report {
+            EloHeader(hasResults: report.count > 0)
             if report.count == 0 {
               Text(L("No finished matches for this selection."))
             } else {
-              Text(
-                L("Matches") + " · \(report.count)   " + L("Playing time") + " · "
-                  + playingTime(report.seconds))
-              Text(L("Average") + " · " + playingTime(report.average))
-              Text(L("Elo starts at 1,500 for each game and period.")).font(.footnote)
-                .foregroundStyle(.secondary)
-              ForEach(report.rows) { row in seasonRow(row) }
+              ForEach(report.rows) { row in EloRow(row: row) }
+              VStack(spacing: 6) {
+                LabeledContent(L("Matches"), value: String(report.count))
+                LabeledContent(L("Playing time"), value: playingTime(report.seconds))
+                LabeledContent(L("Average"), value: playingTime(report.average))
+              }.font(.subheadline).monospacedDigit().card()
             }
           }
         }.padding()
@@ -454,25 +454,95 @@ private struct Seasons: View {
         ]) { refresh() }
     }
   }
+}
 
-  private func seasonRow(_ row: SeasonReport.Row) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
+private struct EloHeader: View {
+  let hasResults: Bool
+  @State private var showHelp = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
       HStack {
-        Text(row.name).font(.headline)
+        Text(L("Elo standings")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
         Spacer()
-        Text("\(row.rating) Elo").bold().monospacedDigit().foregroundStyle(Color.ocean)
+        Button { showHelp.toggle() } label: {
+          Image(systemName: showHelp ? "info.circle.fill" : "info.circle")
+            .font(.title3).frame(width: 44, height: 44)
+        }.accessibilityLabel(L("How does Elo work?"))
       }
-      Text(L("Wins") + " · \(row.wins)/\(row.played)   " + L("Current streak") + " · \(row.run)")
-      Text(L("Playing time") + " · " + playingTime(row.seconds))
-      let labels = [
-        "first": "First win", "streak": "10 wins in a row", "veteran": "25 matches",
-        "maximum": "180 points", "yams": "Yams", "complete": "Perfect Yams",
-      ]
-      let badges = row.badges.compactMap { labels[$0] }.map(L)
-      if !badges.isEmpty {
-        Label(badges.joined(separator: " · "), systemImage: "medal.fill").foregroundStyle(
-          Color.ocean)
+      if showHelp {
+        VStack(alignment: .leading, spacing: 8) {
+          Text(L("How does Elo work?")).font(.headline)
+          Text(L("Elo estimates your level relative to your opponents. Players and teams have separate standings. Everyone starts at 1,500 for the selected game and period."))
+          Text(L("If both sides start at 1,500, the winner moves to 1,516 (+16) and the loser to 1,484 (−16). Beating a stronger opponent earns more. Losing to a weaker one costs more."))
+          Text(L("Only the final places count, regardless of the score margin. A tie counts as half a win. With more than two sides, changes are averaged across opponents."))
+          Text(L("Finished matches are counted in order of start date. Equal displayed ratings share a rank."))
+        }.font(.subheadline).card()
       }
+      if hasResults {
+        Text(L("Elo change in the last match")).font(.footnote).foregroundStyle(.secondary)
+      }
+    }
+  }
+}
+
+private struct EloChange: View {
+  let points: Int
+
+  var body: some View {
+    let tint: Color = points > 0 ? .positive : points < 0 ? .negative : .secondary
+    Text(points > 0 ? "+\(points)" : points < 0 ? "−\(abs(points))" : "0")
+      .font(.caption.bold()).monospacedDigit().foregroundStyle(tint)
+      .padding(.horizontal, 10).padding(.vertical, 4)
+      .background(tint.opacity(0.12), in: Capsule())
+  }
+}
+
+private struct EloRow: View {
+  let row: SeasonReport.Row
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    DisclosureGroup {
+      VStack(alignment: .leading, spacing: 8) {
+        Divider()
+        Text(L("Recent changes · newest on the right")).foregroundStyle(.secondary)
+        TagFlow {
+          ForEach(row.recentChanges.indices, id: \.self) { i in
+            EloChange(points: row.recentChanges[i])
+          }
+        }
+        LabeledContent(L("Current streak"), value: String(row.run))
+        LabeledContent(L("Playing time"), value: playingTime(row.seconds))
+        let labels = [
+          "first": "First win", "streak": "10 wins in a row", "veteran": "25 matches",
+          "maximum": "180 points", "yams": "Yams", "complete": "Perfect Yams",
+        ]
+        let badges = row.badges.compactMap { labels[$0] }.map(L)
+        if !badges.isEmpty {
+          Label(badges.joined(separator: " · "), systemImage: "medal.fill").foregroundStyle(
+            Color.ocean)
+        }
+      }.padding(.top, 4)
+    } label: {
+      HStack(spacing: 10) {
+        Text("#\(row.rank)").font(.headline).foregroundStyle(Color.ocean)
+          .padding(8).background(Color.ocean.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+          .accessibilityLabel(L("Rank") + " \(row.rank)")
+        let layout = typeSize.isAccessibilitySize
+          ? AnyLayout(VStackLayout(alignment: .leading))
+          : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(row.name).font(.headline)
+            Text(L("Wins") + " · \(row.wins)/\(row.played)").font(.caption).foregroundStyle(.secondary)
+          }.frame(maxWidth: .infinity, alignment: .leading)
+          VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+            Text("\(row.rating) Elo").font(.headline).monospacedDigit()
+            if let last = row.recentChanges.last { EloChange(points: last) }
+          }.fixedSize()
+        }
+      }.accessibilityElement(children: .combine)
     }.font(.subheadline).card()
   }
 }

@@ -30,6 +30,7 @@ type PeriodRow = {
   id: string;
   name: string;
   rating: number;
+  recentChanges: number[];
   played: number;
   wins: number;
   seconds: number;
@@ -69,7 +70,16 @@ function season(lib: Library, req: Request) {
     const entries = sides(m).map((side) => {
       let row = results.get(side.id);
       if (!row) {
-        row = { ...side, rating: 1500, played: 0, wins: 0, run: 0, seconds: 0, badges: new Set() };
+        row = {
+          ...side,
+          rating: 1500,
+          recentChanges: [],
+          played: 0,
+          wins: 0,
+          run: 0,
+          seconds: 0,
+          badges: new Set(),
+        };
         results.set(side.id, row);
       }
       row.name = side.name;
@@ -99,21 +109,32 @@ function season(lib: Library, req: Request) {
       }
     }
     // Each match carries the same weight. Compute every change against pre-match ratings.
-    for (const a of entries)
+    for (const a of entries) {
       for (const b of entries) {
         if (a === b) continue;
         const actual = a.rank === b.rank ? 0.5 : a.rank < b.rank ? 1 : 0;
         const expected = 1 / (1 + 10 ** ((b.start - a.start) / 400));
         a.row.rating += (32 * (actual - expected)) / (entries.length - 1);
       }
+      // Keep fractional ratings for predictions, but show the difference between displayed scores.
+      const changes = a.row.recentChanges;
+      changes.push(Math.round(a.row.rating) - Math.round(a.start));
+      if (changes.length > 5) changes.shift();
+    }
   }
   const rows = [...results.values()]
     .map(({ badges, rating, ...row }) => ({
       ...row,
+      rank: 0,
       rating: Math.round(rating),
       badges: [...badges],
     }))
     .sort((a, b) => b.rating - a.rating || b.wins - a.wins || a.name.localeCompare(b.name));
+  let rank = 0;
+  for (const [index, row] of rows.entries()) {
+    if (row.rating !== rows[index - 1]?.rating) rank = index + 1;
+    row.rank = rank;
+  }
   return { rows, seconds, count, average: count ? Math.round(seconds / count) : 0 };
 }
 function participants(lib: Library, members: string[], teams: boolean) {

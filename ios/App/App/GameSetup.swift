@@ -534,6 +534,8 @@ struct OrderedRoster: View {
   @State private var page = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+  @FocusState private var searching: Bool
+
   @ViewBuilder private var candidates: some View {
     let selected = Set(ordered)
     let filter = query.libraryQuery
@@ -543,17 +545,21 @@ struct OrderedRoster: View {
     let pageSize = 8
     let pages = (available.count + pageSize - 1) / pageSize
     let index = min(page, max(0, pages - 1))
-    SearchBox(text: $query, hint: teams ? L("Team or player name") : L("Search players"))
-      .onChange(of: query) { _ in page = 0 }
+    if !options.isEmpty {
+      SearchBox(text: $query, hint: teams ? L("Team or player name") : L("Search players"))
+        .focused($searching).onSubmit { searching = false }
+        .onChange(of: query) { _ in page = 0 }
+    }
     if available.isEmpty && (ordered.isEmpty || !filter.isEmpty) {
       Text(teams ? L("No teams found") : L("No players found")).font(.footnote).foregroundStyle(
         .secondary)
     }
-    let columns = type.isAccessibilitySize ? GridItem.Size.flexible() : .adaptive(minimum: 135)
+    let columns = teams || type.isAccessibilitySize ? GridItem.Size.flexible() : .adaptive(minimum: 135)
     LazyVGrid(columns: [GridItem(columns, spacing: 8)], spacing: 8) {
       ForEach(available.dropFirst(index * pageSize).prefix(pageSize)) { candidate in
         Button {
           guard ordered.count < maximum, !ordered.contains(candidate.id) else { return }
+          searching = false
           store.selectionFeedback()
           withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
             ordered.append(candidate.id)

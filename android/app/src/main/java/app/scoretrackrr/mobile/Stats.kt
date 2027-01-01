@@ -73,6 +73,9 @@ internal fun StatsScreen(view: JSONObject, store: Engine) {
                 selected = if (it) "" else primaryId.orEmpty()
             }
         }, changeGame = { game = it }, select = { selected = it })
+        if (gameId.isNotEmpty()) TextButton({ game = "" }) {
+            ButtonLabel(tr(R.string.stats_all_games), LineIcons.Close)
+        }
     }
     val reports = @Composable {
         Shortcuts(listOf(
@@ -243,7 +246,7 @@ private fun Metric(icon: ImageVector, count: Int, label: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             Symbol(icon, 27)
-            Text(count.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(count.toString(), fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
         }
         Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

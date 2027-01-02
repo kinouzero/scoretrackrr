@@ -2,6 +2,8 @@
 
 Help us check that a full game works on your phone or tablet, from the first score to the rematch. The test is free. You need Android 8 or later and a Google Play account based in France. You can play offline without a Scoretrackrr account or a connected dartboard.
 
+[Instructions en français](https://kinouzero.github.io/scoretrackrr/#android-fr)
+
 ## Join the closed test
 
 1. [Join Scoretrackrr Beta on Google Groups](https://groups.google.com/g/scoretrackrr-beta) with the Google account you use in the Play Store. Sign in if prompted. The group manages access only. Its conversations and member list are private.
@@ -16,7 +18,7 @@ The 14 days start when you join the test on Google Play. Joining the group or in
 - Enter a few scores. Undo one, enter the correct score, then pause and reopen the match.
 - Finish the match, check the result in **Stats** and start a rematch.
 
-Leave Google Drive sync off unless you have separate Drive test access. Your scores are saved on this device. [How Scoretrackrr handles your data](https://github.com/kinouzero/scoretrackrr/wiki/Privacy).
+Your scores are saved on this device. Google Drive sync is optional. If you turn it on, Scoretrackrr requests access only to its own private folder. Check the transfer direction before confirming the first sync. [How Scoretrackrr handles your data](https://kinouzero.github.io/scoretrackrr/privacy/).
 
 ## Send private feedback
 

@@ -3,7 +3,7 @@
 Keep score for **32 games** and practice darts on an iPhone, iPad, Android phone or tablet. Save players and teams, play offline and pick up a match where you left off. You can play without a Scoretrackrr account.
 
 - **iPhone and iPad** · [Download on the App Store in France](https://apps.apple.com/fr/app/scoretrackrr/id6853679433) or [try the beta with TestFlight](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#try-the-beta-on-iphone-or-ipad) when enrollment is open.
-- **Android** · [Join a Google Play test by invitation or install the signed APK from GitHub](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#android-phones-and-tablets) when a build is available. You can also [build a test APK](CONTRIBUTING.md#mobile-builds).
+- **Android** · [Join the Google Play closed test in France](ANDROID-BETA.md) or [install a signed APK from GitHub](https://github.com/kinouzero/scoretrackrr/wiki/Install-and-Update#android-phones-and-tablets) when available. You can also [build a test APK](CONTRIBUTING.md#mobile-builds).
 - **Getting started** · [Keep score for your first match](https://github.com/kinouzero/scoretrackrr/wiki/First-Match).
 
 ![X01 on a tablet](https://raw.githubusercontent.com/wiki/kinouzero/scoretrackrr/images/darts-tablet.png)
